@@ -83,5 +83,9 @@ is never edited away, it is *Superseded* by a new ADR.
 0075-automatic-mesh-levels
 0076-saved-views-of-the-results
 0077-iterative-solver-of-a-flow
+0079-root-of-the-von-mises-stress
+0080-iterative-solver-of-a-coupled-group-with-a-flow
+0081-pressure-that-follows-the-surface-in-buckling
+0084-iterative-solver-of-a-matrix-that-is-not-symmetric
 template
 ```

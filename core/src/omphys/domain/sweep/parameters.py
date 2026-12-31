@@ -31,13 +31,12 @@ from omphys.domain.expressions import (
     ExpressionError,
     Literal,
     Node,
-    Table,
     Unary,
     Variable,
     check,
     constant_value,
 )
-from omphys.domain.expressions.parser import KEYWORDS, tokenize
+from omphys.domain.expressions.parser import COMPARISONS, KEYWORDS, tokenize
 from omphys.domain.shared import (
     Dimension,
     InvariantViolationError,
@@ -130,12 +129,12 @@ def quantity_text(value: Quantity) -> str | int | float:
     A dimensionless value becomes a number (an ``int`` when it is a whole
     number, for counts such as ``points`` or ``modes``); any other the text
     ``"<SI value> <SI unit>"``, which :meth:`Quantity.parse` reads back exactly.
-    An angle keeps its unit (``"0.5 rad"``), which has no named SI symbol.
+    An angle keeps its unit (``"0.5 rad"``).
     """
     if value.is_dimensionless:
         v = value.si_value
         return int(v) if v.is_integer() and abs(v) < 2**53 else v
-    return f"{value.si_value!r} {si_symbol(value.si_unit) or value.si_unit}"
+    return f"{value.si_value!r} {si_symbol(value.si_unit)}"
 
 
 def substitute(text: str, values: Mapping[str, Quantity]) -> str:
@@ -148,11 +147,16 @@ def substitute(text: str, values: Mapping[str, Quantity]) -> str:
     Raises
     ------
     ExpressionError
-        If the text cannot be split into tokens.
+        If the text cannot be split into tokens, or takes a parameter that is an angle for a
+        number of degrees (``a + 30``, ``a*pi/180``).
     """
     pieces: list[str] = []
     position = 0
-    for token in tokenize(text):
+    tokens = tokenize(text)
+    angles = {name: angle_power(value.si_unit) for name, value in values.items()}
+    if any(token.kind == "name" and angles.get(token.text) for token in tokens):
+        _check_angles(Expression.parse(text).root, text, values, angles)
+    for token in tokens:
         if token.kind == "name" and token.text in values:
             pieces.append(text[position : token.start])
             pieces.append(literal(values[token.text]))
@@ -174,14 +178,14 @@ def evaluate(text: str, values: Mapping[str, Quantity]) -> Quantity:
     Returns
     -------
     Quantity
-        The value, in SI.
+        The value, in SI; in rad when it is an angle, as ``$(a/2)`` with ``a`` in degrees.
 
     Raises
     ------
     ExpressionError
         If it uses a name that is not a parameter (coordinates, ``t`` and
-        fields included: the value must be a constant), is malformed, or its
-        units do not agree.
+        fields included: the value must be a constant), is malformed, its
+        units do not agree, or it takes an angle for a number of degrees.
     """
     for token in tokenize(text):
         if token.kind != "name" or token.text in values or token.text in RESERVED_NAMES:
@@ -201,6 +205,11 @@ def evaluate(text: str, values: Mapping[str, Quantity]) -> Quantity:
     if value is None or not math.isfinite(value):
         msg = "the value is not a finite constant"
         raise ExpressionError(msg, text)
+    root = Expression.parse(text).root
+    angles = {name: angle_power(known.si_unit) for name, known in values.items()}
+    _check_angles(root, text, values, angles)
+    if dimension.is_dimensionless and _is_angle(root, values, angles):
+        return Quantity.of(value, "rad")
     return _quantity(value, dimension)
 
 
@@ -215,8 +224,8 @@ def angle_of(text: str, values: Mapping[str, Quantity], angles: Mapping[str, flo
     """Return the power of the angle in a constant expression: 1 for ``2*w``, ``w`` in rad/s.
 
     The value itself has none: an angle has no dimension, so ``w*r`` is a speed, and ``2*w``
-    passes for a frequency in Hz, 2 pi too high. Zero where the expression uses 2 pi or pi, as
-    ``w/(2*pi)`` and ``w/6.2832`` do: it converts the angle.
+    passes for a frequency in Hz, 2 pi too high. Zero for a product with 2 pi or pi, as
+    ``w/(2*pi)`` and ``w/6.2832``: it converts the angle.
 
     Parameters
     ----------
@@ -227,32 +236,35 @@ def angle_of(text: str, values: Mapping[str, Quantity], angles: Mapping[str, flo
     angles : mapping of str to float
         The power of the angle in each of them.
     """
-    root = Expression.parse(text).root
-    if isinstance(root, Table):
-        return 0.0
-    if any(_turns(value) for value in _numbers(root, values)):
-        return 0.0
-    return _angle(root, values, angles)
+    return _angle(Expression.parse(text).root, values, angles)
 
 
-def _turns(value: float) -> bool:
-    """Whether a number is pi or 2 pi, or one over them, as anybody would round it."""
-    return any(
-        math.isclose(abs(value), known, rel_tol=5e-3)
-        for known in (math.pi, 2 * math.pi, 1 / math.pi, 1 / (2 * math.pi))
-    )
+def radians_of(text: str, values: Mapping[str, Quantity], radians: Mapping[str, float]) -> float:
+    """Return the power of the radian in a number: 1 for ``pi/4``, 0 for ``180/pi*atan2(1, 2)``.
+
+    For the places that read a bare number in degrees. As :func:`angle_of`, but pi and the
+    result of ``atan2`` count as radians, and ``180/pi`` takes them away.
+
+    Parameters
+    ----------
+    text : str
+        The expression between the parentheses, one that :func:`evaluate` takes.
+    values : mapping of str to Quantity
+        The parameters.
+    radians : mapping of str to float
+        The power of the radian in each of them.
+    """
+    return _angle(Expression.parse(text).root, values, radians, count_pi=True)
 
 
-def _numbers(node: Node, values: Mapping[str, Quantity]) -> Iterator[float]:
-    """Give the values without unit of an expression."""
-    if isinstance(node, Literal) and not node.unit:
-        yield node.value
-    elif isinstance(node, Variable) and node.name in values:
-        if values[node.name].is_dimensionless:
-            yield values[node.name].si_value
-    else:
-        for part in _parts(node):
-            yield from _numbers(part, values)
+def _pi_power(value: float) -> int:
+    """Return 1 for pi, 2 pi and pi/180, as anybody would round them, -1 for one over them."""
+    for known in (math.pi, 2 * math.pi, math.pi / 180):
+        if math.isclose(abs(value), known, rel_tol=5e-3):
+            return 1
+        if math.isclose(abs(value), 1 / known, rel_tol=5e-3):
+            return -1
+    return 0
 
 
 def _parts(node: Node) -> tuple[Node, ...]:
@@ -267,29 +279,153 @@ def _parts(node: Node) -> tuple[Node, ...]:
     return ()
 
 
-def _angle(node: Node, values: Mapping[str, Quantity], angles: Mapping[str, float]) -> float:
-    if isinstance(node, Literal):
-        return angle_power(node.unit) if node.unit else 0.0
-    if isinstance(node, Variable):
-        return angles.get(node.name, 0.0)
-    if isinstance(node, Conditional):
-        return _either(_angle(part, values, angles) for part in (node.if_true, node.if_false))
-    parts = [_angle(part, values, angles) for part in _parts(node)]
+def _factors(node: Node) -> Iterator[Node]:
+    """Give the factors of a product, those of its powers included."""
     if isinstance(node, Unary):
-        return parts[0]
+        yield from _factors(node.operand)
+    elif isinstance(node, Binary) and node.operator in ("*", "/"):
+        yield from _factors(node.left)
+        yield from _factors(node.right)
+    elif isinstance(node, Binary) and node.operator == "^":
+        yield from _factors(node.left)
+    else:
+        yield node
+
+
+def _plain(node: Node, values: Mapping[str, Quantity]) -> float | None:
+    """Return the value of a leaf that is a number without a unit."""
+    if isinstance(node, Literal) and not node.unit:
+        return node.value
+    if isinstance(node, Variable) and node.name in values and values[node.name].is_dimensionless:
+        return values[node.name].si_value
+    return None
+
+
+def _is_pi(value: float) -> bool:
+    """Whether a number is pi or 2 pi, or one over them, and not ``180/pi``."""
+    return _pi_power(value) != 0 and not _converts_degrees(value)
+
+
+def _converts_degrees(value: float) -> bool:
+    return any(
+        math.isclose(abs(value), known, rel_tol=5e-3) for known in (math.pi / 180, 180 / math.pi)
+    )
+
+
+def _has_pi(node: Node, values: Mapping[str, Quantity]) -> bool:
+    """Whether a factor of a product is pi or 2 pi, or one over them."""
+    numbers = (_plain(factor, values) for factor in _factors(node))
+    return any(number is not None and _is_pi(number) for number in numbers)
+
+
+def _angle(
+    node: Node,
+    values: Mapping[str, Quantity],
+    angles: Mapping[str, float],
+    *,
+    count_pi: bool = False,
+) -> float:
+    """Return the power of the angle; pi in a product cancels it, or counts as one."""
+
+    def of(part: Node) -> float:
+        return _angle(part, values, angles, count_pi=count_pi)
+
+    if isinstance(node, Literal | Variable):
+        number = _plain(node, values) if count_pi else None
+        if number is not None and _pi_power(number):
+            return _pi_power(number)
+        if isinstance(node, Variable):
+            return angles.get(node.name, 0.0)
+        return angle_power(node.unit) if node.unit else 0.0
+    if isinstance(node, Unary):
+        return of(node.operand)
+    if isinstance(node, Conditional):
+        return _either(of(part) for part in (node.if_true, node.if_false))
     if isinstance(node, Binary):
-        left, right = parts
         if node.operator in ("*", "/"):
+            if not count_pi and _has_pi(node, values):
+                return 0.0
+            left, right = of(node.left), of(node.right)
             return left + right if node.operator == "*" else left - right
         if node.operator == "^":
             power = _number(node.right, values)
-            return left * power if power is not None else 0.0
-        return _either(parts)
+            return of(node.left) * power if power is not None else 0.0
+        return _either((of(node.left), of(node.right)))
     if isinstance(node, Call):
         if node.function == "sqrt":
-            return parts[0] / 2
-        return _either(parts) if node.function in ("abs", "min", "max") else 0.0
+            return of(node.arguments[0]) / 2
+        if node.function in ("abs", "min", "max"):
+            return _either(of(part) for part in node.arguments)
+        return 1.0 if count_pi and node.function == "atan2" else 0.0
     return 0.0
+
+
+def _is_angle(node: Node, values: Mapping[str, Quantity], angles: Mapping[str, float]) -> bool:
+    """Whether a part is an angle made of angles: ``2*a``, but not ``w*L/v`` with w in rad/s.
+
+    The second has the angle too, but it is a number to whoever writes it (Strouhal, Womersley).
+    """
+    return _angle(node, values, angles) == 1 and _holds_angle(node, values)
+
+
+def _holds_angle(node: Node, values: Mapping[str, Quantity]) -> bool:
+    if isinstance(node, Literal):
+        return bool(node.unit) and node.dimension.is_dimensionless and angle_power(node.unit) != 0
+    if isinstance(node, Variable):
+        value = values.get(node.name)
+        return (
+            value is not None
+            and value.dimension.is_dimensionless
+            and angle_power(value.si_unit) != 0
+        )
+    return any(_holds_angle(part, values) for part in _parts(node))
+
+
+def _converts(factors: Iterable[Node], values: Mapping[str, Quantity]) -> bool:
+    """Whether factors turn degrees into radians, or back: ``pi/180``, ``2*pi/360``, ``57.3``."""
+    numbers = [abs(n) for factor in factors if (n := _plain(factor, values)) is not None]
+    if any(_converts_degrees(n) for n in numbers):
+        return True
+    return any(n in (180, 360) for n in numbers) and any(_is_pi(n) for n in numbers)
+
+
+def _is_bare(node: Node, values: Mapping[str, Quantity]) -> bool:
+    """Whether a part is a plain number other than zero, without pi: ``30`` or ``2*n``."""
+    if isinstance(node, Unary | Binary):
+        return not _has_pi(node, values) and all(_is_bare(p, values) for p in _parts(node))
+    number = _plain(node, values)
+    return bool(number) and not _is_pi(number or 0.0)
+
+
+def _check_angles(
+    node: Node, text: str, values: Mapping[str, Quantity], angles: Mapping[str, float]
+) -> None:
+    """Refuse what only makes sense with an angle in degrees: here every angle is in rad.
+
+    That is an angle added to, or compared with, a plain number (``a + 30``), and one
+    converted by hand (``a*pi/180``).
+    """
+    if isinstance(node, Binary) and node.operator in ("*", "/"):
+        factors = list(_factors(node))
+        if sum(_is_angle(f, values, angles) for f in factors) == 1 and _converts(factors, values):
+            msg = (
+                "an angle needs no conversion, its unit is known: write it alone, "
+                "or divide it by 1[deg] for its number of degrees"
+            )
+            raise ExpressionError(msg, text, node.start, node.end)
+    parts: tuple[Node, ...] = ()
+    if isinstance(node, Binary) and node.operator in ("+", "-", *COMPARISONS):
+        parts = _parts(node)
+    elif isinstance(node, Call) and node.function in ("min", "max"):
+        parts = node.arguments
+    elif isinstance(node, Conditional):
+        parts = node.if_true, node.if_false
+    bare = next((part for part in parts if _is_bare(part, values)), None)
+    if bare is not None and any(_is_angle(part, values, angles) for part in parts):
+        msg = "an angle and a number without a unit: write the unit of the number, as in 30[deg]"
+        raise ExpressionError(msg, text, bare.start, bare.end)
+    for part in _parts(node):
+        _check_angles(part, text, values, angles)
 
 
 def _number(node: Node, values: Mapping[str, Quantity]) -> float | None:

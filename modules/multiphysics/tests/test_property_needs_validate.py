@@ -595,18 +595,68 @@ def test_a_table_of_a_condition_that_refuses_extrapolation() -> None:
 # --------------------------------------------------------------------------- couplings
 
 
-def test_the_expansion_coefficient_is_a_constant_or_a_table_in_temperature() -> None:
-    both = {"heat": HEAT, "solid": SOLID}
-    graded = {"thermal_expansion_coefficient": of("1e-5[1/K]*(1 + x/1[m])")}
-    field = "materials.n.properties.thermal_expansion_coefficient"
-    refused(problems(both, upper=graded, **EXPANSION), field, "is an expression; the coupling")
-    rising = {"thermal_expansion_coefficient": table("1e-5 1/K", "2e-5 1/K")}
-    assert not problems(both, upper=rising, **EXPANSION)
-    assert not problems(both, upper=graded)  # no coupling reads it
+ALPHA = "materials.n.properties.thermal_expansion_coefficient"
+
+
+def expansion(value: Block, *steps: Block, **more: Any) -> dict[str, str]:
+    """Problems of a heated solid whose upper region has a coefficient of expansion."""
+    solved = {"heat": HEAT, "solid": SOLID, **more.pop("solved", {})}
+    upper = {"thermal_expansion_coefficient": value}
+    return problems(solved, *steps, upper=upper, **{**EXPANSION, **more})
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        table("1e-5 1/K", "2e-5 1/K"),
+        of("1e-5[1/K]*(1 + 1e-3[1/K]*(temperature - 293[K]))"),
+        of("1e-5[1/K]*(1 + x/1[m])"),
+        of("1e-5[1/K]*(1 + concentration/1[mol/m^3])"),
+        of("1e-5[1/K]*(1 + norm(grad(temperature))/1[K/m])"),
+    ],
+    ids=["table", "temperature", "position", "other_physics", "gradient"],
+)
+def test_what_the_expansion_coefficient_may_read(value: Block) -> None:
+    other = {"solved": {"moisture": physics("species_transport")}}
+    assert not expansion(value, **other)
+    assert not expansion(value, TRANSIENT, **other)
+
+
+@pytest.mark.parametrize(
+    ("factor", "said"),
+    [
+        ("t/1[s]", "reads the time; it may read the temperature, the coordinates and the"),
+        ("norm(displacement)/1[m]", "reads displacement; it may read"),
+        ("temperature/300[K] + dose", "reads dose; it may read"),
+        ("velocity/1[m/s]", "is a vector, a number is needed"),
+        ("concentration", "concentration"),  # nothing solves it
+        ("temperature", "has the dimension of"),
+    ],
+)
+def test_what_the_expansion_coefficient_may_not_read(factor: str, said: str) -> None:
+    start = {"velocity_x": "0 m/s", "velocity_y": "0 m/s"}
+    flow = {"solved": {"flow": physics("laminar_flow", initial=start)}}
+    refused(expansion(of(f"1e-5[1/K]*({factor})"), TRANSIENT, **DOSE, **flow), ALPHA, said)
+
+
+def test_the_expansion_coefficient_is_a_table_in_the_temperature_only() -> None:
+    electric = {"solved": {"el": physics("electric_currents")}}
+    volts = table("1e-5 1/K", "2e-5 1/K", "electric_potential")
+    refused(expansion(volts, **electric), ALPHA, "is tabulated in electric_potential; the coup")
+
+
+def test_the_expansion_coefficient_reads_no_component_of_the_displacement() -> None:
+    found = expansion(of("1e-5[1/K]*displacement_x/1[m]"))
+    refused(found, "couplings.stress", "reads displacement_x, which no other physics")
+
+
+def test_an_expansion_coefficient_that_no_solve_reads() -> None:
+    timed = of("1e-5[1/K]*(1 + t/1[s])")
+    assert expansion(timed)
+    assert not expansion(timed, couplings={})
     stress = {**EXPANSION["couplings"]["stress"], "regions": ["lower"]}
-    assert not problems(both, upper=graded, couplings={"stress": stress})
-    first = {**STATIONARY, "physics": ["heat"]}
-    assert not problems(both, first, upper=graded, **EXPANSION)  # the solid is not solved
+    assert not expansion(timed, couplings={"stress": stress})
+    assert not expansion(timed, {**STATIONARY, "physics": ["heat"]})
 
 
 @pytest.mark.parametrize("kind", ["electrical_contact", "thin_resistive_layer"])

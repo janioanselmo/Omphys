@@ -43,7 +43,7 @@ pad and in the cylinder it is above it (300 and 1250 MPa).
 | Mesh | Netgen; smaller by 0.15 at each of 3 to 8 levels (3D: 1 and 2) towards the ends of the joint | Gmsh from the shapes of the models; pipe 2, 1 and 0.5 mm, a tenth of that at the ends of the joint; 3D 5, 2.5 and 1.5 mm |
 | Heat | unknown in degC; the conductivity of the last solution, again until it settles | in kelvin; Newton's method |
 | Solid | least elastic energy of strain − thermal strain, differentiated by the program | the weak form of the module |
-| Von Mises stress | from the gradient at the point | projected, `stress_field: discontinuous` |
+| Von Mises stress | from the gradient at the point | from the projected components at the point (ADR 0079), `stress_field: discontinuous` |
 
 The weak forms of NGSolve were written for this case, from the equations; only the numbers of
 `two_steels.py` are shared.
@@ -55,10 +55,11 @@ The weak forms of NGSolve were written for this case, from the equations; only t
   largest value of a run only says how small its cells are. No peak is compared there. The points are
   5 mm or more from the joint in the pipe, and 3 mm or more in 3D. The largest stress of the bore away from
   the joint, `stainless_bore`, is compared.
-- **Where the stress is nearly zero** the projected von Mises stress of Omphys is poor and can be
-  negative: at 3 mm in the strip, the exact value is 33.9 MPa, and with cells of 2 mm one probe
-  gave −9.0 MPa. The displacement there is right. The points avoid such places; the mean hoop stress of
-  each steel, computed from the displacement and with its sign, is compared too.
+- **Where the stress is nearly zero** the points of the table avoid it, since a relative difference says
+  little there. Up to version 1.6 the von Mises stress of Omphys was poor in such places and could be
+  negative: at 3 mm in the strip, x = 20 mm, the exact value is 33.9 MPa, and with cells of 2 mm the probe
+  gave −9.0 MPa. It now gives 34.6 MPa (ADR 0079; `test_stress_near_zero_in_the_strip`). The mean hoop
+  stress of each steel, computed from the displacement and with its sign, is compared too.
 
 ## Open reference: NGSolve (ADR 0054)
 
@@ -68,7 +69,7 @@ Technology, 2014 (no DOI). Its mesher **Netgen**: J. Schöberl, "NETGEN An advan
 2D/3D-mesh generator based on abstract rules", *Computing and Visualization in Science* 1,
 41–52, 1997, [DOI 10.1007/s007910050004](https://doi.org/10.1007/s007910050004).
 
-Measured 2026-12-30: largest relative difference over the points (eight; four in the cylinder). Every
+Measured 2026-12-30 (von Mises stress as in ADR 0079): largest relative difference over the points (eight; four in the cylinder). Every
 value is in [`reference_open/comparison_open.md`](reference_open/comparison_open.md).
 
 **Parts with an exact answer** ([`exact.py`](reference_open/exact.py): Timoshenko's bimetal strip with a
@@ -80,7 +81,7 @@ temperature that varies through it; the compound cylinder of Timoshenko and Good
 | Strip: displacement | 2e-14 | 2.4e-5 | 5.1e-6 | 4.0e-7 |
 | Strip: von Mises stress | 3e-13 | 9.0e-3 | 2.9e-3 | 6.8e-4 |
 | Cylinder: displacement | 2e-15 | 1.3e-5 | 1.7e-6 | 2.6e-7 |
-| Cylinder: von Mises stress | 3e-14 | 1.3e-3 | 8.5e-4 | 1.0e-4 |
+| Cylinder: von Mises stress | 3e-14 | 6.9e-4 | 5.4e-4 | 6.0e-5 |
 | Cylinder: axial force | 1e-14 | 2.4e-8 | 2.1e-9 | 1.6e-10 |
 
 **Joint in a hot pipe**, against NGSolve at order 10 (116 703 unknowns):
@@ -89,11 +90,11 @@ temperature that varies through it; the compound cylinder of Timoshenko and Good
 | --- | --- | --- | --- | --- |
 | Temperature (degC) | 1e-11 | 5.5e-6 | 3.0e-6 | 2.5e-7 |
 | Displacement | 1e-11 | 7.2e-6 | 1.8e-6 | 1.4e-7 |
-| Von Mises stress | 4e-8 | 3.7e-3 | 3.1e-3 | 1.0e-3 |
-| Von Mises stress, largest of the bore away from the joint (230.10 MPa) | 1e-9 | −2.3e-3 | −1.4e-3 | −3.1e-4 |
+| Von Mises stress | 4e-8 | 4.2e-3 | 1.3e-3 | 3.7e-4 |
+| Von Mises stress, largest of the bore away from the joint (230.10 MPa) | 1e-9 | −2.1e-3 | −1.3e-3 | −3.0e-4 |
 | Mean hoop stress of each steel | 3e-8 | 1.2e-4 | 1.6e-5 | 2.8e-6 |
 
-With `stress_field: continuous`, the default, the von Mises stress at 0.5 mm is within 2.5e-4.
+With `stress_field: continuous`, the default, the von Mises stress at 0.5 mm is within 2.8e-4.
 
 **Pad on a plate (3D)**, against NGSolve at order 5 (86 424 unknowns):
 
@@ -101,13 +102,14 @@ With `stress_field: continuous`, the default, the von Mises stress at 0.5 mm is 
 | --- | --- | --- | --- | --- | --- |
 | Temperature (degC) | 2.3e-5 | 7.4e-4 | 1.5e-4 | 3.9e-5 | 3.1e-5 |
 | Displacement | 2.7e-4 | 9.1e-3 | 3.4e-3 | 1.5e-3 | 1.5e-3 |
-| Von Mises stress | 8.1e-3 | 0.17 | 0.070 | 0.017 | 0.060 |
+| Von Mises stress | 8.1e-3 | 0.092 | 0.054 | 0.015 | 0.044 |
 
 - **No discrepancy:** every difference falls as the mesh of Omphys is refined, and no parameter was
   adjusted. In 3D the reference is itself only good to about 3e-4 in displacement and 1 % in stress.
 - In 3D the difference in displacement comes mostly from the border of the pad: smaller cells there
   alone (last column) bring it to that of the finer mesh.
-- The largest stress differences of 3D are at `plate_centre`, a low stress (35 MPa) in a steep field.
+- The largest stress differences of 3D are at `plate_beside` (5 mm), at `plate_centre` (2.5 mm), a low stress
+  (35 MPa) in a steep field, and at `pad_side` (1.5 mm).
 
 ## Regenerate
 

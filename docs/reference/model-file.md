@@ -1298,7 +1298,7 @@ Each step may set `solver:`; omitted keys keep their defaults.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which gets the rigid-body motions of a solid's displacement as near-null space; GMRES for the block system of a monolithic group; for a flow, [see below](#iterative-solver-of-a-flow)) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
+| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which gets the rigid-body motions of a solid's displacement as near-null space, or flexible GMRES where the matrix is not symmetric, ADR 0084; GMRES for the block system of a monolithic group; for a flow, [see below](#iterative-solver-of-a-flow)) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
 | `fieldsplit` | | With `linear_solver: fieldsplit` only: `type` and `blocks`, below |
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
 | `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver (`1e-10` when not given) |
@@ -1352,16 +1352,22 @@ studies:
         solver: {linear_solver: iterative}
 ```
 
-- It takes a `laminar_flow` on its own, stationary or transient. A step where other physics are
-  solved together with the flow, and a flow with periodic sides, are refused: use `direct`. Heat
-  or species that the flow carries go in a later step, with a solver of their own.
+- It takes a `laminar_flow` on its own, stationary or transient, or in one coupled group with
+  `coupling_strategy: monolithic` (ADR 0080), as in natural convection. The other physics of the
+  group have one scalar field each, such as the temperature or a concentration. The segregated loop
+  and periodic sides are refused: use `direct`. Heat or species that the flow only carries go in a
+  later step, with a solver of their own.
 - Each linear system is solved to `relative_tolerance`, and the answer is that of the direct solver
   to about that. It never returns a field that did not reach it: the run stops and says what to do.
-- It is made for low and moderate Reynolds numbers. A mesh too coarse for the convection, or a
-  steady flow far from the Stokes flow it starts from, makes it stop; there is no continuation as
-  with `direct`. March to the steady state with a transient step, which it solves in few
-  iterations, or refine the mesh.
+- It is made for low and moderate Reynolds numbers, and in natural convection for Rayleigh numbers
+  up to about 10⁵ in a steady step. A mesh too coarse for the convection, or a steady flow far from
+  the Stokes flow it starts from, makes it stop; there is no continuation as with `direct`. March to
+  the steady state with a transient step, which it solves in few iterations, or refine the mesh.
 - The notes of the run say how many iterations the linear systems took. Tens are normal.
+- A 3D flow with 40 000 unknowns or more that ran with `direct`, and that `iterative` takes, gets a
+  note that says so, with the number of unknowns. `omphys validate` cannot say it before: the
+  number comes from the mesh, which it does not make.
+- A 3D monolithic group with a flow gets the same note from 80 000 unknowns (ADR 0080).
 
 The [theory of the flow](../theory/laminar-flow.md#iterative-solver) explains the method and has
 the measured times, memory and limits.
@@ -1514,17 +1520,32 @@ earlier step that solves the physics (`omphys validate` says so otherwise) and
 a body supported against rigid motion. SLEPc solves `K_σ φ = μ K φ`,
 `μ = −1/λ` (`K` positive definite, factorised once by MUMPS; the largest `|μ|`).
 
-**A `pressure` keeps its direction here**, as a dead load: `K_σ` has the stress alone, not the
-change of the load as the surface turns. The pressure of a fluid follows the surface. A long thin
-pipe pressed from outside buckles at `3 E' I / R³`, and this step gives `4 E' I / R³`: a third too
-much. `omphys validate` and the run warn of a `pressure` in a `buckling` step and in modes with
-`prestress: previous`; for a wall under a fluid, do not take the factor as the limit.
+**What a `pressure` does as the surface turns** is a choice of the physics (ADR 0081), here and in modes with
+`prestress: previous`:
+
+```yaml
+physics:
+  solid:
+    type: solid_mechanics
+    options: {pressure_direction: fixed}
+```
+
+- `follows_surface` (the default in a `buckling` step): it turns with the surface, as the pressure of a fluid.
+- `fixed` (the default in modes with `prestress: previous`): it keeps its direction, as a dead load. The factor
+  may be too high for a wall under a fluid: a long thin pipe pressed from outside buckles at `3 E' I / R³`, and
+  `fixed` gives `4 E' I / R³`. `omphys validate` and the run warn of it. Versions up to 1.6.0 had only this one.
+
+Without the option (`automatic`) each step takes its default, and the run says which.
+
+`follows_surface` needs a uniform pressure on a closed surface, or on one whose edges are held or on planes of symmetry.
+Otherwise the run stops and says so: put the pressure on the whole surface that is under it, or choose `fixed`. For a
+force at the free end of a column use `traction`. In the other steps of `linear_elastic` the two are the same.
 
 A hyperelastic solid (`material_model` other than `linear_elastic`) has no
 separate `K_σ`: its buckling step takes `K` as the tangent of the unloaded body
 and `K_σ` as the change of the tangent up to the reference load. Refused for
 now, with a message: physics without a geometric stiffness (or nonlinear
-terms) and a tangent that is not symmetric (follower pressure). `formulation: mixed` is
+terms) and a tangent that is not symmetric (a pressure on a surface with a free edge). `formulation: mixed` is
 solved, with `linear_elastic` and with `incompressible_neo_hookean`; the latter takes no
 `normalization: stiffness` and no body enclosed by its prescribed displacements at
 `ν = 0.5`, and leaves out complex factors, with a note.
@@ -1755,6 +1776,8 @@ report and `manifest.json`: solid mechanics writes `von_mises_stress` (Pa) next
 to the displacement, and a hyperelastic solid also the Cauchy stress components
 `cauchy_stress_<ij>` (Pa); electric currents write `current_density` (A/m², the
 vector −σ∇V), `electric_field` (V/m, −∇V) and `electric_field_norm` (V/m, |∇V|).
+The von Mises stress is computed from the components of the stress where it is read (at a node, a
+probe, the points of a mean), so it is never negative ([theory](../theory/solid-mechanics.md#von-mises-stress)).
 In a transient step they are written once, at the end. Derived fields are also
 sampled on the probes, to `<stem>_<name>_probes.csv` and `manifest.json`. A
 discontinuous derived field (the current density) keeps its jumps: XDMF holds it
@@ -1962,6 +1985,11 @@ state_variables:
   Until version 1.0.1 `implicit` did not conserve an exchange: results of such models change
   (table in ADR 0042).
   :::
+
+  With a degree of 2 or more, a steep variable that is positive at its nodes may be negative between
+  them, and an expression such as `exp(-y)` is then wrong. The run notes it as
+  `WARNING: state variable ... negative between them`; give the variable `degree: 1` or `0`, or refine
+  the mesh ([how-to](../how-to/add-an-ode-at-every-point.md)).
 - `scheme`: `exponential` for a rate affine in the variable (`a - b*y`, with `a`
   and `b` free of it; checked on the expression): exact for constant
   coefficients, second order otherwise and stable however stiff; `explicit`
@@ -2263,6 +2291,7 @@ A physics may offer choices among named alternatives, made once per setup under
 | `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
 | `solid_mechanics_plane_stress` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (thin plate, out-of-plane stretch from $S_{33} = 0$) |
 | `solid_mechanics`, `solid_mechanics_plane_stress` | `stress_field` | `continuous` (stresses projected onto continuous Lagrange elements of the displacement's degree), `discontinuous` (discontinuous Lagrange of one degree less, cell by cell: keeps the stress jump between materials) |
+| `solid_mechanics`, `solid_mechanics_plane_stress` | `pressure_direction` | `automatic` (default: `follows_surface` in buckling steps, `fixed` in prestressed modes), `fixed`, `follows_surface`: what a `pressure` does as the surface turns, in [buckling steps](#buckling-steps) and prestressed modes of `linear_elastic` (ADR 0081). On a hyperelastic solid it always follows the surface |
 
 ```yaml
 physics:
@@ -2785,7 +2814,7 @@ geometry:
   source:
     cad: [plate.stl, foam.stl]    # one file or a list; recognised by the .stl suffix
     unit: mm                      # required: STL carries no unit
-    feature_angle: 40 deg         # optional (default 40 deg; a bare number is in degrees)
+    feature_angle: 40 deg         # optional (default 40 deg; a bare number is in degrees, and a calculated one in radians is refused)
     regions:                      # optional, as for CAD files: solid names or a box
       plate: Plate
       insulation: {box: [[0 m, 0 m, 1 mm], [10 mm, 10 mm, 3 mm]]}
@@ -3006,7 +3035,7 @@ goes outside gives a warning, printed by `omphys run` and listed in
 `outside_valid_for` (with `valid_for`, its bounds: the same number twice for a value given at one
 temperature, as many in the material library are); values are in SI units. A
 table that a coupling reads, such as the rate constants of `reactions` or the
-coefficient of `thermal_expansion`, gives the same entry with `coupling`, its label, in place of `material`; so does a constant coefficient
+coefficient of `thermal_expansion`, gives the same entry with `coupling`, its label, in place of `material`; so does a constant or an expression
 of `thermal_expansion` used outside its `valid_for`. A material property used by a physics that does not
 solve the field (a conductivity or a Young's modulus, a table or a constant with `valid_for`, where another
 physics solves the temperature) gives it with `physics`, the one that uses the property, and `field`, the
@@ -3247,7 +3276,9 @@ couplings:
 ```
 
 α is the material's `thermal_expansion_coefficient` (secant, about
-`reference_temperature`), a constant or a table in `temperature`. The solid
+`reference_temperature`): a constant, a table in `temperature`, or an expression of the temperature,
+the coordinates and the fields of other physics. In every form it multiplies T − T_ref and is not
+integrated; a tangent coefficient [has to be converted](../how-to/compute-thermal-stress.md). The solid
 physics (`solid_mechanics`, `solid_mechanics_plane_stress`) is quasi-static: in a
 transient step of the heat physics it is solved at every instant with that
 instant's temperature.
@@ -3596,6 +3627,10 @@ substituted.
 
 A frequency is in Hz: an angular one (rad/s, rpm) is refused there, also as a `$(...)`;
 write `$(w/(2*pi))`.
+
+An angle keeps its unit in a calculation: with `a: 30 deg`, `$(2*a)` is an angle, `$(sin(a))` is 0.5 and
+`$(a/(1[deg]))` is the number 30. Never convert it (`a*pi/180` is refused), and give a unit to what is
+added to it: `$(a + 30[deg])`.
 
 **Names.** `[A-Za-z_][A-Za-z0-9_]*`, at most 64 characters; not `x`, `y`, `z`, `r`,
 `t`, `time`, `pi`, a function (`exp`, `if`, `diff`, ...), `and`, `or`, `not`, nor

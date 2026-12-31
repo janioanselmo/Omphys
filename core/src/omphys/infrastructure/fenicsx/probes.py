@@ -310,7 +310,10 @@ class ProbeOutput:
 
     def write(self, function: Any, at: float) -> None:
         """Evaluate ``function`` on every probe point; add a row per point at time ``at`` (s)."""
-        values = self._points.evaluate(function)
+        self.write_values(self._points.evaluate(function), at)
+
+    def write_values(self, values: Any, at: float) -> None:
+        """Add a row per point at time ``at`` (s), given the values :meth:`write` would find."""
         self._last, self._last_time = values, at
         if self._writer is None:
             return

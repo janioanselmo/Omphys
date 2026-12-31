@@ -257,8 +257,8 @@ Run the copy. Now nothing holds the bar back:
 
 ```text
     solid.displacement: 0 to 0.0012 m
-    solid.von_mises_stress: -2.8795e-05 to 0.000187406 Pa
-    solid.reaction_force_x through left: -3.9948e-06 N/m
+    solid.von_mises_stress: 9.94264e-06 to 0.00019052 Pa
+    solid.reaction_force_x through left: -3.9926e-06 N/m
     ...
     solid.displacement at probe middle: x 0.0006, y 3e-05 m
     solid.displacement at probe top_end: x 0.0012, y 6e-05 m
@@ -267,8 +267,7 @@ Run the copy. Now nothing holds the bar back:
 The right end moves by $\alpha\Delta T L$ = 12 × 10⁻⁶ × 100 × 1 m = 1.2 mm,
 the top rises by $\alpha\Delta T H$ = 60 µm (no $\nu$ term without stress), and
 the stress and the reactions are round-off: a body free to expand under a
-uniform temperature has no thermal stress. (The von Mises field is projected
-on the mesh for output, so round-off can show as a tiny negative value.)
+uniform temperature has no thermal stress.
 
 ## Try next
 

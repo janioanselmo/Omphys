@@ -13,8 +13,11 @@ isotropic thermal strain
 so the stress is :math:`\mathbf{C} : (\boldsymbol{\varepsilon}(\mathbf{u}) -
 \boldsymbol{\varepsilon}_{th})`. :math:`T_{ref}` (``reference_temperature``, K)
 is the temperature at which the body is free of thermal strain. One-way: the
-temperature does not depend on the displacement. alpha may be tabulated in the
-temperature (a secant coefficient about ``reference_temperature``).
+temperature does not depend on the displacement. alpha may be a table in the
+temperature, or an expression of it, of the position and of the fields of other
+physics. Whatever its form it is the secant (mean) coefficient about
+``reference_temperature``: it multiplies the whole :math:`T - T_{ref}` and is not
+integrated over the temperature.
 
 Either field may jump on an interface (ADR 0020), the temperature across a
 ``thermal_contact`` and the displacement across an ``elastic_interface``: each side then
@@ -26,9 +29,11 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from omphys.domain.coupling import CouplingInterface, CouplingRole, CouplingSetup, RoleField
-from omphys.domain.materials import ConstantModel, Material, TabulatedModel
+from omphys.domain.expressions import vector_use
+from omphys.domain.materials import ConstantModel, ExpressionModel, TabulatedModel
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import FieldRank, FieldVariable, Finding, ParameterSpec
+from omphys.domain.property_needs import TIME_READ, names_read
 from omphys.domain.shared import Identifier
 from omphys.domain.study import Step
 
@@ -42,29 +47,64 @@ EXPANSION = Identifier("thermal_expansion_coefficient")
 REFERENCE_TEMPERATURE = Identifier("reference_temperature")
 
 
-def expansion_refusal(material: Material) -> str | None:
-    """Say why the coupling does not take the material's alpha, or ``None`` if it does."""
-    model = material.get_property(EXPANSION).model
-    if isinstance(model, ConstantModel):
+def expansion_refusal(
+    model: SimulationModel, setup: CouplingSetup, region: Identifier
+) -> str | None:
+    """Say why the coupling does not take alpha in one of its regions, or ``None`` if it does.
+
+    It takes a constant, a table in the temperature, and an expression of the coordinates
+    and of the fields that physics other than the solid solve, as the stiffness of the solid
+    does. The validation and the solver both use it.
+    """
+    material = model.material_of(region)
+    if material is None:  # the model reports it
         return None
-    if isinstance(model, TabulatedModel):
-        if str(model.variable) == str(TEMPERATURE):
-            return None
-        what = f"tabulated in {model.variable}"
-    else:
-        what = "an expression"
+    given = material.get_property(EXPANSION).model
+    what = f"material {material.id}: {EXPANSION}"
+    if isinstance(given, ConstantModel):
+        return None
+    if isinstance(given, ExpressionModel):
+        refused = [r for r in sorted(names_read(given)) if not _solved_elsewhere(model, setup, r)]
+        if refused:
+            listed = ", ".join("the time" if r == TIME_READ else r for r in refused)
+            return (
+                f"{what} reads {listed}; it may read the temperature, the coordinates and the "
+                "fields of physics other than the solid only"
+            )
+        vectors = {
+            str(v.name)
+            for physics in model.physics
+            for v in physics.interface.variables
+            if v.rank is FieldRank.VECTOR
+        }
+        if use := vector_use(given.expression, vectors):
+            return (
+                f"{what}: the value {given.expression} {use}, a number is needed; read a "
+                "component or take the norm"
+            )
+        return None
+    if isinstance(given, TabulatedModel) and given.variable == TEMPERATURE:
+        return None
+    how = f"tabulated in {given.variable}" if isinstance(given, TabulatedModel) else "a tensor"
     return (
-        f"material {material.id}: {EXPANSION} is {what}; "
-        "the coupling accepts a constant or a table in temperature"
+        f"{what} is {how}; "
+        "the coupling accepts a constant, a table in temperature or an expression"
     )
 
 
+def _solved_elsewhere(model: SimulationModel, setup: CouplingSetup, name: str) -> bool:
+    """Whether physics solve a field, none of them one the coupling writes into."""
+    if any(str(state.name) == name for state in model.state_variables):
+        return False
+    solvers = model.solvers_of(name)
+    return bool(solvers) and not set(solvers) & set(setup.targets)
+
+
 def expansion_needs(model: SimulationModel, setup: CouplingSetup, step: Step) -> Iterator[Finding]:
-    """Refuse an alpha that is neither a constant nor a table in the temperature."""
+    """Refuse an alpha that the coupling does not take (:func:`expansion_refusal`)."""
     del step
     for region in model.coupling_regions(setup):
-        material = model.material_of(region)
-        if material is not None and (refusal := expansion_refusal(material)):
+        if refusal := expansion_refusal(model, setup, region):
             yield Finding(refusal, model.property_path(region, EXPANSION))
 
 

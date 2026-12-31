@@ -383,3 +383,14 @@ source, so every case uses Newton's method:
 One solve of the field per step instead of the two or more of the fixed point: the step costs
 about what `explicit`'s does. Where `explicit` leaves the field's equation linear, `implicit`
 costs more, by item 5.
+
+## Note (31/12/2026): negative between positive nodes
+
+With elements of degree 2 or more, the interpolant of a steep variable that is positive at its nodes is
+negative between them, and an expression such as `exp(-dose)` then has no bound (ticket
+`STATE_STEEP_NOTE`). The run notes it as a `WARNING`, and changes no result. After every accepted step the
+variable is evaluated at quadrature points of its cells (`below_nodes.py`). The note comes when the lowest
+value passes below zero by 0.1 % of the largest nodal value or, without a unit, by 0.01. The second limit
+is needed: in the slab of the how-to a dip of -17.6 beside a largest value of 3e4 (0.06 %) costs 28 K, and one of -187 costs 57 K.
+Not noted: a variable that was ever negative at a node, one that no expression reads between its
+nodes (the sources that `coupling: implicit` integrates at the nodes), and a `maximum`.

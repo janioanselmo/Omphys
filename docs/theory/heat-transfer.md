@@ -335,7 +335,9 @@ default), 2 or 3 (ADR 0017); `HEAT_FENICSX`, the formulation published in the
 
 Without radiation the stationary problem is linear and is solved directly
 (`LinearProblem`): LU with MUMPS by default (`solver.linear_solver: direct`),
-or conjugate gradients with algebraic multigrid (GAMG) for `iterative`.
+or conjugate gradients with algebraic multigrid (GAMG) for `iterative`. An
+advection or a conductivity that depends on the temperature makes the matrix
+nonsymmetric, and `iterative` then takes GMRES (ADR 0084).
 
 ### Axisymmetric models
 

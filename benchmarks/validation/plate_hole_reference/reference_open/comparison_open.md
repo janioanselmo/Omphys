@@ -42,15 +42,15 @@ the prescribed 0.02 mm). The NGSolve columns show the reference's own mesh error
 
 | Von Mises stress, away from the hole (Pa) | Yardstick | NGSolve p3, 5 mm | NGSolve p5, 5 mm | NGSolve p7, 5 mm | NGSolve p8, 2.5 mm | Omphys P2, 1 mm | Omphys P2, 0.5 mm | Omphys P2, 0.25 mm | Omphys, extrapolated |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `vm_ligament` | 29149880 | -3.5e-04 | -2.0e-05 | -4.7e-08 | +1.1e-11 | -7.2e-04 | -1.9e-04 | -4.3e-05 | +9.2e-06 |
-| `vm_near_hole` | 31548002 | +1.2e-04 | -6.9e-04 | -1.6e-06 | +1.1e-08 | +3.2e-03 | +5.2e-06 | +1.6e-04 |  |
+| `vm_ligament` | 29149880 | -3.5e-04 | -2.0e-05 | -4.7e-08 | +1.1e-11 | -7.2e-04 | -1.9e-04 | -4.3e-05 | +9.1e-06 |
+| `vm_near_hole` | 31548002 | +1.2e-04 | -6.9e-04 | -1.6e-06 | +1.1e-08 | +3.1e-03 | +4.5e-06 | +1.6e-04 |  |
 | `vm_middle` | 25887058 | +4.5e-05 | +6.0e-08 | +7.5e-09 | -9.5e-13 | +2.0e-04 | +6.5e-05 | +6.2e-06 | -3.9e-05 |
 | `vm_free_corner` | 26845540 | -1.4e-04 | +6.8e-08 | -5.1e-10 | -4.3e-12 | +1.5e-04 | +3.9e-05 | +9.8e-06 | -2.2e-07 |
 
 | Von Mises stress, on the hole (Pa) | Yardstick | NGSolve p3, 5 mm | NGSolve p5, 5 mm | NGSolve p7, 5 mm | NGSolve p8, 2.5 mm | Omphys P2, 1 mm | Omphys P2, 0.5 mm | Omphys P2, 0.25 mm | Omphys, extrapolated |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `vm_hole_top` | 82634287 | +2.5e-02 | -4.8e-04 | -4.5e-05 | -1.9e-07 | -7.4e-03 | -2.0e-03 | -5.1e-04 | +7.5e-05 |
-| `vm_hole_side` | 30828926 | +3.6e-02 | -6.3e-04 | -1.0e-04 | -4.3e-07 | -1.5e-02 | -4.2e-03 | -2.0e-03 | -1.4e-03 |
+| `vm_hole_top` | 82634287 | +2.5e-02 | -4.8e-04 | -4.5e-05 | -1.9e-07 | -7.5e-03 | -2.0e-03 | -5.1e-04 | +7.1e-05 |
+| `vm_hole_side` | 30828926 | +3.6e-02 | -6.3e-04 | -1.0e-04 | -4.3e-07 | -1.5e-02 | -4.3e-03 | -2.0e-03 | -1.4e-03 |
 
 ## Plane stress, against the same polygon
 
@@ -70,7 +70,7 @@ out: they are corners of the polygon, where its stress is singular.
 | `u_middle_y` | -1.1e-06 | -9.6e-08 | -2.3e-08 |
 | `u_free_corner_y` | -3.0e-06 | -3.2e-07 | -3.9e-08 |
 | `vm_ligament` | -4.9e-04 | -1.3e-04 | -2.8e-05 |
-| `vm_near_hole` | +2.2e-03 | -2.3e-04 | +9.8e-05 |
+| `vm_near_hole` | +2.2e-03 | -2.3e-04 | +9.7e-05 |
 | `vm_middle` | +7.8e-05 | +3.4e-05 | -1.8e-06 |
 | `vm_free_corner` | +9.5e-05 | +2.4e-05 | +6.1e-06 |
 
@@ -93,15 +93,15 @@ out: they are corners of the polygon, where its stress is singular.
 
 | Von Mises stress, away from the hole (Pa) | Yardstick | NGSolve p3, 5 mm | NGSolve p5, 5 mm | NGSolve p7, 5 mm | NGSolve p8, 2.5 mm | Omphys P2, 1 mm | Omphys P2, 0.5 mm | Omphys P2, 0.25 mm | Omphys, extrapolated |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `vm_ligament` | 26632095 | +7.4e-04 | -2.9e-05 | -3.0e-07 | -4.9e-12 | -8.7e-04 | -2.4e-04 | -5.1e-05 | +3.1e-05 |
-| `vm_near_hole` | 33084431 | -1.2e-03 | -8.2e-04 | -3.3e-06 | +1.7e-08 | +3.9e-03 | +3.0e-05 | +1.7e-04 |  |
+| `vm_ligament` | 26632095 | +7.4e-04 | -2.9e-05 | -3.0e-07 | -4.9e-12 | -8.7e-04 | -2.4e-04 | -5.1e-05 | +3.0e-05 |
+| `vm_near_hole` | 33084431 | -1.2e-03 | -8.2e-04 | -3.3e-06 | +1.7e-08 | +3.9e-03 | +2.8e-05 | +1.6e-04 |  |
 | `vm_middle` | 26244520 | -4.9e-05 | +3.7e-07 | +1.0e-08 | -9.9e-13 | +1.4e-04 | +6.0e-05 | +3.4e-06 | -1.1e-04 |
 | `vm_free_corner` | 26588054 | -1.4e-04 | +8.0e-08 | -5.5e-10 | -4.8e-12 | +1.7e-04 | +4.5e-05 | +1.1e-05 | -9.0e-07 |
 
 | Von Mises stress, on the hole (Pa) | Yardstick | NGSolve p3, 5 mm | NGSolve p5, 5 mm | NGSolve p7, 5 mm | NGSolve p8, 2.5 mm | Omphys P2, 1 mm | Omphys P2, 0.5 mm | Omphys P2, 0.25 mm | Omphys, extrapolated |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `vm_hole_top` | 81841710 | +3.6e-02 | +2.6e-05 | -1.0e-04 | -2.1e-07 | -9.0e-03 | -2.5e-03 | -5.9e-04 | +1.5e-04 |
-| `vm_hole_side` | 30533234 | +4.6e-02 | +5.0e-04 | -2.4e-04 | -4.7e-07 | -1.8e-02 | -5.1e-03 | -2.5e-03 | -1.9e-03 |
+| `vm_hole_top` | 81841710 | +3.6e-02 | +2.6e-05 | -1.0e-04 | -2.1e-07 | -9.0e-03 | -2.5e-03 | -6.0e-04 | +1.5e-04 |
+| `vm_hole_side` | 30533234 | +4.6e-02 | +5.0e-04 | -2.4e-04 | -4.7e-07 | -1.8e-02 | -5.1e-03 | -2.5e-03 | -1.8e-03 |
 
 ## Plane strain, against the same polygon
 
@@ -121,6 +121,6 @@ out: they are corners of the polygon, where its stress is singular.
 | `u_middle_y` | -1.9e-06 | -1.8e-07 | -3.4e-08 |
 | `u_free_corner_y` | -4.0e-06 | -4.2e-07 | -5.0e-08 |
 | `vm_ligament` | -7.2e-04 | -2.0e-04 | -4.0e-05 |
-| `vm_near_hole` | +2.9e-03 | -2.3e-04 | +9.9e-05 |
+| `vm_near_hole` | +2.8e-03 | -2.3e-04 | +9.8e-05 |
 | `vm_middle` | +6.4e-05 | +3.9e-05 | -1.8e-06 |
 | `vm_free_corner` | +1.2e-04 | +3.0e-05 | +7.2e-06 |

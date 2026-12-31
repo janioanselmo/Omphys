@@ -95,7 +95,8 @@ def si_symbol(unit: str) -> str:
     -------
     str
         A symbol from :data:`NAMED_SI_UNITS` (``"V"``), or the SI base-unit form
-        when the dimension has no named symbol there; empty when dimensionless.
+        when the dimension has no named symbol there; empty for a plain number,
+        while an angle keeps ``"rad"`` and a count ``"count"``.
         Either way pint reads it back, with the same SI magnitude as ``unit``'s
         base form.
 
@@ -112,8 +113,8 @@ def si_symbol(unit: str) -> str:
     'W/m^2'
     >>> si_symbol("m/s**2")
     'm/s**2'
+    >>> si_symbol("deg")
+    'rad'
     """
     base = _as_pint(1, unit, difference=True).to_base_units()
-    if base.dimensionless:
-        return ""
     return _symbols().get(base.dimensionality, f"{base.units:~C}")

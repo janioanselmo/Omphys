@@ -73,7 +73,7 @@ omphys run examples/multiphysics/joule_wire/model.yaml  # Joule heating: 307.1 K
 omphys run examples/multiphysics/thermal_stress_bar/model.yaml  # thermal stress: 240 MPa between two walls
 omphys run examples/multiphysics/battery_discharge/model.yaml  # battery cell: 47.3 degC at the surface, 2.5 V at 3371 s
 omphys sweep examples/rf/waveguide_window/model.yaml  # waveguide: S11 = 0.0035 at 9.75 GHz, 0.475 at 8 GHz
-omphys run examples/bio/rf_ablation/model.yaml        # RF ablation: 87.2 degC, lesion 0.738 cm^3
+omphys run examples/bio/rf_ablation/model.yaml        # RF ablation: 89.3 degC, lesion 0.676 cm^3
 omphys run examples/bio/electroporation_needles/model.yaml  # electroporation: 0.794 A at 500 V (2 x the model's)
 omphys run examples/thermal/steel_wall/model.yaml   # needs the FEM engine (conda, Docker or WSL2)
 omphys run examples/thermal/copper_slab/model.yaml  # transient: an XDMF time series
