@@ -98,6 +98,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- In the window in Portuguese, the errors, warnings and notes of a run are in Portuguese too: in the log, the check of the
+  mesh, the sweeps and the uncertainty studies. The terminal and the manifest stay in English.
 - **Small fields were wrong with `linear_solver: iterative`, without a warning (0.1.0 to 1.6.0).** The solver stopped at an
   absolute 1e-10 in the unit of the field: a steel beam of 10 x 2 mm under 10 Pa was 30 % off, and coupled species at
   1 mol/m³ were wrong or failed. In a monolithic group the check of each physics had the same floor, with the direct solver
