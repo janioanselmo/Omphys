@@ -302,6 +302,8 @@ class MainWindow(QMainWindow):
         """Whether the last run of this model ended with an error."""
         self._at_run: tuple[tuple[str, str], tuple[QWidget | None, str]] = (("", ""), (None, ""))
         """The texts of the model, and the field with the cursor, when the run began."""
+        self._log_opened = False
+        """Whether the log was opened by a run that failed, not by the user."""
         self._run_document: ModelDocument | None = None
         self._run_panel: SweepPanel | StudyPanel | None = None
         self._last_lines: deque[str] = deque(maxlen=LAST_LINES)
@@ -2920,7 +2922,9 @@ class MainWindow(QMainWindow):
             panel.begin(lambda name: Path(host_path(config, name, str(folder))), jobs)
         self.study_panel.set_busy(True)
         self.log.write("$ " + " ".join(command))
-        self._bring(self.log_dock)
+        if self._log_opened:  # by the failure of the run before
+            self._log_opened = False
+            self.log_dock.hide()
         self.run_action.setEnabled(False)
         self.abort_action.setEnabled(True)
         self.progress_bar.setValue(0)
@@ -3137,6 +3141,19 @@ class MainWindow(QMainWindow):
             code = outcome.process.code
             self.log.write(self.tr("Run failed (exit code {0}).").format(code))
             self.run_label.setText(self.tr("failed"))
+            self._open_log()
+
+    def _open_log(self) -> None:
+        """Show the log of a run that failed, behind the start page if that is what is seen."""
+        if not self.log_dock.isHidden():
+            self.log_dock.raise_()
+            return
+        self._log_opened = True
+        if self.at_start:
+            if self.log_dock not in self._hidden_at_start:
+                self._hidden_at_start.append(self.log_dock)
+            return
+        self._bring(self.log_dock)
 
     def _to_the_results(self) -> None:
         """Pass to the last step, with the page of the results that the run has just shown."""
@@ -3270,6 +3287,7 @@ class MainWindow(QMainWindow):
         self._run_broke = self._run_document is self._document
         self._run_ended()
         self.run_label.setText(self.tr("failed"))
+        self._open_log()
         self.report_error(self.tr("The run could not be followed: {0}").format(message))
 
     def _run_ended(self) -> None:

@@ -95,7 +95,8 @@ step it belongs to.
 
 The **foot** of the window always counts the problems and says the first one, with *Go there*. The
 count opens the *Problems* list, which opens by itself when you check the model (F7) or when it
-cannot run; the *Log* opens with a run. *View* opens and closes both.
+cannot run; the *Log* opens by itself only when a run fails, and closes again with the next run.
+*View* opens and closes both.
 
 Events, state variables and global variables are in the step *Physics*; those that a study reads can
 also be added in *Study*, under *More*.
