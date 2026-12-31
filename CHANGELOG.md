@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `scripts/fuzz_models.py` spoils the example models at random and checks that the reader always
+  ends with a valid model or with located problems; a short run with fixed seeds is part of the
+  tests.
 - A run with adaptive steps warns, while it goes on, when it hardly moves: at least a third of the
   last 200 attempts were refused and, at that pace, the rest of the span would take more than
   100 000 attempts. At most once in each step of a study; the run does not stop (ADR 0023).
@@ -114,6 +117,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A model file with odd content no longer ends `omphys validate` or `omphys migrate` in a Python
+  error, an endless wait or full memory: impossible dates, numbers too large, files that are not
+  UTF-8, control characters, a list inside itself, very deep nesting, aliases of aliases, units
+  with a huge power, sweeps and line probes of a billion points, and names that no field can have
+  are refused with a message; YAML problems give the line and column. The model tree of the window
+  shows names that YAML reads as numbers.
 - GUI: removing or renaming a field of a shape that another repeats with `<<: *name` raised an error. A field that comes
   from another entry is no longer left there without a word: the message says where to change it.
 - GUI: removing the only field of a block with a comment above it wrote a file that could not be read, and removing a field

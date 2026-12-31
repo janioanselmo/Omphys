@@ -133,6 +133,9 @@ views:                            # optional; what to look at in the results, se
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
 
+Limits of a file: UTF-8 text, at most 100 lists or maps inside one another, at most 100 000 values
+repeated by aliases, units of at most 200 characters, and no power of a power in a unit.
+
 ## Physics on part of the regions
 
 `physics.<label>.regions` lists the regions where the physics' equation,
