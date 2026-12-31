@@ -96,8 +96,8 @@ and 1e-9 mol/s. With Michaelis-Menten kinetics (``K = 79 mol/m^3``) SNES
 accepted the initial value without an iteration, ``c(L) = 0.05`` instead of
 ``0.048459``; with ``K = 1 mol/m^3``, after one iteration, ``0.009809``
 instead of ``0.010766`` (9 %). Unless the study sets ``absolute_tolerance``,
-the absolute test is therefore off (:data:`NO_ABSOLUTE_TOLERANCE`: only an
-exactly zero residual passes it) and Newton stops by one of two scale-free
+the absolute test is therefore off (:data:`NO_ABSOLUTE_TOLERANCE`: only a
+residual of zero passes it) and Newton stops by one of two scale-free
 tests: the relative residual above, or a Newton step below
 :data:`STEP_TOLERANCE` times the solution (SNES ``stol``,
 ``||du|| < stol ||u||``), which ends a solve whose residual is already at
@@ -204,8 +204,14 @@ STATIONARY_ADVICE = (
 """The same where the solve is known to be stationary: there is no time step."""
 
 
-NO_ABSOLUTE_TOLERANCE = 1.0e-300
-"""SNES absolute tolerance when the study gives none: only an exactly zero residual passes it."""
+NO_ABSOLUTE_TOLERANCE = 1.0e-150
+"""SNES absolute tolerance when the study gives none: only a residual of zero passes it.
+
+Zero means that its square, with which the norms and the line search work, is close to underflow
+(1e-308). A field whose data have gone back to zero, such as the potential after a pulse, loses 15
+orders of magnitude in each solve: at 1e-300 the line search failed, near 1e-162, before this
+tolerance was reached.
+"""
 
 STEP_TOLERANCE = 1.0e-8
 """SNES step tolerance: Newton stops when its step is below this fraction of the solution."""

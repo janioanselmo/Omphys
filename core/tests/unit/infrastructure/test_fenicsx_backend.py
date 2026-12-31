@@ -83,7 +83,7 @@ def test_newton_options_without_absolute_tolerance_use_the_scale_free_tests() ->
     settings = SolverSettings()
     assert settings.absolute_tolerance is None
     options = newton_options(settings, petsc_options(settings))
-    assert options["snes_atol"] == NO_ABSOLUTE_TOLERANCE < 1e-299
+    assert options["snes_atol"] == NO_ABSOLUTE_TOLERANCE <= 1e-150
     assert options["snes_stol"] == STEP_TOLERANCE == 1e-8
     assert options["snes_rtol"] == 1e-8
 
