@@ -122,6 +122,32 @@ def test_a_place_is_written_short_and_in_the_body() -> None:
             assert mesh.find_containing_cell(there) >= 0
 
 
+@pytest.mark.parametrize("higher_order", [False, True])
+def test_a_place_on_a_curved_face_is_in_the_body_and_short(higher_order: bool) -> None:
+    """The engine refuses a probe that is out by a thousandth of an element."""
+    body = pv.CylinderStructured(radius=[1e-9, 0.007, 0.0145], height=0.02, theta_resolution=20)
+    mesh = body.triangulate().cast_to_unstructured_grid()
+    points, cells = np.asarray(mesh.points, dtype=float), mesh.cells_dict[pv.CellType.TETRA]
+    corners = points[cells]
+    cells = cells[np.abs(np.linalg.det(corners[:, 1:] - corners[:, :1])) > 1e-13]
+    kind = pv.CellType.LAGRANGE_TETRAHEDRON if higher_order else pv.CellType.TETRA
+    mesh = pv.UnstructuredGrid({kind: cells}, points)
+    inverse = np.linalg.inv(np.insert(points[cells], 3, 1.0, axis=2).transpose(0, 2, 1))
+    rng, checked = np.random.default_rng(2), 0
+    for number, cell in enumerate(cells):
+        outer = [n for n in cell if math.hypot(*points[n][[0, 2]]) > 0.0144]
+        if len(outer) != 3 or number % 5:
+            continue
+        place = rng.dirichlet([2, 2, 2]) @ points[outer]
+        spot = Spot(tuple(place.tolist()), tuple(points[cell].mean(axis=0).tolist()))
+        texts = probe_place(mesh, spot, 3)
+        there = np.array([*parse_point(", ".join(texts)), 1.0])
+        assert (inverse @ there).min(axis=1).max() >= -1e-9, texts
+        assert max(len(text) for text in texts) <= len("-0.12345678 mm"), texts
+        checked += 1
+    assert checked >= 5
+
+
 # ---------------------------------------------------------------------- in the window
 def test_a_place_becomes_a_probe_that_undo_takes_back(window: MainWindow, qtbot: QtBot) -> None:
     shown = window.results_view

@@ -26,8 +26,8 @@ NEAR = 1e-7
 SAME = 1e-9
 """Values this near, beside the largest of the field, are the same: the rest is round-off."""
 
-INSIDE = 1e-12
-"""How far out of an element, in diagonals of the geometry, a place is still in it: round-off."""
+INSIDE = 1e-10
+"""How far out of an element, in sizes of its own, a place is still in it: round-off."""
 
 BENT = math.radians(20)
 """How far the geometry turns at a node to be a corner and not a side of a round shape."""
@@ -160,6 +160,22 @@ def _weights(cell: Any, point: Point, reach: float) -> list[float] | None:
     far = vtk.mutable(0.0)
     found = cell.EvaluatePosition(point, closest, vtk.mutable(0), natural, far, weights)
     return weights if found >= 0 and float(far) <= reach**2 else None
+
+
+def _holds(cell: Any, point: Point) -> bool:
+    """Whether a place is in a cell as the solver sees it, and not a little out of it.
+
+    A cell of VTK of a higher order takes as its own what is up to a thousandth out of it.
+    """
+    import vtk
+
+    closest, natural = [0.0] * 3, [0.0] * 3
+    weights = [0.0] * cell.GetNumberOfPoints()
+    far = vtk.mutable(0.0)
+    if cell.EvaluatePosition(point, closest, vtk.mutable(0), natural, far, weights) < 0:
+        return False
+    flat = cell.GetCellDimension() == 3 or float(far) <= (INSIDE**2) * cell.GetLength2()
+    return bool(flat and cell.GetParametricDistance(natural) <= INSIDE)
 
 
 def _nodes(cell: Any) -> list[int]:
@@ -448,7 +464,7 @@ def probe_place(mesh: Any, spot: Spot, dimension: int = 0) -> tuple[str, ...]:
     centre = spot.towards or spot.point
     size = math.dist(spot.point, centre)
     low, high = ([at + way * size / 50 for at in spot.point] for way in (-1, 1))
-    near = [mesh.GetCell(number) for number in cells_near(mesh, low, high, NEAR * mesh.length)]
+    near = cells_near(mesh, low, high, NEAR * mesh.length)
     texts: tuple[str, ...] = ()
     for digits in range(3, 13):
         for inwards in (0.0, 1e-3, 1e-2):
@@ -456,7 +472,9 @@ def probe_place(mesh: Any, spot: Spot, dimension: int = 0) -> tuple[str, ...]:
             texts = tuple(_length_text(value, length, digits, mesh.length) for value in aimed)
             x, y, z = (float(text.split(" ")[0]) / length.factor for text in texts)
             if math.dist((x, y, z), aimed) <= max(1e-3 * size, NEAR * mesh.length) and any(
-                _weights(cell, (x, y, z), INSIDE * mesh.length) for cell in near
+                # VTK gives the same object for each cell of a kind: one at a time
+                _holds(mesh.GetCell(cell), (x, y, z))
+                for cell in near
             ):
                 return texts[:count]
     return texts[:count]
