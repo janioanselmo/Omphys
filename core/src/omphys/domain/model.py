@@ -108,6 +108,7 @@ from omphys.domain.study import (
     TimeScheme,
     Transient,
 )
+from omphys.domain.time_data import time_findings
 
 TIME_ERROR_NOTE = (
     "in a transient step the target is the error of the mesh, integrated over the time; the error "
@@ -553,11 +554,17 @@ class SimulationModel:
         couplings' rules (:attr:`CouplingInterface.rules`) get the coupling's. Last come
         those of the rules that look at the whole model
         (:attr:`PhysicsInterface.model_rules` and :attr:`CouplingInterface.model_rules`),
-        whose paths start at the root of the file.
+        whose paths start at the root of the file, and what the time steps do not follow in the
+        data that change in time (:func:`~omphys.domain.time_data.time_findings`).
         Errors make the model invalid (they are raised on construction); warnings and notes
         are for the validation report.
         """
-        return self._setup_findings() + self._model_findings() + self._mesh_findings()
+        return (
+            self._setup_findings()
+            + self._model_findings()
+            + self._mesh_findings()
+            + time_findings(self)
+        )
 
     def _mesh_findings(self) -> tuple[Finding, ...]:
         """Say what the target of an adaptive mesh leaves out in a transient step (ADR 0071)."""
