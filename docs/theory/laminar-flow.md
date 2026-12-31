@@ -638,7 +638,9 @@ channels and the pipe is conserved to $10^{-8}$ or better.
   recurrence of the scheme to $10^{-8}$; the same fluid with a heat capacity that rises with the
   temperature stores the heat given to it, with `bdf2`, to $10^{-8}$.
 
-No automatic test has a coupled group in three dimensions; `benchmarks/validation/heated_cube`, run by hand, has.
+In three dimensions `test_flow_3d_open_reference.py` compares the monolithic group in a heated cube, and a flow past a
+cylinder in a square duct, with NGSolve on coarse meshes; the finer ones are run by hand
+([README](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/flow_3d_open_reference/README.md)).
 
 **With periodic sides** (`test_flow_periodic.py`):
 
