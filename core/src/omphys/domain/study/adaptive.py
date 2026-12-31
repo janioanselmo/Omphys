@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
+from collections import deque
 from dataclasses import dataclass, field, replace
 
 from omphys.domain.shared import InvariantViolationError, Quantity
@@ -57,6 +58,15 @@ MIN_ROUNDED = 8
 Below a few of them the end of the step is the instant it starts from, or its halves are not
 halves: the run would divide by zero, or go on without moving.
 """
+
+WATCHED = 200
+"""Attempts that :meth:`StepController.dragging` looks back at."""
+
+REFUSED = 1 / 3
+"""Part of them, refused by the estimate or by the solver, from which on a run may be dragging."""
+
+FAR = 1e5
+"""Attempts that the rest of the span would take at their pace, from which on it is."""
 
 _SLIVER = 0.1
 """A step that would leave less than this fraction of itself before an output instant
@@ -255,6 +265,10 @@ class StepController:
         self._land_on = settings.land_on
         self._same = SAME_INSTANT * interval
         self._whole = 0.0  # length of the last step proposed, as rounded; 0 if cut or stretched
+        self._end = start + duration
+        self._now = start
+        self._watched: deque[tuple[float, str]] = deque(maxlen=WATCHED)
+        """Instant the last attempts started from, and how each ended."""
 
     @property
     def min_step(self) -> float:
@@ -303,6 +317,32 @@ class StepController:
             "absolute_tolerance; or give a larger tolerance"
         )
 
+    def dragging(self) -> str | None:
+        """Say that the run hardly moves, while it does; ``None`` where it does not.
+
+        It takes both: many of the last :data:`WATCHED` attempts refused, and steps so small that
+        the rest of the span would take more than :data:`FAR` attempts. A stiff problem starts
+        with steps far smaller than that, but they are accepted and grow; a jump in the data
+        refuses many steps, but a few of them pass it.
+        """
+        if len(self._watched) < WATCHED:
+            return None
+        ends = [end for _, end in self._watched]
+        failed, rejected = ends.count("failed"), ends.count("rejected")
+        if failed + rejected < REFUSED * WATCHED:
+            return None
+        gone, left = self._now - self._watched[0][0], self._end - self._now
+        if not 0 < gone * FAR < left * WATCHED:
+            return None
+        return (
+            f"the adaptive time step hardly moves at t = {self._now:g} s: of the last {WATCHED} "
+            f"attempts, {rejected} were rejected by the error estimate and {failed} failed to "
+            f"solve, and at this pace the {left:.3g} s left take about "
+            f"{left / gone * WATCHED:.0e} more attempts. The run goes on. Look for data or a rate "
+            "that change abruptly there; or give a larger tolerance, or a min_step, below which "
+            "the run stops"
+        )
+
     def propose(self, now: float, target: float) -> float:
         """End, in s, of the next step from ``now`` towards the output instant ``target``.
 
@@ -315,6 +355,7 @@ class StepController:
         if following < len(self._land_on) and self._land_on[following] < target - self._same:
             target = self._land_on[following]
         remaining = target - now
+        self._now = now
         self._rounded = MIN_ROUNDED * math.ulp(now)
         self.step = step = max(self.step, self._rounded)
         self._whole = 0.0
@@ -366,10 +407,12 @@ class StepController:
         ideal = math.inf if ratio == 0 else taken * SAFETY * ratio ** (-1 / (order + 1))
         if ratio > 1 or math.isnan(ratio):
             self.statistics.rejected += 1
+            self._watched.append((self._now, "rejected"))
             shrunk = taken * SHRINK if math.isnan(ratio) else max(taken * SHRINK, ideal)
             self.step = min(shrunk, self.max_step)
             return False
         self.statistics.accept(taken)
+        self._watched.append((self._now, "accepted"))
         # A small step late in the span loses digits in now + step; it is not a shortened one, or
         # the step could never grow again.
         shortened = taken < self.step * (1 - 1e-12) and taken != self._whole
@@ -385,4 +428,5 @@ class StepController:
     def fail(self, taken: float) -> None:
         """Shrink the step after the solver failed on a step of ``taken`` seconds."""
         self.statistics.failed += 1
+        self._watched.append((self._now, "failed"))
         self.step = min(taken, self.step) * FAILED

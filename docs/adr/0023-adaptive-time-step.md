@@ -227,3 +227,23 @@ and 400.04 K with Crank-Nicolson (71 steps).
   halves. The time that counts is the one the run is at, not the end of the span: Robertson's problem
   goes to 1e11 s and starts with steps of 1e-6 s. The message of the run that stops says which
   limit it met.
+
+## Note of 2026-12-31: a run that hardly moves
+
+A run without `min_step` stops only when a step falls below 1e-10 of the span. Before that it may
+drag for hours: a slab with a dose whose rate grows without bound fails half its solves and lives on
+the steps that pass, some 1e-5 s of 60 s.
+
+- **It is told, and goes on** (Jânio, 31/12/2026). `StepController.dragging` looks back at the last
+  200 attempts and speaks when at least a third of them were rejected or failed **and**, at their pace,
+  the rest of the span would take more than 100 000 attempts. It is the pace that counts, not the
+  length of the last step: a step may be large and fail.
+- **Once in each step of a study**, as soon as it is true: a Python warning, which is a `warning`
+  event too, and a note of the run. The four marches ask (one field, several, a coupled group, second
+  order). A co-simulation does not: its windows go back to their start.
+- **Measured.** That slab refuses 42 to 45 % of any 200 attempts and is told at the 245th, some
+  seconds after it starts to drag (at 30.8 s of 60 s; 20 000 attempts later it was at 30.9 s). Runs
+  that arrive refuse up to 25 % of 200 attempts at their worst (a measured table, pulses, a
+  co-simulated solid, a Newton's method that starts far off), and Robertson's problem, which starts
+  with 1e-7 s of 1e11 s and needs up to 2531 attempts, 1.5 %. One that starts far off would need
+  7e7 attempts at the pace of its first 200, which is why the pace alone does not decide.

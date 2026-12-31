@@ -74,6 +74,7 @@ from omphys.domain.study import (
 )
 from omphys.infrastructure.fenicsx import progress
 from omphys.infrastructure.fenicsx.blocks import bcs_by_block
+from omphys.infrastructure.fenicsx.clocks import settled
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.direct import out_of_memory, retry_with_more_memory
 from omphys.infrastructure.fenicsx.elimination import ReducedMatrix
@@ -503,8 +504,8 @@ class _LinearSteps:
         self.forms = forms
         self.u = u
         self.problem = LinearProblem(
-            forms.a,
-            forms.L,
+            settled(forms.a),
+            settled(forms.L),
             bcs=forms.bcs,
             u=u,
             petsc_options=dict(linear_options(forms.schur, options)),
@@ -708,6 +709,7 @@ def _adaptive_steps(
     while stepper.now < target:
         now = stepper.now
         new = controller.propose(now, target)
+        progress.warn_once(controller.dragging())
         if len(stepper.levels) > 1:
             longest = MAX_RATIO * (now - stepper.levels[-2][0])
             if stepper.order == 2 and new - now > longest * (1 + 1e-9):

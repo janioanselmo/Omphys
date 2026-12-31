@@ -1297,6 +1297,12 @@ level, add `absolute_tolerance` (both apply: `absolute + tolerance * max`).
 `time_steps_rejected`, `time_steps_failed` and the smallest and largest
 accepted steps, `time_step_min_s` and `time_step_max_s`.
 
+Without a `min_step` a run may go on for hours with steps that hardly move. It says so, once in
+each step of the study, when at least a third of the last 200 attempts were rejected or failed and,
+at their pace, the rest of the span would take more than 100 000 attempts. The run goes on: stop it
+and look for data or a rate that change abruptly at that time, or give a larger tolerance or a
+`min_step`.
+
 Steps also end where the data of the step bend or jump in time: the points of a table, and the
 instants of `if`, `abs`, `min` and `max` in an expression of `t`. At most 200 are taken for each value,
 the ones that change it most first; the validation warns if more than 5 % of its range is left out. A
@@ -1696,14 +1702,15 @@ are axisymmetric; vector fields on plane 2D models have in-plane modes only.
 is sampled, at each instant written to the XDMF file. A probe is either
 
 - `point: [x, y, z]`, or
-- `line: {from: [...], to: [...], points: N}`, `N >= 2` equally spaced points,
+- `line: {from: [...], to: [...], points: N}`, `N` equally spaced points (2 to 1 000 000),
   both ends included.
 
 Coordinates are lengths with a unit (a bare number is refused), one per
 coordinate of the space: `[x]` in 1d, `[x, y]` in 2d, `[r, z]` in
 `2d_axisymmetric` (with `r >= 0`) and `[x, y, z]` in 3d. Names follow the
-rules of other names and are unique. A point outside the mesh is reported
-when the run starts, before solving (the mesh is not known before); a point
+rules of other names and are unique. A point outside the box around a
+primitive or shapes is reported by `omphys validate`; any other point outside the mesh, when the
+run starts, before solving; a point
 outside the regions of a physics on part of them is left empty for that
 physics. The
 values go to `<study>_<physics>_probes.csv` and `manifest.json`; see
@@ -3763,8 +3770,16 @@ more than one step solves it.
   [Couplings between physics](#couplings-between-physics).
 - Periodic constraints: see [Periodic conditions](#periodic-conditions).
 - Probes: either `point` or `line`; coordinates are lengths, as many as the
-  space has, `r >= 0` on axisymmetric models; a line has at least 2 points and
-  distinct ends. Whether a point is inside the mesh is checked by `omphys run`.
+  space has, `r >= 0` on axisymmetric models; a line has 2 to 1 000 000 points and
+  distinct ends. With a primitive or shapes, a probe outside the box around the
+  geometry is refused; whether a point is inside the mesh is checked by `omphys run`.
+- Places in a CAD, STL, FreeCAD or mesh file (`plane`, `line`, `box`): coordinates are
+  lengths with a unit, and two regions or two boundaries never take the same name or place.
+  A name that is nowhere in a STEP file is refused; in other files the run finds it.
+- Warnings for values that are probably in the wrong unit: a `mesh.max_size` that asks a single
+  primitive for more than about 100 million cells, and a transient step with more than
+  10 million instants.
+- A warning for a pattern of `sweep.results` that no result of the model can match.
 
 Problems inside one part (a condition, a material) are reported with file,
 line and field. Cross-reference problems are reported once every part is valid.
@@ -3773,7 +3788,10 @@ Two more checks need the mesh or the result, so the run makes them (ADR 0086):
 
 - A stationary step of heat, bioheat, electric currents, species or `pde` is refused where nothing
   fixes the value of the field in a connected part of the domain: give a value, a convection, a
-  reaction or a contact with a part that has one, or solve a transient step.
+  reaction or a contact with a part that has one. So is a transient step of a physics that stores
+  nothing in time (electric currents, a `pde` without a time derivative), unless a condition there
+  may be turned on later, by the time or by an event. For the others, a transient step is a way out
+  too.
 - The notes of the run say when a result is out of its model: below absolute zero, out of the range
   of its data, a Reynolds number above 2300 in an internal flow, large displacements or strains in
   a linear solid, elements of degree 1 in a solid.

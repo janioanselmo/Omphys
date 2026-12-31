@@ -1069,6 +1069,7 @@
   "the solution shows that the auxiliary field is known with its constant in {0:names}, the opposite of what its coefficients gave at the start": "a solução mostra que o campo auxiliar é conhecido com a constante em {0}, o contrário do que os coeficientes davam no início",
   "the solution shows that the auxiliary field is known with its constant, the opposite of what its coefficients gave at the start": "a solução mostra que o campo auxiliar é conhecido com a constante, o contrário do que os coeficientes davam no início",
   "nothing fixes the {0} of {1:list}: only fluxes and sources act there, so any constant may be added to it and a stationary step has no single solution": "nada fixa o valor de {0} ({1}): ali só agem fluxos e fontes, então qualquer constante pode ser somada e um passo estacionário não tem solução única",
+  "nothing fixes the {0} of {1:list}: only fluxes and sources act there and the physics stores nothing in time, so any constant may be added to it and a transient step has no single solution at any instant": "nada fixa o valor de {0} ({1}): ali só agem fluxos e fontes e a física não armazena nada no tempo, então qualquer constante pode ser somada e um passo transiente não tem solução única em nenhum instante",
   "region {0}": "região {0}",
   "the piece of region {0} at {1:point}": "o pedaço da região {0} em {1}",
   "Give {0:said} there": "Dê ali {0}",
@@ -1269,5 +1270,9 @@
   "expected a whole number, got {0:text}": "esperado um número inteiro; recebido {0}",
   "probe {0:text}: a line has at most {1:value} points": "sonda {0}: uma linha tem no máximo {1} pontos",
   "study {0:text}, step {1:value}: from {2:value} to {3:value} there are {4:value} instants {5:value} apart, which may never end; check span.step and span.end, and their units": "estudo {0}, passo {1}: de {2} a {3} são {4} instantes, um a cada {5}, o que pode não terminar nunca; confira span.step e span.end, e as unidades",
-  "{0:text} matches no result of this model, so the table would not have it; a result is named probe.<probe>.<physics>.<field> or boundary, region, total, field or mode.<physics>.<name>; physics: {1:names}; probes: {2:names}": "{0} não corresponde a nenhum resultado deste modelo, e a tabela ficaria sem ele; um resultado se chama probe.<sonda>.<física>.<campo> ou boundary, region, total, field ou mode.<física>.<nome>; físicas: {1}; sondas: {2}"
+  "{0:text} matches no result of this model, so the table would not have it; a result is named probe.<probe>.<physics>.<field> or boundary, region, total, field or mode.<physics>.<name>; physics: {1:names}; probes: {2:names}": "{0} não corresponde a nenhum resultado deste modelo, e a tabela ficaria sem ele; um resultado se chama probe.<sonda>.<física>.<campo> ou boundary, region, total, field ou mode.<física>.<nome>; físicas: {1}; sondas: {2}",
+  "the adaptive time step hardly moves at t = {0} s: of the last {1} attempts, {2} were rejected by the error estimate and {3} failed to solve, and at this pace the {4} s left take about {5} more attempts": "o passo de tempo adaptativo quase não avança em t = {0} s: das últimas {1} tentativas, {2} foram rejeitadas pelo erro estimado e {3} falharam na solução, e nesse ritmo os {4} s que faltam levam cerca de {5} tentativas",
+  "The run goes on": "A rodada continua",
+  "Look for data or a rate that change abruptly there": "Procure dados ou uma taxa que mudam de repente ali",
+  "or give a larger tolerance, or a min_step, below which the run stops": "ou dê uma tolerância maior, ou um min_step, abaixo do qual a rodada para"
 }

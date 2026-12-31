@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A run with adaptive steps warns, while it goes on, when it hardly moves: at least a third of the
+  last 200 attempts were refused and, at that pace, the rest of the span would take more than
+  100 000 attempts. At most once in each step of a study; the run does not stop (ADR 0023).
 - GUI: *Keep as a probe*, beside a value read in the results, adds the place to the probes of the model, with a name of its
   own and one step to undo; from the next run on, its values are saved at every step.
 - `manifest.json` has the space of the geometry under `model.space` (`1d`, `2d`, `2d_axisymmetric`, `3d`).
@@ -69,6 +72,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Behaviour change:** a transient step of a physics that stores nothing in time (electric
+  currents, a `pde` without a time derivative) is refused, as a stationary one, where nothing fixes
+  the value of the field in a connected part of the domain. A condition that the time, an event or
+  a co-simulation may turn on counts as one that fixes it (ADR 0086).
+- Long tables in time no longer take most of the run to compile: with 2000 points a small model
+  takes 16 s instead of 45 s. Results do not change (ADR 0015).
 - GUI: the results of a `2d_axisymmetric` model are read in r and z: the place, the components and the cut.
 - **Behaviour change:** a stationary step of heat, bioheat, electric currents, species or `pde` is refused where fluxes and
   sources alone act on a connected part of the domain, a piece left loose by a gap included. It has no single solution, and
@@ -135,6 +144,14 @@ All notable changes to this project are documented here. The format follows
 - GUI: a solid coloured by a field that jumps between cells no longer has the lines of its mesh drawn over it.
 - GUI: a cut written by hand in a saved view is drawn exactly where the file says; it was rounded to 1 % (#753).
 - GUI: a check of the mesh that is killed leaves no copy of the model behind (#753).
+- `omphys validate` checks the places of regions, boundaries and interfaces taken from a CAD, STL, FreeCAD or mesh file: a
+  coordinate that is not a length (`{line: {r: 20 K}}`), an unknown way to select, one solid, name or place in two regions or
+  boundaries, and a name that a STEP file does not have were only found by the run.
+- `omphys validate` refuses a probe outside a geometry described in the model file, a line probe with more than 1 000 000
+  points, an empty `reference` and `true` where a whole number goes. It warns of a `mesh.max_size` or a time step far too
+  small for the model, and of a pattern of `sweep.results` that matches no result.
+- Problems of the model file: a wrong name in `regions` or `boundaries` has its own place, a key that is not text (`null:`,
+  `1:`) has a plain message, and a location has only keys of the file.
 
 ## [1.6.1] - 2026-12-31
 
