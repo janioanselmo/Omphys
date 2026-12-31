@@ -970,6 +970,13 @@ class MainWindow(QMainWindow):
             return False
         self.set_document(document)
         self.log.write(self.tr("Opened {0}").format(document.path))
+        if rows := document.comments_at_risk():
+            self.log.write(
+                self.tr(
+                    "An edit in the forms may move or lose the comments of the lines {0}; one in "
+                    "the YAML tab keeps them."
+                ).format(", ".join(map(str, rows)))
+            )
         _remember(Path(path))
         return True
 
