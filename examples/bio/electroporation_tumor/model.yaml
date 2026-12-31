@@ -60,7 +60,8 @@ geometry:
           - {to: [1.4142 mm, 2.2607 mm], through: [1.8478 mm, 1.774 mm]}
           - {to: [0 mm, 2.7 mm], through: [0.7654 mm, 2.5858 mm]}
           - {to: [0 mm, -0.3 mm]}
-      right: &plate                  # 0.45 mm thick, 7 mm wide, pressed 0.1 mm into the skin
+      # A plate: 0.45 mm thick, 7 mm wide, pressed 0.1 mm into the skin.
+      right: &plate
         primitive: extrude
         height: 4 mm                 # past y = 0, to cut cleanly
         start: [2.6 mm, 0.125 mm]
