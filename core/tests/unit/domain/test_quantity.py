@@ -190,3 +190,44 @@ def test_is_immutable() -> None:
 def test_a_comma_is_refused_with_what_to_write(text: str, hint: str) -> None:
     with pytest.raises(UnitError, match=re.escape(hint)):
         Quantity.parse(text)
+
+
+@pytest.mark.parametrize(
+    "unit",
+    ["9**9**9", "m^9^9^9", "m**(9**9)", "9**9999999", "K**-999999999", "m**1e400", "9⁹⁹⁹⁹⁹⁹⁹"],
+)
+def test_a_unit_with_a_huge_power_is_refused_at_once(unit: str) -> None:
+    """pint works the powers out first: some of these would take for ever."""
+    with pytest.raises(UnitError, match="a power is too high"):
+        Quantity.of(1, unit)
+
+
+@pytest.mark.parametrize("unit", ["m**m", "m*(((", "m/0", "50[W/m^2]"])
+def test_a_text_that_is_no_unit_is_refused_without_the_words_of_python(unit: str) -> None:
+    with pytest.raises(UnitError) as info:
+        Quantity.of(1, unit)
+    assert str(info.value) == f"cannot read unit {unit!r}: write it as in W/(m*K) or kg/m^3"
+
+
+def test_a_very_long_unit_is_refused() -> None:
+    with pytest.raises(
+        UnitError, match=r"cannot read unit 'm\*m.*\.\.\.': it has 6001 characters"
+    ):
+        Quantity.of(1, "m" + "*m" * 3000)
+
+
+@pytest.mark.parametrize(
+    "unit", ["m^(1/2)", "(kg/m**3)**2", "m ** -2", "m^+2", "W/(m^2*K^4)", "m²"]
+)
+def test_ordinary_powers_are_read(unit: str) -> None:
+    assert Quantity.of(1, unit).si_value == 1
+
+
+def test_a_whole_number_too_large_for_a_real_one_is_refused() -> None:
+    with pytest.raises(InvariantViolationError, match="must be finite"):
+        Quantity.of(10**400, "m")
+
+
+def test_a_unit_with_a_scale_of_its_own_in_a_product_is_refused() -> None:
+    with pytest.raises(UnitError, match="cannot convert unit 'e dB' to SI"):
+        Quantity.parse("1e dB")

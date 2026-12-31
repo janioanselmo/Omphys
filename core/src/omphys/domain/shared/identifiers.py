@@ -37,7 +37,8 @@ class Identifier:
     def __post_init__(self) -> None:
         """Validate the invariants."""
         if len(self.value) > MAX_IDENTIFIER_LENGTH:
-            msg = f"identifier {self.value!r} is longer than {MAX_IDENTIFIER_LENGTH} characters"
+            start = f"'{self.value[:40]}...'"
+            msg = f"identifier {start} is longer than {MAX_IDENTIFIER_LENGTH} characters"
             raise InvariantViolationError(msg)
         if not _IDENTIFIER_PATTERN.match(self.value):
             msg = (
