@@ -34,6 +34,7 @@ from omphys_gui.model.names import rename as rename_read
 from omphys_gui.model.outline import BLOCK_GROUPS, entry_label
 from omphys_gui.model.schema import Schema, SchemaIndex, type_constant
 from omphys_gui.model.sweep_edit import declare
+from omphys_gui.model.symbols import symbol_of
 from omphys_gui.model.titles import AREAS, SYNONYMS, TITLE, TITLES, choice_text
 
 MATERIALS: KeyPath = ("materials",)
@@ -127,6 +128,10 @@ class Offer:
         The title its module gives it.
     synonyms : tuple of str, optional
         Other words of its module that find it.
+    placement : str, optional
+        For a condition: ``outer``, ``interface`` or ``any``, where it may be.
+    symbol : str, optional
+        For a condition: the symbol that a drawing shows (:mod:`~omphys_gui.model.symbols`).
     """
 
     name: str
@@ -136,6 +141,8 @@ class Offer:
     written: bool = True
     label: str = ""
     synonyms: tuple[str, ...] = ()
+    placement: str = ""
+    symbol: str = ""
 
     @property
     def title(self) -> str:
@@ -331,7 +338,14 @@ class Catalog:
             return self._configured(data, entry, block, interfaces=interfaces)
         space = _space(data)
         return tuple(
-            Offer(name, _line(schema), label=_label(schema), synonyms=_words(schema))
+            Offer(
+                name,
+                _line(schema),
+                label=_label(schema),
+                synonyms=_words(schema),
+                placement=str(schema.get("x-omphys-placement", "")),
+                symbol=symbol_of(schema) if block == CONDITIONS else "",
+            )
             for name, schema in found.items()
             if (interfaces or schema.get("x-omphys-placement") != "interface")
             and self._fits(space, {**self._setup(kind), block: [self._sample(schema)]})
@@ -875,6 +889,7 @@ class Catalog:
                 tuple(str(p.name) for p in each.parameters if p.required),
                 label=each.title,
                 synonyms=each.synonyms,
+                placement=each.placement.value if block == CONDITIONS else "",
             )
             for each in types
             if interfaces or block == SOURCES or each.placement.value != "interface"
@@ -928,6 +943,18 @@ def add_material(document: ModelDocument, library: str = "") -> KeyPath:
     return _add(document, MATERIALS, library.rsplit("/", 1)[-1] or "material", entry)
 
 
+def give_material(document: ModelDocument, library: str, region: str) -> KeyPath:
+    """Make a region of a material of the library, which other regions may be of already."""
+    for name in _names(document.data, MATERIALS):
+        entry = _entry(document.data, MATERIALS, name)
+        if entry.get("library") == library:
+            path: KeyPath = (*MATERIALS, name)
+            document.set_value((*path, "regions"), flow([*_listed(entry.get("regions")), region]))
+            return path
+    entry = CommentedMap({"library": library, "regions": region})
+    return _add(document, MATERIALS, library.rsplit("/", 1)[-1], entry)
+
+
 def add_physics(document: ModelDocument, kind: str) -> KeyPath:
     """Add a physics, named after its type, on every region.
 
@@ -941,9 +968,14 @@ def add_physics(document: ModelDocument, kind: str) -> KeyPath:
 
 
 def add_item(
-    document: ModelDocument, catalog: Catalog, physics: str, block: str, offer: Offer
+    document: ModelDocument,
+    catalog: Catalog,
+    physics: str,
+    block: str,
+    offer: Offer,
+    place: str = "",
 ) -> KeyPath:
-    """Add a boundary condition or a source to a physics.
+    """Add a boundary condition or a source to a physics, in a place of the geometry if given.
 
     Raises
     ------
@@ -954,6 +986,10 @@ def add_item(
     if not isinstance(kind, str):
         raise DocumentError(f"the model has no physics {physics} with a type")
     item = catalog.new_item(kind, block, offer)
+    if place:
+        key = "boundaries" if block == CONDITIONS else "regions"
+        item.pop(key, None)
+        item.insert(1, key, flow([place]))  # after its type
     return _append(document, (*PHYSICS, physics, block), item)
 
 

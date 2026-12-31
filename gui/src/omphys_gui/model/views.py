@@ -41,6 +41,9 @@ AXES = "xyz"
 LINE_POINTS = 201
 """Points along a line, unless the view says how many."""
 
+SPEED = 10
+"""Pictures per second of an animation, at most, unless the view says how many (ADR 0082)."""
+
 TABLE_TITLES: Mapping[str, str] = {
     "boundary_quantities": later("Boundary quantities"),
     "region_quantities": later("Region quantities"),
@@ -56,6 +59,7 @@ _DEFAULTS: Mapping[str, Any] = {
     "same_colours": False,
     "as_table": False,
     "points": LINE_POINTS,
+    "pictures_per_second": SPEED,
 }
 _CLOSE = 5e-3
 """Two points of view that differ by less than this, in diagonals of the geometry, are one."""
@@ -392,6 +396,8 @@ def described(view: View) -> tuple[str, ...]:
         lines.append(tr("With {0} equal values").format(view["equal_values"]))
     if view.get("same_colours"):
         lines.append(tr("Same colours at all steps"))
+    if view.get("pictures_per_second"):
+        lines.append(tr("Animation: {0} per second").format(view["pictures_per_second"]))
     return tuple(lines)
 
 

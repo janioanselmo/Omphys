@@ -84,6 +84,19 @@ def check_area(area: str, owner: str) -> None:
         raise InvariantViolationError(msg)
 
 
+def check_symbol(symbol: str, owner: str) -> None:
+    """Check the symbol of a condition: a lowercase name such as ``fixed``; empty means none.
+
+    Raises
+    ------
+    InvariantViolationError
+        If it is not such a name.
+    """
+    if symbol and not _AREA.fullmatch(symbol):
+        msg = f"{owner}: a symbol is a lowercase name such as fixed, got {symbol!r}"
+        raise InvariantViolationError(msg)
+
+
 def check_synonyms(synonyms: Sequence[str], owner: str, name: str, title: str) -> None:
     """Check the words that also find something: lowercase, once each, none of its title.
 

@@ -48,7 +48,7 @@ from omphys.application.use_cases.validate_model import ValidationReport, valida
 from omphys.application.use_cases.validate_model import validate_text as validate_text_use_case
 from omphys.application.use_cases.verify_model import VerificationReport, verify_model
 from omphys.domain.physics import Severity
-from omphys.domain.shared import Quantity
+from omphys.domain.shared import DomainError, Quantity
 from omphys.domain.shared.quantity import use_registry_source
 from omphys.domain.sweep import Sweep
 from omphys.infrastructure.fenicsx.backend import FenicsxSolverBackend
@@ -382,6 +382,43 @@ def parameter_overrides(parameters: ParameterValues | None) -> dict[str, Quantit
         str(name): value if isinstance(value, Quantity) else quantity(value)
         for name, value in (parameters or {}).items()
     }
+
+
+def constant_in(
+    value: Any, unit: str, parameters: Mapping[str, Any] | None = None
+) -> float | None:
+    """Return a value of a model file in a unit, where it is a constant.
+
+    Parameters
+    ----------
+    value : Any
+        As it is written: a number, ``"25 degC"``, ``$name`` or ``$(expression)``.
+    unit : str
+        The unit of the result.
+    parameters : mapping, optional
+        The ``parameters`` of the model, as they are written.
+
+    Returns
+    -------
+    float or None
+        The value; ``None`` if it is not one constant (an expression in the place or the time, a
+        table), is malformed or is of another dimension.
+
+    Examples
+    --------
+    >>> constant_in("$(-load / 2)", "Pa", {"load": "3 kPa"})
+    -1500.0
+    >>> constant_in("$(x)", "Pa") is None
+    True
+    """
+    used = parameters if isinstance(value, str) and "$" in value else {}
+    found = resolve_parameters({PARAMETERS_KEY: used or {}, "value": value})
+    if found.problems:
+        return None
+    try:
+        return quantity(found.data["value"]).to(unit)
+    except DomainError:
+        return None
 
 
 def run(

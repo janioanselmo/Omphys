@@ -96,7 +96,13 @@ class MeshBar(QWidget):
         return button
 
     def show_state(
-        self, choice: MeshChoice, facts: MeshFacts, *, busy: bool = False, seen: bool = False
+        self,
+        choice: MeshChoice,
+        facts: MeshFacts,
+        *,
+        busy: bool = False,
+        seen: bool = False,
+        wrong: bool = False,
     ) -> None:
         """Show the choice of the model and what is known of its mesh.
 
@@ -110,6 +116,8 @@ class MeshBar(QWidget):
             Whether the mesh is being made.
         seen : bool, optional
             Whether the view shows the mesh.
+        wrong : bool, optional
+            Whether the settings of the mesh have something to correct.
         """
         self.busy = busy
         self._group.setExclusive(False)
@@ -131,12 +139,20 @@ class MeshBar(QWidget):
         self.see.setToolTip(tip)
         self.see.setAccessibleDescription(tip)
         said = self._said(choice, facts, busy=busy)
+        if not (busy or wrong or choice.from_file or facts.many or facts.cells is not None):
+            said = f"{self._by_itself(choice)} {said}"
         if choice.stiff_solid and not busy:
             said += " " + self.tr(
                 "The solid has elements of degree 1, too stiff where it bends: in Physics, "
                 "Discretization, set the degree to 2."
             )
         self.facts.setText(said)
+
+    def _by_itself(self, choice: MeshChoice) -> str:
+        """Say that no mesh has to be made before the run; the first thing a beginner asks."""
+        if choice.stiff_solid:  # there is something to do: the text ends with it
+            return self.tr("The mesh is made by itself when you run.")
+        return self.tr("Nothing to do here: the mesh is made by itself when you run.")
 
     def _said(self, choice: MeshChoice, facts: MeshFacts, *, busy: bool) -> str:
         if busy:
@@ -158,7 +174,7 @@ class MeshBar(QWidget):
                 "them: check the size and its unit."
             ).format(counted(facts.estimated or 0))
         if choice.from_file:
-            return self.tr("The mesh comes ready from the file.")
+            return self.tr("Nothing to do here: the mesh comes ready from the file.")
         if choice.chosen == BY_HAND:
             about = facts.estimated
             return (

@@ -241,12 +241,13 @@ def only_one(folder: Path, wait: float = 0.0) -> Iterator[bool]:
     folder.mkdir(parents=True, exist_ok=True)
     end = time.monotonic() + wait
     with (folder / LOCK).open("a+b") as file:
-        while not (mine := _lock(file.fileno())) and time.monotonic() < end:
+        while not (mine := take_lock(file.fileno())) and time.monotonic() < end:
             time.sleep(min(_PAUSE, max(0.0, end - time.monotonic())))
         yield mine  # closing the file frees it
 
 
-def _lock(number: int) -> bool:
+def take_lock(number: int) -> bool:
+    """Take the lock of an open file, if nobody has it; it is free again when the file closes."""
     try:
         if sys.platform == "win32":
             import msvcrt

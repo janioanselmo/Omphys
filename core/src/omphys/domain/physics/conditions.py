@@ -8,7 +8,7 @@ from enum import Enum
 from omphys.domain.physics.parameters import Parameters, ParameterSpec
 from omphys.domain.physics.state import SourceState
 from omphys.domain.shared import Identifier, InvariantViolationError
-from omphys.domain.shared.titles import check_synonyms, check_title
+from omphys.domain.shared.titles import check_symbol, check_synonyms, check_title
 
 
 class BoundaryConditionKind(Enum):
@@ -112,6 +112,14 @@ class BoundaryConditionType:
         What a person reads for ``name``; made from it when empty.
     synonyms : tuple of str, optional
         Other words that find it in a search, in lowercase (``voltage`` for a potential).
+    symbol : str, optional
+        What a drawing of the model shows where it is, a lowercase name; by its ``kind`` when
+        empty. Those that the interface draws: ``fixed``, ``guided`` (slides, does not leave),
+        ``wall``, ``temperature``, ``heat``, ``voltage``, ``ground``, ``concentration``,
+        ``value``, ``flux``, ``exchange``, ``contact``, and those with a direction. ``force``
+        and ``velocity`` point along the vector of the parameters that end in ``_x``, ``_y``,
+        ``_z`` and ``_r``; ``pressure``, and a ``velocity`` given by one parameter without an
+        axis, point into the body where the value is positive.
 
     Raises
     ------
@@ -129,10 +137,12 @@ class BoundaryConditionType:
     with_essential: bool = False
     title: str = ""
     synonyms: tuple[str, ...] = ()
+    symbol: str = ""
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         check_title(self.title, f"boundary condition type {self.name}")
+        check_symbol(self.symbol, f"boundary condition type {self.name}")
         object.__setattr__(self, "synonyms", tuple(self.synonyms))
         check_synonyms(
             self.synonyms, f"boundary condition type {self.name}", str(self.name), self.title

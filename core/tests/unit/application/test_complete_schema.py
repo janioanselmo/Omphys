@@ -69,6 +69,7 @@ GLOW = PhysicsInterface(
             ),
             description="A lamp on a surface.",
             placement=Placement.ANY,
+            symbol="light",
         ),
     ),
     source_types=(SourceType(Identifier("glowing"), (_spec("rate", "cd/(m^2*s)"),)),),
@@ -173,6 +174,7 @@ def test_a_fake_module_condition_appears(schema: dict[str, Any]) -> None:
     assert lamp["required"] == ["type", "boundaries", "power"]
     assert lamp["x-omphys-placement"] == "any"
     assert lamp["x-omphys-kind"] == "neumann"
+    assert lamp["x-omphys-symbol"] == "light"
     assert lamp["properties"]["boundaries"]["x-omphys-picks"] == ["boundaries", "interfaces"]
     power = lamp["properties"]["power"]
     assert power["x-omphys-unit"] == "W/m^2"

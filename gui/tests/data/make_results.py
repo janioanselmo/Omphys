@@ -26,9 +26,20 @@ MODELS: dict[str, tuple[tuple[str, str], ...]] = {
         ("output_every: 12", "output_every: 2"),
     ),
     "solid/cantilever": (("max_size: 25 mm", "max_size: 50 mm"),),
+    "solid/cantilever:jumps": (
+        ("max_size: 25 mm", "max_size: 50 mm"),
+        ("degree: 2}", "degree: 2}\n    options: {stress_field: discontinuous}"),
+        (
+            "{from: [0 m, 50 mm], to: [2 m, 50 mm], points: 11}",
+            "{from: [3 mm, 7 mm], to: [1.98 m, 93 mm], points: 14}",
+        ),
+    ),
     "solid/cantilever_modes": (("max_size: 25 mm", "max_size: 50 mm"), ("modes: 6", "modes: 3")),
 }
-"""Example, and what is changed in its model to keep the files small."""
+"""Example, and what is changed in its model to keep the files small.
+
+The same example again has a word of its own after a colon.
+"""
 
 EXTRA = {
     "thermal/ramped_wall": """
@@ -140,10 +151,10 @@ def solve_study(name: str, text: str) -> None:
 def main(wanted: list[str]) -> None:
     """Solve the models (all of them if none is named) and keep what the GUI reads."""
     for example, changes in MODELS.items():
-        name = example.rsplit("/", 1)[-1]
+        name = example.rsplit("/", 1)[-1].replace(":", "_")
         if wanted and name not in wanted:
             continue
-        text = (EXAMPLES / example / "model.yaml").read_text(encoding="utf-8")
+        text = (EXAMPLES / example.split(":")[0] / "model.yaml").read_text(encoding="utf-8")
         for old, new in changes:
             if old not in text:
                 raise SystemExit(f"{example}: {old!r} is not in the model any more")
