@@ -84,5 +84,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0076-saved-views-of-the-results
 0077-iterative-solver-of-a-flow
 0080-iterative-solver-of-a-coupled-group-with-a-flow
+0084-iterative-solver-of-a-matrix-that-is-not-symmetric
 template
 ```

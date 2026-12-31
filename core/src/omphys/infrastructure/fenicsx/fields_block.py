@@ -73,6 +73,7 @@ from omphys.infrastructure.fenicsx.fields import (
     LOOSE_STEP,
     WITHOUT_CONTINUATION,
     attach_constant,
+    group_size_note,
     relative_step,
 )
 from omphys.infrastructure.fenicsx.fields_member import FieldsMember
@@ -117,6 +118,10 @@ class FieldsBlock(_Block):
             unknowns += [function for function, _, _ in member.levels]
             bcs += member.forms.bcs
         self.spaces = [u.function_space for u in unknowns]
+        context = self.members[0].context
+        setups = [m.setup for m in self.members]
+        if advice := group_size_note(context.model, setups, context.step, self.spaces):
+            context.notes.append(advice)
         self.saddle: SaddleSolver | None = None
         for first, member, weight in zip(
             _GroupTest.places(self.members), self.members, self.weights, strict=True

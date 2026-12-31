@@ -434,6 +434,11 @@ def test_an_iterative_group(tmp_path: Path) -> None:
     step = f"{{type: stationary, physics: [flow, heat], coupling_strategy: %s, {ITERATIVE}}}"
     report = _validate(tmp_path, viscosity=VISCOSITY, step=step % "monolithic")
     assert report.ok, report.problems
+    for given, takes in ((step % "monolithic", True), (step % "segregated", False)):
+        direct = _validate(tmp_path, viscosity=VISCOSITY, step=given.replace(ITERATIVE, "")).model
+        [asked] = direct.studies[0].steps
+        assert direct.takes_iterative(direct.physics_setup("flow"), asked) is takes
+        assert not direct.takes_iterative(direct.physics_setup("heat"), asked)
     [problem] = _validate(tmp_path, viscosity=VISCOSITY, step=step % "segregated").problems
     assert problem.message == APART.format("heat")
 

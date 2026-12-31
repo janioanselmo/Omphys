@@ -229,8 +229,8 @@ boundary_conditions:
   same step; not the concentration. Sieverts beside Henry, $c_a^2 \propto c_b$, is not linear and is not
   available.
 - Not together with `immobile_exchange` in the same physics yet.
-- $K \ne 1$ makes the matrix nonsymmetric: keep the direct solver (the default); `iterative` uses
-  conjugate gradients.
+- $K \ne 1$ makes the matrix nonsymmetric; `iterative` then takes GMRES instead of conjugate
+  gradients (ADR 0084).
 - A region behind a `partition` may have a diffusivity of zero in a transient step: nothing
   enters it.
 
