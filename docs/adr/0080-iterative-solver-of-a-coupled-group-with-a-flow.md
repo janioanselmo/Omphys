@@ -1,6 +1,6 @@
 # ADR 0080: `linear_solver: iterative` takes a monolithic group of a flow with heat and species
 
-- **Status:** Proposed (2026-12-30)
+- **Status:** Accepted (2026-12-30, by the author)
 - **Date:** 2026-12-30
 - **Ticket:** `FLOW_ITERATIVE_SOLVER`
 - **Relates to:** ADR 0077 (iterative solver of a flow), ADR 0033 (the flow module), ADR 0018
