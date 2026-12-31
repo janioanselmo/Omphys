@@ -335,11 +335,13 @@ def test_the_temperature_leaves_the_range_of_the_expression(
 def test_the_adaptive_mesh(write_model: Write, shared_dir: Path) -> None:
     """The estimator of the solid takes the divergence of the thermal stress."""
     mesh = {"max_size": "0.125 m", "adaptive": {"target_energy_error": 0.05}}
-    ends = [_held("x", "x0", "x1"), _held("y", "x0", "x1")]
+    ends = [{"type": "fixed", "boundaries": ["x0", "x1"]}]
     forces = []
     for name, alpha in (("fine_law", LAW), ("fine_table", TABLE)):
         text = _model(alpha, ALONG, ends, [STATIONARY], nu=0.3, mesh=mesh)
-        forces.append(_force(_run(name, text, write_model, shared_dir)[0]))
+        manifest, _ = _run(name, text, write_model, shared_dir)
+        assert len(manifest["engine"]["adaptive"]["rounds"]) > 1
+        forces.append(_force(manifest))
     assert forces[0] == pytest.approx(forces[1], rel=1e-9)
 
 
