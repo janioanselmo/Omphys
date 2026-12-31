@@ -92,13 +92,25 @@ def test_a_level_alone_needs_no_estimate(tmp_path: Path) -> None:
 def test_a_run_warns_before_the_mesh_and_goes_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Under MPI too, where only the process that meshes says it."""
+    from mpi4py import MPI
+
+    comm = MPI.COMM_WORLD
+    folder = Path(comm.bcast(str(tmp_path), root=0))
+    if comm.rank == 0:
+        _model(folder)
+    comm.barrier()
+
     def told(cells: int, *, level: bool) -> str:
         return f"{cells} cells, {level}"
 
     monkeypatch.setattr(mesher, "many_cells_warning", told)
     events, at_once = _Events(), list[str]()
-    report = run(_model(tmp_path), tmp_path / "out", progress=events, on_warning=at_once.append)
+    report = run(folder / "model.yaml", folder / "out", progress=events, on_warning=at_once.append)
     assert report.ok, report.problems
+    if comm.rank != 0:
+        assert at_once == []
+        return
     names = [name for name, _ in events.seen]
     assert names[names.index("mesh_start") + 1 :][:2] == ["warning", "mesh_end"]
     assert [data["message"] for name, data in events.seen if name == "warning"] == at_once
