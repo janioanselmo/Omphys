@@ -1,0 +1,76 @@
+{
+ "model": {
+  "path": "benchmarks/validation/cylinder_vortex_shedding/steady.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.1",
+  "key": "3e6c401f74143df4"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 3288,
+  "vertices": 1750
+ },
+ "run": {
+  "unknowns": 15326,
+  "newton_iterations": 4,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   250.3
+  ]
+ },
+ "numbers": {
+  "field.steady.1.flow.velocity [min]": [-0.200361931434, "m/s"],
+  "field.steady.1.flow.velocity [max]": [0.398393111054, "m/s"],
+  "field.steady.1.flow.pressure [min]": [-0.0124840956952, "Pa"],
+  "field.steady.1.flow.pressure [max]": [0.131728374567, "Pa"],
+  "boundary.steady.1.flow.volumetric_flow [inlet]": [-0.082, "m^2/s"],
+  "boundary.steady.1.flow.volumetric_flow [outlet]": [0.082, "m^2/s"],
+  "boundary.steady.1.flow.volumetric_flow [walls]": [0.0, "m^2/s"],
+  "boundary.steady.1.flow.volumetric_flow [cylinder]": [0.0, "m^2/s"],
+  "boundary.steady.1.flow.force_x [inlet]": [-0.0284679272519, "N/m"],
+  "boundary.steady.1.flow.force_x [outlet]": [7.67241404767e-09, "N/m"],
+  "boundary.steady.1.flow.force_x [walls]": [0.0173707785709, "N/m"],
+  "boundary.steady.1.flow.force_x [cylinder]": [0.0111588613022, "N/m"],
+  "boundary.steady.1.flow.force_y [inlet]": [5.32794497834e-06, "N/m"],
+  "boundary.steady.1.flow.force_y [outlet]": [2.03287907341e-20, "N/m"],
+  "boundary.steady.1.flow.force_y [walls]": [-1.29384030135e-05, "N/m"],
+  "boundary.steady.1.flow.force_y [cylinder]": [2.04766542436e-05, "N/m"],
+  "probe.steady.1.flow.velocity [front, x]": [3.30955183404e-17, "m/s"],
+  "probe.steady.1.flow.velocity [front, y]": [-1.58403712551e-17, "m/s"],
+  "probe.steady.1.flow.velocity [back, x]": [2.60658526714e-18, "m/s"],
+  "probe.steady.1.flow.velocity [back, y]": [-2.5837079807e-18, "m/s"],
+  "probe.steady.1.flow.velocity [bubble, x, min]": [-0.00276186337446, "m/s"],
+  "probe.steady.1.flow.velocity [bubble, y, min]": [0.00103231330709, "m/s"],
+  "probe.steady.1.flow.velocity [bubble, x, max]": [0.00350433475829, "m/s"],
+  "probe.steady.1.flow.velocity [bubble, y, max]": [0.00121957635451, "m/s"],
+  "probe.steady.1.flow.pressure [front]": [0.131644831392, "Pa"],
+  "probe.steady.1.flow.pressure [back]": [0.0147744184582, "Pa"],
+  "probe.steady.1.flow.pressure [bubble, min]": [0.0203642226068, "Pa"],
+  "probe.steady.1.flow.pressure [bubble, max]": [0.0216091402931, "Pa"],
+  "history.steady_flow_pressure.pressure [bubble, min]": [0.0203642226068, "Pa"],
+  "history.steady_flow_pressure.pressure [bubble, max]": [0.0216091402931, "Pa"],
+  "history.steady_flow_pressure.pressure [bubble, mean]": [0.0209878873845, "Pa"],
+  "history.steady_flow_pressure.pressure.rows [bubble]": [11.0, "1"],
+  "history.steady_flow.velocity [bubble, 0, min]": [-0.00276186337446, "m/s"],
+  "history.steady_flow.velocity [bubble, 0, max]": [0.00350433475829, "m/s"],
+  "history.steady_flow.velocity [bubble, 0, mean]": [0.000309033725556, "m/s"],
+  "history.steady_flow.velocity.rows [bubble, 0]": [11.0, "1"],
+  "history.steady_flow.velocity [bubble, 1, min]": [0.00103231330709, "m/s"],
+  "history.steady_flow.velocity [bubble, 1, max]": [0.00121957635451, "m/s"],
+  "history.steady_flow.velocity [bubble, 1, mean]": [0.00113094149611, "m/s"],
+  "history.steady_flow.velocity.rows [bubble, 1]": [11.0, "1"]
+ }
+}
