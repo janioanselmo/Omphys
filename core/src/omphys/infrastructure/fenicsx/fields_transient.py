@@ -724,7 +724,7 @@ def _adaptive_steps(
                 controller.step = controller.min_step
                 continue
             if controller.exhausted:
-                msg = controller.refusal(now, failure=failure)
+                msg = controller.why_stopped(now, failure=failure)
                 raise SimulationError(msg) from failure
             continue
         stepper.continuation = False
@@ -735,7 +735,7 @@ def _adaptive_steps(
             continue
         stepper.levels = kept
         if controller.exhausted:
-            msg = controller.refusal(now, error=relative)
+            msg = controller.why_stopped(now, error=relative)
             raise SimulationError(msg)
 
 
