@@ -18,7 +18,7 @@ parameters:
 geometry:
   space: 3d
   regions: [board, processor, heat_sink, capacitors, coils, chips]
-  boundaries: [fins, rest]
+  boundaries: [fins, rest, holes]
   source:
     shapes:
       pcb: {primitive: box, size: [110 mm, 76 mm, $H], origin: [-55 mm, -38 mm, 0 mm]}
@@ -39,8 +39,14 @@ geometry:
       chips: memory
     boundaries:
       fins: [plate.xmin, plate.xmax, plate.ymin, plate.ymax, plate.zmin, plate.zmax, blade.xmin, blade.xmax, blade.ymin, blade.ymax, blade.zmax]
-      rest: [pcb.xmin, pcb.xmax, pcb.ymin, pcb.ymax, pcb.zmin, pcb.zmax, screw.outer, cpu.xmin, cpu.xmax, cpu.ymin, cpu.ymax, tall.outer, tall.top, short.outer, short.top, coil.xmin, coil.xmax, coil.ymin, coil.ymax, coil.zmax, memory.xmin, memory.xmax, memory.ymin, memory.ymax, memory.zmax]
-mesh: {max_size: 4 mm}
+      rest: [pcb.xmin, pcb.xmax, pcb.ymin, pcb.ymax, pcb.zmin, pcb.zmax, cpu.xmin, cpu.xmax, cpu.ymin, cpu.ymax, tall.outer, tall.top, short.outer, short.top, coil.xmin, coil.xmax, coil.ymin, coil.ymax, coil.zmax, memory.xmin, memory.xmax, memory.ymin, memory.ymax, memory.zmax]
+      holes: screw.outer
+mesh:
+  max_size: 4 mm
+  geometric_order: 2        # curved cells: the capacitors are round
+  refinements:
+    round_the_screws: {boundaries: holes, size: 0.9 mm}
+    in_the_capacitors: {regions: capacitors, size: 2 mm}
 materials:
   board:                    # copper planes and FR-4 as one material: see examples/thermal/circuit_board
     regions: board
@@ -62,7 +68,7 @@ physics:
       - {type: heat_source, regions: processor, power_density: $(P/(chip*chip*chip_h))}
     boundary_conditions:
       - {type: convection, boundaries: fins, heat_transfer_coefficient: $h_fan, external_temperature: $T_air}
-      - {type: convection, boundaries: rest, heat_transfer_coefficient: $h, external_temperature: $T_air}
+      - {type: convection, boundaries: [rest, holes], heat_transfer_coefficient: $h, external_temperature: $T_air}
 studies:
   steady:
     steps:

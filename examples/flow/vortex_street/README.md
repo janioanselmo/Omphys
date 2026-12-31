@@ -1,7 +1,7 @@
 # A vortex street
 
-Flags flap, cables hum in the wind and the water behind a bridge pier turns in eddies for one reason: a flow that
-passes a round body leaves vortices, now on one side, now on the other. Here is how often.
+A wire hums in the wind and the water behind a bridge pier turns in eddies for one reason: a flow that passes a round
+body leaves vortices, now on one side, now on the other. Here is how often.
 
 ```bash
 omphys run examples/flow/vortex_street/model.yaml   # some minutes; results in results/vortex_street/
