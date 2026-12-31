@@ -75,7 +75,7 @@ A model that does not give the option (`automatic`) gets:
 
 | Step | Direction | What the validation and the run say |
 | --- | --- | --- |
-| `buckling` | `follows_surface` | a note: what it is, that versions up to 1.5.0 kept the direction, and how to go back |
+| `buckling` | `follows_surface` | a note: what it is, that versions up to 1.6.0 kept the direction, and how to go back |
 | `eigenfrequency` with `prestress: previous` | `fixed`, as before | the warning of `fixed`, which says that it is the default there |
 
 **Buckling (decision of the author, 2026-12-30).** What decides it is how each one is wrong:

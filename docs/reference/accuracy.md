@@ -110,7 +110,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 - *Weak:* degree 1 in bending (above); the stress at a sharp inner corner has no limit and depends on the mesh.
 - *Weak:* a nearly incompressible solid in motion (`formulation: mixed` with inertia): when a support moves or the body heats, the
   pressure of the first steps is off by up to 19 % and the reaction force by up to 4 %. The validation and the run warn.
-- *Weak:* `pressure_direction: fixed` in a `buckling` step under a fluid, which was the only one up to version 1.5.0: a thin pipe
+- *Weak:* `pressure_direction: fixed` in a `buckling` step under a fluid, which was the only one up to version 1.6.0: a thin pipe
   pressed from outside buckles at three quarters of the load that the step gives. The validation and the run warn. The default
   there is now `follows_surface`, which gives the right one.
 - *Weak:* natural frequencies with `prestress: previous` under a fluid keep the direction of the pressure unless
