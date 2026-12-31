@@ -215,10 +215,10 @@ from omphys.infrastructure.fenicsx.coupling import (
     load_coupling,
 )
 from omphys.infrastructure.fenicsx.derived import DerivedOutput
-from omphys.infrastructure.fenicsx.direct import retry_with_more_memory
 from omphys.infrastructure.fenicsx.events import GlobalValues
 from omphys.infrastructure.fenicsx.fields import FieldRecord, FieldResult
 from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
+from omphys.infrastructure.fenicsx.krylov import prepare_linear_solver
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
 from omphys.infrastructure.fenicsx.mixed import FieldView, MixedSteps, carry
 from omphys.infrastructure.fenicsx.near_nullspace import near_nullspace
@@ -1134,7 +1134,7 @@ class _Inertia:
         for key in options:
             del settings[f"{prefix}{key}"]
         solver.setOperators(matrix)
-        retry_with_more_memory(solver)
+        prepare_linear_solver(solver)
         try:
             solver.solve(vector, solution)
             if solver.getConvergedReason() < 0:
