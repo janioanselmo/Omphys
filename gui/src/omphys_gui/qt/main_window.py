@@ -1113,8 +1113,15 @@ class MainWindow(QMainWindow):
             self.view_tabs.setCurrentWidget(self.view)
 
     def _first_node(self, step: Step) -> OutlineNode | None:
-        """Return what to select on arriving at a step; in the results, the picture is enough."""
-        return first_node(self._nodes, step) if step is not Step.RESULTS else None
+        """Return what to select on arriving at a step.
+
+        In the results that is a saved view, which is drawn: any other section of the model
+        would only take room from the picture.
+        """
+        node = first_node(self._nodes, step)
+        if step is Step.RESULTS and node is not None and node.path[:1] != ("views",):
+            return None
+        return node
 
     def _side_by_hand(self, on: bool) -> None:
         """Open or fold the settings, as the user asked with the thin tab."""

@@ -19,6 +19,7 @@ from omphys_gui.model.graphics import check_graphics
 from omphys_gui.model.results import Frame, ResultField
 from omphys_gui.model.video import VideoJob, export_video
 from omphys_gui.view3d import results_widget
+from omphys_gui.view3d.bar import bar_texts
 from omphys_gui.view3d.lines import equal_levels, equal_values, streamlines
 from omphys_gui.view3d.results import (
     ARROWS_ACTOR,
@@ -203,7 +204,7 @@ def test_a_solid_gives_way_to_what_is_inside_it() -> None:
                 plotter.actors
             )
             assert shown == actors
-            assert len(plotter.scalar_bars) == 1  # of the field, whatever is drawn
+            assert bar_texts(plotter)[-1] == scene.title  # of the field, whatever is drawn
         scene.show(mesh, field, replace(plain, streamlines=True, warp=5.0))
         moved = plotter.actors[STREAMLINES_ACTOR].bounds
         assert moved[4] > 3.9 and moved[5] < 6.1  # deformed as the rest

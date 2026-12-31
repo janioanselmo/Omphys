@@ -59,6 +59,7 @@ from omphys_gui.qt.tool_groups import ToolGroups
 from omphys_gui.qt.unit_settings import choose_unit, chosen_units
 from omphys_gui.qt.video import VideoDialog, VideoRow
 from omphys_gui.qt.workers import LatestTask
+from omphys_gui.view3d.bar import end_texts
 from omphys_gui.view3d.canvas import Canvas
 from omphys_gui.view3d.reading_row import Readings
 from omphys_gui.view3d.results import (
@@ -746,7 +747,7 @@ class ResultsView(QWidget):
                 tip = with_file_name("", f"{item.physics}, {item.name}")
                 self.field_box.setItemData(index, tip, Qt.ItemDataRole.ToolTipRole)
         if not results.fields:
-            self.status.setText(" ".join(results.notes))
+            self._tell(" ".join(results.notes))
             return results
         stems = [f.stem for f in results.fields]  # a new run of the model: the same field again
         with QSignalBlocker(self.field_box):
@@ -796,7 +797,7 @@ class ResultsView(QWidget):
                 box.clear()
         if self.scene is not None:
             self.scene.clear()
-        self.status.setText(self.tr("No results yet."))
+        self._tell(self.tr("No results yet."))
         self._enable()
 
     def prepare_graphics(self) -> None:
@@ -991,7 +992,7 @@ class ResultsView(QWidget):
             self.pages.setCurrentWidget(self.canvas)
         self.position_label.clear()
         self._enable()
-        self.status.setText(self.tr("Choose a field above to see what these results have."))
+        self._tell(self.tr("Choose a field above to see what these results have."))
         self._say(text)
 
     def _say(self, text: str = "") -> None:
@@ -1021,7 +1022,7 @@ class ResultsView(QWidget):
             return
         self.mesh = None
         self.busy = True
-        self.status.setText(self.tr("Reading {0}...").format(frame.file.name))
+        self._tell(self.tr("Reading {0}...").format(frame.file.name))
         self._loader.request(lambda: read_frame(field, frame, moved, mesh))
 
     def _read(self, number: int, answer: object) -> None:
@@ -1059,7 +1060,7 @@ class ResultsView(QWidget):
         self._enable()
         self._redraw()
         if loaded.problem:
-            self.status.setText(loaded.problem)
+            self._tell(loaded.problem)
         if self.mesh is None:
             self._shown()  # an animation goes on to the next one
 
@@ -1200,7 +1201,7 @@ class ResultsView(QWidget):
         self.play_button.setChecked(False)
         check = self.canvas.graphics
         if check is not None and not check.ok:  # it draws with the same OpenGL
-            self.status.setText(check.message(self.tr("Nor can a picture or a video be drawn.")))
+            self._tell(check.message(self.tr("Nor can a picture or a video be drawn.")))
             return
         dialog = VideoDialog(
             self,
@@ -1287,7 +1288,7 @@ class ResultsView(QWidget):
         field = self.field
         if number != self._scan.number or field is None:
             return
-        self.status.setText(
+        self._tell(
             self.tr("Reading all the steps for their range: {0} of {1}...").format(
                 count, len(field.frames)
             )
@@ -1308,12 +1309,12 @@ class ResultsView(QWidget):
             self.ranges[field.stem] = answer
             self._redraw()
             if answer.problems:
-                self.status.setText(self.tr("Left out: {0}").format("; ".join(answer.problems)))
+                self._tell(self.tr("Left out: {0}").format("; ".join(answer.problems)))
             return
         self.play_button.setChecked(False)
         with QSignalBlocker(self.fixed_box):
             self.fixed_box.setChecked(False)
-        self.status.setText(str(answer))
+        self._tell(str(answer))
 
     # ------------------------------------------------------------------ pages
     def _page_chosen(self, _index: int = 0) -> None:
@@ -1390,7 +1391,7 @@ class ResultsView(QWidget):
         if not sought.same(self._finding):
             self._finding = sought
             self._finder.request(lambda: find_marks(mesh, field, display))
-        self.status.setText(self.tr("Drawing the lines..."))
+        self._tell(self.tr("Drawing the lines..."))
         return None
 
     def _find_nothing(self) -> None:
@@ -1405,7 +1406,7 @@ class ResultsView(QWidget):
         self._found = sought, answer if isinstance(answer, Marks) else Marks()
         self._redraw()
         if not isinstance(answer, Marks):
-            self.status.setText(f"{type(answer).__name__}: {answer}")
+            self._tell(f"{type(answer).__name__}: {answer}")
 
     def _draw(self, field: ResultField, display: Display) -> bool:
         """Draw the picture; ``False`` when it waits for what is being found."""
@@ -1488,36 +1489,46 @@ class ResultsView(QWidget):
         shown = display.shown
         sign = unit_sign(shown.label(field.unit))
         unit = f" {sign}" if sign else ""
+        low, high = shown.value(float(colours.min())), shown.value(float(colours.max()))
         text = self.tr("{0}, {1}: {2}, {3:.6g} to {4:.6g}{5}").format(
             self.results.model,
             frame.label,
             field.title(display.component, shown.unit),
-            shown.value(float(colours.min())),
-            shown.value(float(colours.max())),
+            low,
+            high,
             unit,
         )
         if display.span is not None:
-            low, high = map(shown.value, display.span.limits[display.component])
-            text += self.tr(". Over all steps: {0:.6g} to {1:.6g}{2}").format(low, high, unit)
+            whole = map(shown.value, display.span.limits[display.component])
+            text += self.tr(". Over all steps: {0:.6g} to {1:.6g}{2}").format(*whole, unit)
         if field.minimum is not None and field.maximum is not None:
             which = self.tr("all components") if field.vector else self.tr("the field")
             text += self.tr(". Run manifest, last instant, {0}: {1:.6g} to {2:.6g}{3}").format(
                 which, shown.value(field.minimum), shown.value(field.maximum), unit
             )
+        spacing = ""
         if display.equal_values:
-            low, high = value_range(self.mesh, field, display)
-            text += self.tr(". One equal value every {0:.4g}{1}").format(
-                (high - low) / (display.equal_values + 1), unit
+            ends = value_range(self.mesh, field, display)
+            spacing = self.tr(". One equal value every {0:.4g}{1}").format(
+                (ends[1] - ends[0]) / (display.equal_values + 1), unit
             )
         if not display.section.plane:
             self.position_label.clear()
         else:
             axis = display.section.axis
-            low, high = self.mesh.bounds[2 * axis], self.mesh.bounds[2 * axis + 1]
-            length = by_size("m", max(abs(low), abs(high)))
+            sides = self.mesh.bounds[2 * axis], self.mesh.bounds[2 * axis + 1]
+            length = by_size("m", max(map(abs, sides)))
             where = length.value(plane_position(self.mesh, display.section))
             self.position_label.setText(f"{'xyz'[axis]} = {where:.4g} {unit_sign(length.unit)}")
+        texts = end_texts(low, high) if high > low else (f"{low:.4g}",) * 2
+        said = self.tr("Lowest {0}{2} \N{MIDDLE DOT} Highest {1}{2}").format(*texts, unit)
+        self._tell(said + spacing, text)
+
+    def _tell(self, text: str, detail: str = "") -> None:
+        """Write the line under the picture, and what else there is to know in its tip."""
         self.status.setText(text)
+        self.status.setToolTip(detail)
+        self.status.setAccessibleDescription(detail)
 
 
 def _names(*boxes: QCheckBox) -> str:

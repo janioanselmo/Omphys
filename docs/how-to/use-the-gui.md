@@ -630,10 +630,14 @@ vertices. In a large mesh they take some seconds, and the window can be used mea
 drawn in a 1D model nor while a mode swings.
 
 The colours span the whole field at that step, also when it is cut. The line under the view
-gives the range shown and the one in the run's manifest, which holds for the last instant and,
+gives the lowest and the highest value of what is shown. Its tip has the rest: the model, the step and
+the range in the run's manifest, which holds for the last instant and,
 for a vector, over all its components. The two are equal for elements of degree 1. The files
 hold the values at the mesh vertices, so a field of degree 2 may have a slightly larger range in
 the manifest, reached between them. A mode shape has no unit: only its shape means something.
+
+The **colour bar** has round numbers over it, each with a mark at its place, and the least and the largest
+value beside its ends, as they are.
 
 (read-a-value)=
 **Read a value.** Click the picture: the value is written there, and under the picture with its place. A drag still
