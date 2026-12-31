@@ -1,0 +1,257 @@
+# Changes of results since 1.0.0 that are meant, from the changelog and the ADRs, by the version
+# that brought them. scripts/result_baseline.py compare reads this list: a difference that an
+# entry covers is shown with its id, and any other has to be explained.
+#
+#   version   the first release with the change; `next` is not released yet
+#   change    what gives another number, or no longer runs, and for whom
+#   source    pull requests, ADRs or the section of the changelog
+#   affects   only for a change that moves the models of the list: patterns of their names and of
+#             their numbers (`status` and `mesh` are for a model that stops, or has another mesh).
+#             Write it from a measured difference or from what the change says of that very result,
+#             never to silence one.
+#
+# Changes of messages, of the window and of what is refused only earlier are not here.
+changes:
+  # ---------------------------------------------------------------------------------- 1.1.0
+  - id: mixed_solid_pressure_level
+    version: 1.1.0
+    change: >-
+      Solid with `formulation: mixed` and `poissons_ratio: 0.5` held on its whole boundary: the
+      pressure has zero mean over the body. It had an arbitrary constant that followed the mesh.
+      Prescribed displacements that change the volume are refused.
+    source: "#407"
+  - id: implicit_state_exchange
+    version: 1.1.0
+    change: >-
+      State variables with `coupling: implicit` on a physics with a time derivative conserve what
+      they exchange with the field, and take the time scheme of the step.
+    source: "ADR 0042"
+  - id: contact_heat_of_an_earlier_step
+    version: 1.1.0
+    change: >-
+      The heat of an electrical contact is counted when the electric physics is solved in an
+      earlier step than the heat. It was left out.
+    source: "#402"
+  - id: periodic_corner_values
+    version: 1.1.0
+    change: >-
+      Periodic nodes that follow one with a prescribed value get their exact share. Near such a
+      corner the solution was off by up to 6 % of the value.
+    source: "#358, ADR 0052"
+  - id: repeated_eigenvalues
+    version: 1.1.0
+    change: >-
+      Eigenvalue steps find every copy of a repeated eigenvalue; symmetric bodies may gain a mode.
+    source: "#383"
+  - id: convection_in_eigenvalue_steps
+    version: 1.1.0
+    change: >-
+      An eigenvalue step of an equation with convection is refused; its rates were wrong. Solved
+      since 1.3.0 (#530).
+    source: "#397"
+  - id: supg_quadrature
+    version: 1.1.0
+    change: >-
+      Heat and species with SUPG share one quadrature degree, lower than before. With stiff
+      reaction rates the error stays within 0.5 % of that of a rule of degree 20 where measured.
+    source: "#360, #371, #387"
+  - id: mesh_partition
+    version: 1.1.0
+    change: >-
+      With several processes the mesh is split by SCOTCH, not ParMETIS. Results agree to rounding.
+    source: "#406"
+  - id: result_names_of_several_steps
+    version: 1.1.0
+    change: >-
+      In a sweep, the names of the modes and of the range of a field end in `@<study>.<step>` when
+      several steps give them. The values are the same.
+    source: "#393"
+  # ---------------------------------------------------------------------------------- 1.2.0
+  - id: maxwell_force_orientation
+    version: 1.2.0
+    change: >-
+      `maxwell_force` next to a dielectric whose `orientation` varies in space: 4.9 % in the case
+      measured.
+    source: "#416"
+  - id: nonlinear_implicit_exchange
+    version: 1.2.0
+    change: >-
+      State variables with `coupling: implicit` and a rate that is not linear in the field: the
+      exchange is integrated at the nodes and is conserved. It lost or made up to 6.7 % of a flow.
+    source: "changelog of 1.2.0, ADR 0042"
+  - id: union_sides
+    version: 1.2.0
+    change: >-
+      A boundary made of the aligned sides of a `union` gets all its faces, and no more than them.
+    source: "#425"
+  - id: names_that_match_nothing
+    version: 1.2.0
+    change: >-
+      A side with no face left, and a name in a list of a CAD or STL selector that matches nothing,
+      stop the run. They were ignored.
+    source: "#425"
+  # ---------------------------------------------------------------------------------- 1.3.0
+  - id: adaptive_curved_sides
+    version: 1.3.0
+    change: >-
+      `mesh.adaptive` puts the nodes that it adds on the curved sides of the geometry.
+    source: "#538, ADR 0062"
+  - id: adaptive_uniform_field
+    version: 1.3.0
+    change: "`mesh.adaptive` stops at the first mesh when the field is uniform."
+    source: "#542"
+  - id: pressure_level_of_a_closed_flow
+    version: 1.3.0
+    change: >-
+      A flow without an opening has one level of the pressure in each separate part, zero mean or
+      the value of `pressure_point`. It came from rounding, and some steady flows without inertia
+      were wrong.
+    source: "#543, #561"
+  - id: bioheat_streamline_terms
+    version: 1.3.0
+    change: >-
+      `bioheat` with an `advection` has the perfusion, the metabolic heat and the absorbed power in
+      the streamline stabilisation.
+    source: "#530"
+  - id: floating_conductor_in_one_step
+    version: 1.3.0
+    change: >-
+      A `floating_potential` or a `terminal` whose permittivity reads a field of the same step is
+      refused. It gave a wrong potential or capacitance.
+    source: "#500, #521"
+  - id: loose_solids_refused
+    version: 1.3.0
+    change: >-
+      A static solid without enough supports is refused, even if its loads balance, and so is one
+      whose parts touch at a point only.
+    source: "#502, #528"
+  - id: chemistry_low_temperature
+    version: 1.3.0
+    change: >-
+      The rates that `omphys-chemistry` writes take a temperature field below 100 K as 100 K, once
+      the fragment is written again.
+    source: "#438"
+  # ---------------------------------------------------------------------------------- 1.3.1
+  - id: inertia_with_implicit_state
+    version: 1.3.1
+    change: >-
+      In a coupled group with inertia, a step solved again for a state variable with
+      `coupling: implicit` starts from the motion at its start. The motion was wrong.
+    source: "#560"
+  # ---------------------------------------------------------------------------------- 1.4.0
+  - id: reactions_with_inertia
+    version: 1.4.0
+    change: >-
+      The reaction forces of a solid with inertia, and the flows of a `pde` with `mass`, have the
+      inertia and the damping, and are given at the instant that the step balanced.
+    source: "#556"
+  - id: work_of_reactions
+    version: 1.4.0
+    change: >-
+      `work_J` counts the reactions of prescribed values that move and the follower pressure.
+    source: "#560"
+  - id: adaptive_optimised_meshes
+    version: 1.4.0
+    change: >-
+      `mesh.optimize` with `mesh.adaptive` improves every refined 3D mesh, not the first one alone.
+    source: "#600, ADR 0062"
+  # ---------------------------------------------------------------------------------- 1.5.0
+  - id: radiation_with_obstacles
+    version: 1.5.0
+    change: >-
+      `surface_to_surface` radiation with something in the way: the rays converge to the exact
+      visible fraction. Every version before gave other view factors.
+    source: "changelog of 1.5.0, ADR 0022"
+  - id: jacobian_of_segregated_solids
+    version: 1.5.0
+    change: >-
+      An axisymmetric solid in a segregated group is solved with the Jacobian of its own residual;
+      a linear one moves by 2e-5 or less.
+    source: "#672"
+  - id: mixed_solid_read_by_a_field
+    version: 1.5.0
+    change: >-
+      The pressure of a solid with `formulation: mixed`, held on every side and solved with a field
+      that its elastic constants read (wrong in 1.3.0 to 1.4.0).
+    source: "changelog of 1.5.0"
+  - id: enthalpy_flow_of_part_of_the_regions
+    version: 1.5.0
+    change: >-
+      `enthalpy_flow` of an `advection` given in part of the regions is a number again; the
+      temperature was right.
+    source: "#673"
+  - id: adaptive_quasi_static_start
+    version: 1.5.0
+    change: >-
+      `mesh.adaptive` in a transient step counts a quasi-static physics at the start of the span,
+      so its meshes change a little.
+    source: "#625, ADR 0071"
+  # ---------------------------------------------------------------------------------- 1.6.0
+  - id: thermal_damage_of_degree_2
+    version: 1.6.0
+    change: >-
+      Thermal damage of `bioheat` with elements of degree 2 or more: the logarithm is interpolated,
+      so the damage and the lesion are never negative between the nodes.
+    source: "#738"
+  - id: angular_frequencies_refused
+    version: 1.6.0
+    change: >-
+      A frequency calculated from an angular one is refused. It was taken as Hz, 2 pi too high.
+    source: "#728"
+  - id: library_elastic_constants
+    version: 1.6.0
+    change: >-
+      Material library: elastic constants of ten pure metals, brass C26000, aluminium 6061-T6 and
+      Ti-6Al-4V, Poisson's ratio of stainless steel 304 and the conductivity of Ti-6Al-4V.
+    source: "#710, #713"
+  # ---------------------------------------------------------------------------------- 1.6.1
+  - id: iterative_small_fields
+    version: 1.6.1
+    change: >-
+      `linear_solver: iterative` and the check of a monolithic group have no absolute floor of
+      1e-10 in the unit of the field: small fields were wrong.
+    source: "changelog of 1.6.1, ADR 0029"
+  - id: adaptive_steps_and_data
+    version: 1.6.1
+    change: >-
+      Adaptive time steps end where the data bend or jump in time, and grow again after a step cut
+      short late in the span.
+    source: "changelog of 1.6.1, ADR 0023"
+  # --------------------------------------------------------------------------- not released
+  - id: von_mises_of_the_components
+    version: next
+    change: >-
+      The von Mises stress is taken from the components of the stress where it is read, not from a
+      projection of its root. The largest value moves by less than 1 % in the examples, more at a
+      corner where the exact stress has no limit.
+    source: "#736, ADR 0079"
+    affects:
+      numbers: ["*von_mises_stress*"]
+  - id: buckling_under_a_pressure
+    version: next
+    change: >-
+      In a `buckling` step of `linear_elastic` a `pressure` turns with the surface; the factor of a
+      long thin pipe pressed from outside goes from 4 to 3 E'I/R^3. The earlier one comes with
+      `options: {pressure_direction: fixed}`.
+    source: "#754, ADR 0081"
+    affects:
+      models: ["solid_open_reference.models.ring@*"]
+      numbers: ["mode.*"]
+  - id: frequencies_under_a_pressure
+    version: next
+    change: >-
+      The same in an `eigenfrequency` step with `prestress: previous`.
+    source: "ADR 0081"
+  - id: loose_levels_refused
+    version: next
+    change: >-
+      A step in which nothing fixes the value of the field in a part of the domain is refused:
+      a stationary one, and a transient one of a physics that stores nothing in time. It ended
+      with a meaningless value.
+    source: "ADR 0086"
+  - id: angles_in_calculations
+    version: next
+    change: >-
+      In a `$(...)`, an angle added to a number without a unit, or converted by hand, is refused.
+      A `feature_angle` given by a calculation in degrees is no longer read as radians.
+    source: "changelog, not released"
