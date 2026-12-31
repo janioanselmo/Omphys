@@ -91,6 +91,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Small fields were wrong with `linear_solver: iterative`, without a warning (0.1.0 to 1.6.0).** The solver stopped at an
+  absolute 1e-10 in the unit of the field: a steel beam of 10 x 2 mm under 10 Pa was 30 % off, and coupled species at
+  1 mol/m³ were wrong or failed. In a monolithic group the check of each physics had the same floor, with the direct solver
+  too: 1 nV across a heated body was not solved. Without `absolute_tolerance` neither has a floor now. Ordinary problems take
+  a few more iterations (ADR 0029).
 - `linear_solver: iterative` solves matrices that are not symmetric (an advection, a partition, a coefficient that depends on
   the unknown, most equations of one's own): it measures the symmetry and takes GMRES instead of conjugate gradients, which
   gave up with "did not converge". Symmetric problems keep their iterations and results. A system that is given up now says

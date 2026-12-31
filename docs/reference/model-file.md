@@ -1311,7 +1311,7 @@ Each step may set `solver:`; omitted keys keep their defaults.
 | `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which gets the rigid-body motions of a solid's displacement as near-null space, or flexible GMRES where the matrix is not symmetric, ADR 0084; GMRES for the block system of a monolithic group; for a flow, [see below](#iterative-solver-of-a-flow)) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
 | `fieldsplit` | | With `linear_solver: fieldsplit` only: `type` and `blocks`, below |
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
-| `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver (`1e-10` when not given) |
+| `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver where the matrix is symmetric, and the floor of each physics' check in a coupled group; none of them has one when it is not given (until 1.6.0 it was `1e-10`, which left small fields unsolved) |
 | `max_iterations` | `25` | Newton iterations per solve (per time step in a transient step) |
 | `line_search` | `backtracking` | `backtracking` shortens each Newton step until the residual falls (PETSc `bt`); `basic` always takes the full step |
 
@@ -1346,7 +1346,9 @@ slab with `D = 1e-9 m^2/s`, whose residual starts near 1e-11 mol/s and which
 it accepted without iterating (until 09/12/2026 the default was `1e-10`). Set
 it only knowing the residual's scale; if Newton stops by it after iterating
 while the residual fell by less than 1e-4, the run warns (`RuntimeWarning`)
-that it is loose for the problem.
+that it is loose for the problem. The iterative linear solver and the checks of a
+coupled group follow the same rule; a physics whose residual is at the round-off
+of its own terms is accepted.
 
 ### Iterative solver of a flow
 
