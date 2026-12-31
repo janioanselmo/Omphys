@@ -147,6 +147,11 @@ LARGE_3D = 40_000
 where the physics takes it. In the flows of ADR 0077 the direct solver took 0.8 to 1.0 GB there,
 about twice the memory of the iterative one, in a similar time."""
 
+LARGE_3D_GROUP = 80_000
+"""As :data:`LARGE_3D`, for a monolithic group with a flow. In the heated cube of ADR 0080, with
+82 392 unknowns, the direct solver took 1.51 GB and the iterative one 0.66 GB, in a time a third
+longer; with 75 189, at a lower Rayleigh number, in half the time."""
+
 LOOSE_STEP = 1.0e-6
 """Largest relative step of an evolving field accepted when a line search ends the solve."""
 
@@ -723,6 +728,27 @@ def size_note(
         "and time grow much faster than the mesh; from about "
         f"{LARGE_3D} unknowns, solver: {{linear_solver: iterative}} gives the same answer in less "
         "memory, at low and moderate Reynolds numbers (ADR 0077)"
+    )
+
+
+def group_size_note(
+    model: SimulationModel, setups: Sequence[PhysicsSetup], step: Step, spaces: Sequence[Any]
+) -> str | None:
+    """As :func:`size_note`, for a monolithic group (ADR 0080); ``spaces`` are all its fields'."""
+    if (
+        not isinstance(step, Stationary | Transient)
+        or step.solver.linear_solver is not LinearSolver.DIRECT
+        or spaces[0].mesh.topology.dim < 3
+    ):
+        return None
+    unknowns = sum(s.dofmap.index_map.size_global * s.dofmap.index_map_bs for s in spaces)
+    if unknowns < LARGE_3D_GROUP or not any(model.takes_iterative(s, step) for s in setups):
+        return None
+    return (
+        f"physics {', '.join(str(s.label) for s in setups)} (monolithic): {unknowns} unknowns in "
+        "3D with the direct solver, whose memory and time grow much faster than the mesh; from "
+        f"about {LARGE_3D_GROUP} unknowns, solver: {{linear_solver: iterative}} gives the same "
+        "answer in less memory, at low and moderate Reynolds and Rayleigh numbers (ADR 0080)"
     )
 
 

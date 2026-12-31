@@ -151,3 +151,15 @@ Elman, Mihajlović and Silvester (2011) precondition the same system for buoyanc
 - D. C. Lo, D. L. Young, K. Murugesan, "GDQ method for natural convection in a cubic cavity using
   velocity-vorticity formulation", *Numer. Heat Transfer B* 48, 363-386, 2005.
   <https://doi.org/10.1080/10407790591009251>
+
+## Addendum (2026-12-30): the advice in a large 3D group is a note of the run
+
+**Decision (Jânio, 2026-12-30):** this ADR is accepted with its suggestions, the note of choice 3
+among them. The defaults do not change.
+
+As for a flow on its own (addendum of ADR 0077), the run gives it, once the mesh and the spaces exist:
+in 3D, from 80 000 unknowns of all the fields of the group, in a step with `coupling_strategy:
+monolithic` and `direct`, if `iterative` would take the same step. The note gives the number of
+unknowns, the way and the limit in the Reynolds and Rayleigh numbers. It is silent in 2D, with
+`iterative`, in the segregated loop and where `iterative` is refused (a species of the same step that
+only reads the flow, a field that jumps). Test: `test_flow_iterative_group.py`, with the limit lowered.

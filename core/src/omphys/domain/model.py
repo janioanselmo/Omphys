@@ -1519,18 +1519,34 @@ class SimulationModel:
 
     # ------------------------------------------------------------ checks
 
-    def _iterative_refusals(self, setup: PhysicsSetup, step: Step) -> list[Located]:
-        """Say what the iterative solver of a physics with several fields does not take (ADR 0077).
+    def takes_iterative(self, setup: PhysicsSetup, step: Step) -> bool:
+        """Whether the iterative solver takes a physics with several fields in a step of the model.
 
-        Periodic sides, and other physics of the step that read its fields or whose fields it
-        reads, unless one monolithic group solves them all and each has one scalar field.
+        The step may ask for another one: this is what it could ask for (ADR 0077, ADR 0080).
+        ``False`` for a physics with one field.
         """
+        return (
+            setup.interface.iterative_fields
+            and not isinstance(step, EigenStep)
+            and not self._beyond_iterative(setup, step)
+        )
+
+    def _iterative_refusals(self, setup: PhysicsSetup, step: Step) -> list[Located]:
+        """Refuse the iterative solver where a step asks for it and it is not available."""
         if (
             not setup.interface.iterative_fields
             or isinstance(step, EigenStep)
             or step.solver.linear_solver is not LinearSolver.ITERATIVE
         ):
             return []
+        return self._beyond_iterative(setup, step)
+
+    def _beyond_iterative(self, setup: PhysicsSetup, step: Step) -> list[Located]:
+        """Say what the iterative solver of a physics with several fields does not take (ADR 0077).
+
+        Periodic sides, and other physics of the step that read its fields or whose fields it
+        reads, unless one monolithic group solves them all and each has one scalar field.
+        """
         said = f"physics {setup.label}: linear_solver iterative"
         where: ProblemPath = ("solver", "linear_solver")
         found: list[Located] = []

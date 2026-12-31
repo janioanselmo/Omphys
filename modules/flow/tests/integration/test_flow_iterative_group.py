@@ -236,3 +236,28 @@ def test_newton_that_does_not_converge_names_the_way_out(
     print(said)
     assert "linear_solver: iterative has no continuation" in said
     assert "transient step" in said
+
+
+def test_a_large_3d_group_points_to_the_iterative_solver(
+    write_model: Callable[[str, str], Path], shared_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only with the direct solver, in 3D, from the limit on, where the other one is taken."""
+    from omphys.infrastructure.fenicsx import fields as module
+
+    def advice(name: str, solver: str, **parts: Any) -> list[str]:
+        text = _model(name, solver, **parts)
+        report = run(write_model(name, text), shared_dir / name)
+        assert report.ok and report.result is not None, [str(p) for p in report.problems]
+        return [n for n in report.result.info.get("notes", ()) if "unknowns in 3D" in n]
+
+    assert advice("small", "direct", **CUBE) == []
+    monkeypatch.setattr(module, "LARGE_3D_GROUP", 100)
+    [note] = advice("large", "direct", **CUBE)
+    print(note)
+    assert note.startswith("physics ") and "(monolithic)" in note
+    assert "flow" in note and "heat" in note and "linear_solver: iterative" in note
+    assert advice("chosen", "iterative", **CUBE) == []
+    assert advice("plane", "direct", **CHANNEL) == []
+    # a species that only reads the flow is solved apart, which the iterative solver does not take
+    carried = SPECIES.format(carried=CARRIED_3D, warm="warm", cold="cold")
+    assert advice("reader", "direct", **{**CUBE, "others": CUBE["others"] + carried}) == []
