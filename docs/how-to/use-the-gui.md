@@ -142,7 +142,7 @@ in the box on top to find a material by its name, in English or in the language 
 line *For* says what each one has the properties for, such as heat or flow. Every region needs one material.
 
 If you run a model with a region that has no material, the same list opens and asks what the region is made of, with only the
-materials that have the properties the physics reads. The run goes on when you choose, if nothing else is missing.
+materials that this model can have. The run goes on when you choose, if nothing else is missing.
 
 (guide-physics)=
 ### Step 3: Physics

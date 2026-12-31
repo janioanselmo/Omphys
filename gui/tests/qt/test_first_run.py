@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +11,7 @@ from PySide6.QtCore import QSettings, Qt
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.library import LibraryMaterial
 from omphys_gui.model.steps import Step
 from omphys_gui.model.validation import validate
 from omphys_gui.qt import main_window
@@ -75,8 +76,8 @@ def _answers(window: MainWindow, *materials: str | None) -> list[tuple[str, set[
     asked: list[tuple[str, set[str]]] = []
     waiting = list(materials)
 
-    def ask(question: str = "", needs: Collection[str] = ()) -> str | None:
-        asked.append((question, set(needs)))
+    def ask(question: str = "", among: Sequence[LibraryMaterial] = ()) -> str | None:
+        asked.append((question, {material.id for material in among}))
         return waiting.pop(0)
 
     window.ask_library_material = ask  # type: ignore[method-assign]
@@ -116,12 +117,29 @@ def test_a_run_asks_the_material_of_each_part_and_goes_on(window: MainWindow) ->
     window.report_error = lambda text: pytest.fail(text)  # type: ignore[method-assign]
     asked = _answers(window, "metals/copper", "metals/copper")
     assert window.run_model()
-    assert [needs for _, needs in asked] == [{"thermal_conductivity"}] * 2
+    for _, offered in asked:
+        assert {"metals/copper", "metals/carbon_steel_aisi_1020"} <= offered
     assert '"left" made of? (1 of 2)' in asked[0][0] and '"right"' in asked[1][0]
     assert window.document.value(("materials",)) == {
         "copper": {"library": "metals/copper", "regions": ["left", "right"]}
     }
     assert window.document.path is not None and window.document.path.is_file()
+
+
+def test_only_the_materials_that_the_model_can_have_are_offered(window: MainWindow) -> None:
+    """A table in temperature serves no model without a temperature, nor does a missing value."""
+    beam = TWO_PARTS.replace("type: heat_transfer", "type: solid_mechanics_plane_stress")
+    beam = beam.replace("type: temperature, ", "type: fixed, ").replace(", temperature: 300 K", "")
+    window.set_document(ModelDocument(beam))
+    window.report_error = lambda text: pytest.fail(text)  # type: ignore[method-assign]
+    steel = "metals/carbon_steel_aisi_1020"  # chosen in spite of it: why not is said
+    asked = _answers(window, steel, "metals/iron", "metals/iron")
+    assert window.run_model()
+    offered = asked[0][1]
+    assert {"metals/iron", "metals/stainless_steel_aisi_304"} <= offered
+    assert not {steel, "construction/clay_brick", "fluids/water"} & offered
+    assert "tabulated in temperature" in asked[1][0] and "(1 of 2)" in asked[1][0]
+    assert list(window.document.value(("materials",))) == ["iron"]
 
 
 def test_giving_up_the_material_runs_nothing_and_says_nothing(window: MainWindow) -> None:

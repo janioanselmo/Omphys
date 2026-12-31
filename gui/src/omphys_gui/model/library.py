@@ -45,6 +45,8 @@ class LibraryMaterial:
         The name of each property, its value and the key of its reference.
     references : tuple of (str, str)
         The key and the citation of each source.
+    varying : frozenset of str
+        The properties given by a table or an expression, not by one value.
     """
 
     id: str
@@ -52,6 +54,7 @@ class LibraryMaterial:
     description: str
     properties: tuple[tuple[str, str, str], ...]
     references: tuple[tuple[str, str], ...]
+    varying: frozenset[str] = frozenset()
 
     @property
     def title(self) -> str:
@@ -186,6 +189,7 @@ def _read(file: Path, name: str) -> LibraryMaterial | None:
             (str(key), " ".join(str(_map(value).get("citation", "")).split()))
             for key, value in references.items()
         ),
+        frozenset(str(k) for k, v in properties.items() if {"table", "expression"} & {*_map(v)}),
     )
 
 

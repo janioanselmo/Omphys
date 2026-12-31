@@ -103,7 +103,12 @@ from omphys_gui.model.geometry import (
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.icons import node_icon
 from omphys_gui.model.language import later, tr
-from omphys_gui.model.library import library_folders, library_materials, that_have
+from omphys_gui.model.library import (
+    LibraryMaterial,
+    library_folders,
+    library_materials,
+    that_have,
+)
 from omphys_gui.model.messages import in_language, translated
 from omphys_gui.model.missing import explained, without_material
 from omphys_gui.model.names import NAME_RULE, file_name, is_name, names_it
@@ -2152,29 +2157,63 @@ class MainWindow(QMainWindow):
     def _ask_materials(self) -> bool:
         """Ask the material of each region that has none; whether every one was chosen."""
         asked = without_material(self._findings, self._document.data)
+        library = library_materials(self._document.base_folder)
         for place, (region, needs) in enumerate(asked.items(), start=1):
             question = self.tr('What is the region "{0}" made of?').format(region)
             if len(asked) > 1:
                 question += self.tr(" ({0} of {1})").format(place, len(asked))
-            library = self.ask_library_material(question, needs)
-            if not library or not self._build(
-                partial(nodes.give_material, self._document, library, region),
-                self.tr("Material of {0}: {1}").format(region, library),
-            ):
-                return False
+            among, refusal = self._suitable(library, region, needs), ""
+            while True:
+                chosen = self.ask_library_material(
+                    "\n".join(filter(None, (question, refusal))), among
+                )
+                if not chosen:
+                    return False
+                if not (refusal := self._refused(chosen, region)):
+                    break
+            self._build(
+                partial(nodes.give_material, self._document, chosen, region),
+                self.tr("Material of {0}: {1}").format(region, chosen),
+            )
         return bool(asked)
 
-    def ask_library_material(self, question: str = "", needs: Collection[str] = ()) -> str | None:
+    def _suitable(
+        self, materials: Sequence[LibraryMaterial], region: str, needs: Collection[str]
+    ) -> tuple[LibraryMaterial, ...]:
+        """Return the materials that a region can be of, by what the model reads.
+
+        A property that varies, with the temperature nearly always, serves only a model that
+        solves what it varies with: the check says it of one material, which stands for the others.
+        """
+        found = that_have(materials, needs)
+        varies = [material for material in found if material.varying & {*needs}]
+        if varies and self._refused(varies[0].id, region):
+            return tuple(material for material in found if material not in varies) or found
+        return found
+
+    def _refused(self, library: str, region: str) -> str:
+        """Return why the model cannot have a material in a region; empty when it can."""
+        from omphys_gui.model.validation import validate
+
+        trial = ModelDocument(self._document.text, self._document.path)
+        path = nodes.give_material(trial, library, region)
+        found = validate(trial.text, trial.base_folder).findings
+        wrong = (f for f in found if f.severity is Severity.ERROR and f.path[:2] == path)
+        return next((in_language(f.message) for f in wrong), "")
+
+    def ask_library_material(
+        self, question: str = "", among: Sequence[LibraryMaterial] = ()
+    ) -> str | None:
         """Ask for a material of the library (a dialog; tests replace it).
 
         Parameters
         ----------
         question : str, optional
             What it is for, said on top.
-        needs : collection of str, optional
-            The properties that it must have: the others are left out.
+        among : sequence of LibraryMaterial, optional
+            Those to choose from; by default, all that there are.
         """
-        materials = library_materials(self._document.base_folder)
+        materials = among or library_materials(self._document.base_folder)
         if not materials:
             folders = "\n".join(map(str, library_folders(self._document.base_folder)))
             self.report_error(
@@ -2183,7 +2222,7 @@ class MainWindow(QMainWindow):
                 )
             )
             return None
-        dialog = MaterialDialog(that_have(materials, needs), self, question)
+        dialog = MaterialDialog(materials, self, question)
         return dialog.chosen() if dialog.exec() == QDialog.DialogCode.Accepted else None
 
     def ask_region_name(self, default: str, operation: str) -> str | None:
