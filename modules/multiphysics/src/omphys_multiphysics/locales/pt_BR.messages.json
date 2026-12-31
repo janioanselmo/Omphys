@@ -1,4 +1,5 @@
 {
   "joule power": "potência Joule",
-  "electromagnetic power": "potência eletromagnética"
+  "electromagnetic power": "potência eletromagnética",
+  "reference_temperature: {0} K is below absolute zero (0 K, -273.15 degC); check the value and its unit": "reference_temperature: {0} K está abaixo do zero absoluto (0 K, -273,15 °C); confira o valor e a unidade"
 }

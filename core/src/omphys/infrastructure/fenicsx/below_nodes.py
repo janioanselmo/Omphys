@@ -87,6 +87,7 @@ class BelowNodes:
     seen: Seen = field(default_factory=Seen)
     _dofs: Any = None
     _basis: Any = None
+    _points: Any = None
 
     def __post_init__(self) -> None:
         """Tabulate the basis at points inside the cell: those of a quadrature of its square."""
@@ -94,13 +95,13 @@ class BelowNodes:
 
         element = self.space.element.basix_element
         points, _ = basix.make_quadrature(element.cell_type, 2 * element.degree)
+        self._points = points
         self._basis = element.tabulate(0, points)[0, :, :, 0].T
         self._dofs = self.space.dofmap.list[self.cells]
 
     def look(self, time: float, values: Any) -> None:
         """Look at the local ``values`` of the variable at ``time``, in s (collective)."""
         import numpy as np
-        from mpi4py import MPI
 
         if self.seen.signed:
             return
@@ -111,10 +112,37 @@ class BelowNodes:
             low = min(low, float(nodal.min()))
             high = max(high, float(nodal.max()))
             between = min(between, float((nodal @ self._basis).min()))
+        self.seen = self._after(time, low, between, high)
+
+    def foresee(self, time: float, value: Any) -> Seen:
+        """Return what would be known after ``time``, in s, with the values of a UFL expression.
+
+        For what the equations read in a step that was not accepted; :attr:`seen` stays as it is
+        (collective).
+        """
+        import numpy as np
+        from dolfinx import fem
+
+        if self.seen.signed:
+            return self.seen
+        nodes = self.space.element.interpolation_points
+        nodal, inside = (
+            fem.Expression(value, points).eval(self.space.mesh, self.cells)
+            for points in (nodes, self._points)
+        )
+        low = float(np.min(nodal, initial=np.inf))
+        high = float(np.max(nodal, initial=-np.inf))
+        return self._after(time, low, float(np.min(inside, initial=np.inf)), high)
+
+    def _after(self, time: float, low: float, between: float, high: float) -> Seen:
+        """Return :func:`after` for the values of every process (collective)."""
+        import numpy as np
+        from mpi4py import MPI
+
         found = np.empty(3)
         self.space.mesh.comm.Allreduce(np.array([low, between, -high]), found, op=MPI.MIN)
         low, between, high = float(found[0]), float(found[1]), -float(found[2])
-        self.seen = after(self.seen, time, low, between, high, pure=self.pure)
+        return after(self.seen, time, low, between, high, pure=self.pure)
 
 
 def after(seen: Seen, time: float, low: float, between: float, high: float, *, pure: bool) -> Seen:
@@ -140,13 +168,34 @@ def after(seen: Seen, time: float, low: float, between: float, high: float, *, p
 
 def warning(name: str, physics: str, unit: str, dip: Dip) -> str:
     """Return the line of the run's notes for a variable that was negative between its nodes."""
+    return (
+        f"WARNING: state variable {name} (physics {physics}): it {_measured(name, unit, dip)}: "
+        f"the results may be wrong. {TO_DO}"
+    )
+
+
+def stopped(name: str, physics: str, unit: str, dip: Dip) -> str:
+    """Return the same for the error of Newton's method, which may have failed for it."""
+    return (
+        f"State variable {name} (physics {physics}), which the equations read, "
+        f"{_measured(name, unit, dip)}: this may be what stopped the method. {TO_DO}"
+    )
+
+
+TO_DO = (
+    "Give the variable degree: 1 or degree: 0, or refine the mesh where it is steep, "
+    "and compare two meshes (ADR 0042)"
+)
+"""What to do about a variable that is negative between its nodes."""
+
+
+def _measured(name: str, unit: str, dip: Dip) -> str:
+    """Say what was found, and what it does."""
     of = "" if unit in ("", "1") else f" {unit}"
     return (
-        f"WARNING: state variable {name} (physics {physics}): it is positive at the nodes of its "
+        "is positive at the nodes of its "
         f"elements but negative between them, down to {dip.value:.3g}{of} at t = {dip.time:g} s, "
         f"when its largest value was {dip.largest:.3g}{of} (first at t = {dip.since:g} s). It is "
         "too steep for cells of this size, and an expression that reads it there, such as "
-        f"exp(-{name}) or sqrt({name}), takes a value that no point has: the results may be "
-        "wrong. Give the variable degree: 1 or degree: 0, or refine the mesh where it is steep, "
-        "and compare two meshes (ADR 0042)"
+        f"exp(-{name}) or sqrt({name}), takes a value that no point has"
     )

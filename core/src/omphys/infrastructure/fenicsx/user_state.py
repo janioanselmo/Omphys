@@ -642,7 +642,7 @@ class UserStateVariable:
     def _finish_below(self) -> None:
         """Note negative values between the nodes, where an expression reads them."""
         dip = None if self.below is None else self.below.seen.dip
-        if dip is not None and _read_between(self):
+        if dip is not None and read_between(self):
             self.context.notes.append(warning(self.name, str(self.spec.physics), self.unit, dip))
 
     def _finish_eliminated(self) -> None:
@@ -920,7 +920,7 @@ def prepare_user_states(
             base=fem.Function(space) if eliminated else None,
             exchanges=eliminated and _may_exchange(model, spec),
             below=BelowNodes(space, cells, pure=si_symbol(spec.unit) in ("", "1"))
-            if step is not None and _may_dip(spec, degree)
+            if step is not None and may_dip(spec, degree)
             else None,
         )
         previous = (states or {}).get(state_key(str(setup.label), name))
@@ -968,7 +968,7 @@ def _may_exchange(model: SimulationModel, spec: StateVariableSpec) -> bool:
     return any(str(spec.name) in e.variables for e in found)
 
 
-def _may_dip(spec: StateVariableSpec, degree: int) -> bool:
+def may_dip(spec: StateVariableSpec, degree: int) -> bool:
     """Whether the variable may be negative between positive nodes, and that be read.
 
     Not with elements of degree 0 or 1. A maximum is read as the larger of its interpolant and
@@ -978,25 +978,40 @@ def _may_dip(spec: StateVariableSpec, degree: int) -> bool:
     return degree > 1 and spec.maximum is None and not spec.origin
 
 
-def _read_between(variable: UserStateVariable) -> bool:
+def read_by(variable: UserStateVariable, labels: Iterable[str]) -> bool:
+    """Whether the equations of some physics, by label, may read the variable at any point."""
+    model, chosen = variable.context.model, set(labels)
+    if variable.spec.origin or variable.between or variable.nodal_readers & chosen:
+        return True
+    readers = [p for p in model.physics if str(p.label) in chosen]
+    found = _expressions([readers, model.materials, model.couplings])
+    return any(variable.name in e.variables for e in found)
+
+
+def read_between(variable: UserStateVariable, labels: Iterable[str] | None = None) -> bool:
     """Whether some expression of the model reads the variable between its nodes.
 
     The rates of the state variables of its degree on its physics read it at the nodes, and so
-    do the sources and the equations of :attr:`UserStateVariable.nodal_readers`.
+    do the sources and the equations of :attr:`UserStateVariable.nodal_readers`. With ``labels``,
+    only what the equations of those physics read counts: not the outputs, nor the rates.
     """
     if variable.between:
         return True
     model, spec = variable.context.model, variable.spec
+    chosen = None if labels is None else set(labels)
     readers: list[Any] = [
         getattr(model, f.name)
         for f in fields(model)
         if f.name not in ("physics", "state_variables")
+        and (chosen is None or f.name in ("materials", "couplings"))
     ]
     for setup in model.physics:
+        if chosen is not None and str(setup.label) not in chosen:
+            continue
         at_nodes = str(setup.label) in variable.nodal_readers
         skipped = ("interface", "sources", "specification") if at_nodes else ("interface",)
         readers.extend(getattr(setup, f.name) for f in fields(setup) if f.name not in skipped)
-    for other in model.state_variables:
+    for other in model.state_variables if chosen is None else ():
         if (other.physics, other.degree) != (spec.physics, spec.degree):
             readers.append(other)
     return any(variable.name in e.variables for e in _expressions(readers))

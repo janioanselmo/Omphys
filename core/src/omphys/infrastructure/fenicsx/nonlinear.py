@@ -106,7 +106,7 @@ round-off (a start on the solution takes one iteration). An explicit
 while the residual fell by less than :data:`POOR_DECREASE`, a
 ``RuntimeWarning`` says it is loose for the problem
 (:func:`poor_absolute_stop`). The linear iterative solver and the coupling
-checks, which need a number, keep ``1e-10`` when none is given
+checks have no absolute test either when none is given
 (:attr:`~omphys.domain.study.SolverSettings.absolute_floor`). Rejected: an
 absolute tolerance relative to ``||F(0)||`` (its Dirichlet rows, ``-g``, are in
 the field's units and dominate it: in the slab ``||F(0)|| = 0.05`` against
@@ -158,6 +158,13 @@ from omphys.infrastructure.fenicsx.not_finite import (
     said_of,
 )
 from omphys.infrastructure.fenicsx.progress import monitor_newton
+
+
+class NewtonFailedError(SimulationError):
+    """Newton's method did not converge, or could not start.
+
+    What adds where and when to the message raises another error from this one.
+    """
 
 
 class ProblemPreconditioner(Protocol):
@@ -512,6 +519,12 @@ class NewtonSolver:
         """What to try if the continuation fails too; a stationary solve sets its own."""
         self.pseudo_steps = MAX_PSEUDO_STEPS
         """Most pseudo-time steps of the continuation."""
+        self.full_steps = False
+        """Whether Newton's method takes its whole step whatever the line search of the settings.
+
+        For a state already accepted: where one row of a group is at round-off, no step lowers the
+        norm of the whole, and a line search would refuse the one that the other rows need.
+        """
         self.continuation = True
         """Whether a failed solve falls back to the continuation; an adaptive time
         step turns it off and shrinks the step instead (ADR 0023, answer 3)."""
@@ -524,7 +537,7 @@ class NewtonSolver:
 
         Raises
         ------
-        SimulationError
+        NewtonFailedError
             If neither Newton's method nor the continuation converges, or the equations have a
             value that is not finite at the start.
         """
@@ -537,8 +550,15 @@ class NewtonSolver:
         used = str(self.options.get("snes_linesearch_type", "bt"))
         done = NewtonStatistics(solves=1, line_searches=frozenset({used}))
         scope = nullcontext() if self.preconditioner is None else self.preconditioner.scope()
-        with scope:
-            return self._solve(start, done)
+        search = self.problem.solver.getLineSearch()
+        if self.full_steps:
+            search.setType("basic")
+        try:
+            with scope:
+                return self._solve(start, done)
+        finally:
+            if self.full_steps:
+                search.setType(used)
 
     def _solve(self, start: Any, done: NewtonStatistics) -> int:
         """Body of :meth:`solve`; ``start`` holds the starting value and is destroyed here."""
@@ -556,7 +576,7 @@ class NewtonSolver:
                     f"Newton's method did not converge ({said}, "
                     f"{done.iterations} iterations){self._advice(first)}"
                 )
-                raise SimulationError(msg)
+                raise NewtonFailedError(msg)
             done.continued = 1
             if self._pseudo is None:
                 self._pseudo = _PseudoTransient(self)
@@ -567,7 +587,7 @@ class NewtonSolver:
                 f"pseudo-transient continuation ({done.pseudo_steps} steps, "
                 f"{done.iterations} iterations in all); try {self.advice}{self._advice(first)}"
             )
-            raise SimulationError(msg)
+            raise NewtonFailedError(msg)
         finally:
             start.destroy()
             self.statistics.add(done)
@@ -580,7 +600,7 @@ class NewtonSolver:
 
         Raises
         ------
-        SimulationError
+        NewtonFailedError
             If the residual or the Jacobian has such a value.
         """
         problem = self.problem
@@ -605,7 +625,7 @@ class NewtonSolver:
                 "Newton's method cannot start: a value that is not a number (NaN) or is infinite "
                 f"in {where}, at the fields it starts from; {WHAT_TO_CHECK}"
             )
-            raise SimulationError(msg)
+            raise NewtonFailedError(msg)
 
     def _advice(self, reason: int) -> str:
         """Say what else to try for what stopped the first attempt; empty if nothing special."""

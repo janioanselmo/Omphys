@@ -971,17 +971,29 @@ def test_a_pressure_that_follows_the_surface_has_no_warning(physics: str, tmp_pa
 
 
 @pytest.mark.parametrize("physics", ["solid_mechanics", "solid_mechanics_plane_stress"])
-def test_the_default_follows_the_surface_in_buckling_only(physics: str, tmp_path: Path) -> None:
-    """The validation says which one it is: the factors were of the other up to 1.6.0."""
-    report = _pressed(tmp_path, "", physics)
+@pytest.mark.parametrize(
+    ("step", "said"),
+    [
+        ("buckling", "in the load factors"),
+        ("eigenfrequency, prestress: previous", "in the natural frequencies"),
+    ],
+)
+def test_the_default_follows_the_surface(
+    physics: str, step: str, said: str, tmp_path: Path
+) -> None:
+    """The validation says which one it is: the results were of the other up to 1.6.0."""
+    report = _pressed(tmp_path, "", physics, step)
     assert report.ok, [str(p) for p in report.problems]
     assert not [str(w) for w in report.warnings if "direction" in str(w)]
     [note] = [str(n) for n in report.notes if "turns with the surface" in str(n)]
+    assert said in note
     assert "Versions up to 1.6.0 kept its direction" in note and "fixed" in note
-    modes = _pressed(tmp_path, "", physics, "eigenfrequency, prestress: previous")
-    [warning] = [str(w) for w in modes.warnings if "keeps its direction" in str(w)]
-    assert "(the default of prestressed modes)" in warning
-    assert not [str(n) for n in modes.notes if "turns with the surface" in str(n)]
+
+
+def test_modes_without_a_prestress_have_no_note(tmp_path: Path) -> None:
+    report = _pressed(tmp_path, "", step="eigenfrequency")
+    assert report.ok
+    assert not [str(n) for n in report.notes if "turns with the surface" in str(n)]
 
 
 def test_a_chosen_direction_has_no_note(tmp_path: Path) -> None:

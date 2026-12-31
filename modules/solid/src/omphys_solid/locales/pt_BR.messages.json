@@ -5,5 +5,8 @@
   "von mises stress": "tensão de von Mises",
   "out of plane stretch": "alongamento fora do plano",
   "cauchy stress {0}": "tensão de Cauchy {0}",
-  "reaction force {0}": "força de reação {0}"
+  "reaction force {0}": "força de reação {0}",
+  "the solid moves by {0} m, and its longest side has {1} m: material_model linear_elastic is for small displacements and strains, so the result is approximate at best. Check the unit of the Young's modulus and of the loads; if the body does deform that much, use a hyperelastic model such as neo_hookean": "o sólido se desloca {0} m, e o maior lado dele tem {1} m: material_model linear_elastic vale para deslocamentos e deformações pequenos, então o resultado é, no máximo, aproximado. Confira a unidade do módulo de Young e das cargas; se o corpo deforma mesmo tanto, use um modelo hiperelástico como neo_hookean",
+  "the mean strain of region {0} is {1} %: material_model linear_elastic is for small displacements and strains, so the result is approximate at best. Check the unit of the Young's modulus and of the loads; if the body does deform that much, use a hyperelastic model such as neo_hookean": "a deformação média da região {0} é {1} %: material_model linear_elastic vale para deslocamentos e deformações pequenos, então o resultado é, no máximo, aproximado. Confira a unidade do módulo de Young e das cargas; se o corpo deforma mesmo tanto, use um modelo hiperelástico como neo_hookean",
+  "elements of degree 1 are stiff in bending: deflections and stresses of beams, plates and thin walls may come out much too small. discretization: {{degree: 2}} avoids it": "elementos de grau 1 são rígidos demais na flexão: flechas e tensões de vigas, placas e paredes finas podem sair bem menores que as reais. discretization: {{degree: 2}} evita isso"
 }

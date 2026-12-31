@@ -79,7 +79,7 @@ def test_solver_settings_defaults() -> None:
     assert settings.max_iterations == 25
     assert settings.line_search is LineSearch.BACKTRACKING
     assert settings.absolute_tolerance is None  # Newton's absolute test is off (ADR 0029)
-    assert settings.absolute_floor == 1e-10
+    assert settings.absolute_floor == 0.0  # nor has any other solver one
     assert SolverSettings(absolute_tolerance=1e-14).absolute_floor == 1e-14
 
 

@@ -62,6 +62,7 @@ from omphys.domain.study import Step
 
 if TYPE_CHECKING:  # the model imports this package
     from omphys.domain.model import SimulationModel
+    from omphys.domain.physics.solved import SolvedField
 
 ValuePath = tuple[str | int, ...]
 
@@ -152,6 +153,14 @@ nothing else is wrong in the model, so a rule may follow its references. The pat
 is that of the model file, **from its root**: the value at fault may be a material's. The same
 finding in several steps is reported once, at the first. Example: a value that reads a field
 solved in the same step.
+"""
+
+ResultRule = Callable[["SimulationModel", "PhysicsSetup", Step, "SolvedField"], Iterable[str]]
+"""A rule of a physics about a field it solved (ADR 0086): the texts of its notes.
+
+The solver calls each one once per step and per field of the physics, after the last instant,
+and puts the label of the physics in front of the text. It never stops a run: a problem that has
+no solution is refused before it is solved (:attr:`PhysicsInterface.level_advice`).
 """
 
 
@@ -284,6 +293,9 @@ class PhysicsInterface:
         Rules of a physics that some step solves without its inertia or storage, where
         nothing but its own conditions holds the field: no periodic constraint on it and
         no coupling that writes into it (e.g. a solid that no condition supports).
+    result_rules : tuple of ResultRule, optional
+        Rules about the fields once they are solved, for notes of the run (ADR 0086): e.g. a
+        temperature below absolute zero, or a displacement too large for a linear solid.
     parameters : tuple of ParameterSpec, optional
         Parameters of the physics as a whole (ADR 0027 section 2), given once
         under the physics' ``parameters`` block of the model file (e.g. the
@@ -313,6 +325,11 @@ class PhysicsInterface:
         Whether the equation itself fixes the level of the field, by a term in its value
         (the ``absorption`` of a ``pde`` physics). A cell with periodic sides then needs
         no boundary condition (ADR 0052). ``False`` (the default): only a condition fixes it.
+    level_advice : str, optional
+        For a scalar field whose equation has only its derivatives: what a person may give so
+        that its value is fixed (``"a temperature, convection or radiation"``). The solver then
+        refuses a stationary step where fluxes alone act on a part of the domain, since any
+        constant may be added there (ADR 0086). Empty (the default): it does not look.
     buckling : bool, optional
         Whether a ``buckling`` step solves the physics (ADR 0051): its formulation has a
         geometric stiffness, or a tangent that changes with the load. ``False`` (the
@@ -358,12 +375,14 @@ class PhysicsInterface:
     step_rules: tuple[StepRule, ...] = ()
     model_rules: tuple[ModelRule, ...] = ()
     static_rules: tuple[SetupRule, ...] = ()
+    result_rules: tuple[ResultRule, ...] = ()
     parameters: tuple[ParameterSpec, ...] = ()
     residual_unit: str | None = None
     adaptive_mesh: bool = False
     adaptive_transient: bool = False
     bodies: str = ""
     holds_level: bool = False
+    level_advice: str = ""
     buckling: bool = False
     preferred_degree: int | None = None
     boundary_flows: tuple[Identifier, ...] = ()
@@ -388,6 +407,7 @@ class PhysicsInterface:
         object.__setattr__(self, "step_rules", tuple(self.step_rules))
         object.__setattr__(self, "model_rules", tuple(self.model_rules))
         object.__setattr__(self, "static_rules", tuple(self.static_rules))
+        object.__setattr__(self, "result_rules", tuple(self.result_rules))
         object.__setattr__(self, "boundary_flows", tuple(self.boundary_flows))
         if not self.degrees:
             msg = f"physics {self.name} must offer at least one element degree"

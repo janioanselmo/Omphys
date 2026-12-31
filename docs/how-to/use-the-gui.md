@@ -1050,9 +1050,11 @@ and when it last changed:
 - ***Discard*** removes the copy when Omphys closes; until then there is *Undo*.
 - **No answer:** it is offered again at the next start, for 30 days.
 
-The copies are in `%LOCALAPPDATA%\Omphys\unsaved` (`~/.local/share/Omphys/unsaved` on Linux). They stay on
-the computer, go into no report, and are removed when you save or close the model. A sensitivity study
-is a file of its own and has no copy yet: save it.
+A sensitivity study has a copy and a line of its own; *Recover* opens its model too, if it is not open.
+
+The copies are in `%LOCALAPPDATA%\Omphys\unsaved`, and those of studies in `unsaved-studies` beside it
+(`~/.local/share/Omphys` on Linux). They stay on the computer, go into no report, and are removed when you
+save or close the model.
 
 ## New versions
 

@@ -43,6 +43,7 @@ from typing import Any, Self
 
 from omphys.domain.results import OutputFormat
 from omphys.infrastructure.fenicsx.combination import Combination
+from omphys.infrastructure.fenicsx.solved_field import SeenValues
 
 DEFAULT_FORMATS = (OutputFormat.XDMF,)
 """Formats written when the model does not choose: XDMF alone."""
@@ -279,6 +280,8 @@ class FieldOutput:
         self._stem = stem
         self._formats = formats
         self._instants = 0
+        self.seen = SeenValues()
+        """What the field was at the instants written (ADR 0086)."""
         self._space = space
         self._name = name
         self._nodal = _nodal_function(space, name, geometry_degree)
@@ -344,6 +347,8 @@ class FieldOutput:
         With a ``combination`` (ADR 0079), whose values at the nodes ``field`` holds, a file that
         needs other places gets the combined values there, not ``field`` interpolated.
         """
+        if combination is None and self._copy is None:
+            self.seen.add([field])
         fill = _interpolate if combination is None else _combine(combination)
         if self._copy is not None and self._formats:
             self._copy.interpolate(field)
@@ -461,6 +466,9 @@ class BrokenFieldOutput:
         self._name = name
         self._shape = tuple(spaces[0].ufl_element().reference_value_shape)
         self._instants = 0
+        self.seen = SeenValues()
+        """What the field was at the instants written, over all its groups (ADR 0086)."""
+        self.seen.parents = [parents for _, parents in cells]
         self._outputs = (
             [
                 FieldOutput(directory, f"{stem}_{group}", space, name, (OutputFormat.XDMF,))
@@ -516,6 +524,7 @@ class BrokenFieldOutput:
 
     def write(self, fields: Any, at: float = 0.0) -> None:
         """Write the groups' functions (in the order of the spaces) at time ``at`` in s."""
+        self.seen.add(fields)
         for output, field in zip(self._outputs, fields, strict=bool(self._outputs)):
             output.write(field, at)  # no XDMF outputs when the model asks for VTK only
         if self._vtk is not None:

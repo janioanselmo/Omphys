@@ -993,7 +993,8 @@ constraints:
 ```
 
 - Give exactly one of `translation` (lengths, one per coordinate) or `rotation`
-  (`angle`, with a unit, counter-clockwise about the axis; `center`, lengths;
+  (`angle`, with a unit, counter-clockwise about the axis; a number without one is in rad, with
+  the same warning as in `orientation`; `center`, lengths;
   `axis`, three numbers, only in 3D, where it is required; a 2D rotation is about
   the out-of-plane axis). A 1D model takes only a translation; a
   `2d_axisymmetric` model only a translation along the axis (`[0 m, h]`).
@@ -1311,7 +1312,7 @@ Each step may set `solver:`; omitted keys keep their defaults.
 | `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which gets the rigid-body motions of a solid's displacement as near-null space, or flexible GMRES where the matrix is not symmetric, ADR 0084; GMRES for the block system of a monolithic group; for a flow, [see below](#iterative-solver-of-a-flow)) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
 | `fieldsplit` | | With `linear_solver: fieldsplit` only: `type` and `blocks`, below |
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
-| `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver (`1e-10` when not given) |
+| `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver where the matrix is symmetric, and the floor of each physics' check in a coupled group; none of them has one when it is not given (until 1.6.0 it was `1e-10`, which left small fields unsolved) |
 | `max_iterations` | `25` | Newton iterations per solve (per time step in a transient step) |
 | `line_search` | `backtracking` | `backtracking` shortens each Newton step until the residual falls (PETSc `bt`); `basic` always takes the full step |
 
@@ -1346,7 +1347,9 @@ slab with `D = 1e-9 m^2/s`, whose residual starts near 1e-11 mol/s and which
 it accepted without iterating (until 09/12/2026 the default was `1e-10`). Set
 it only knowing the residual's scale; if Newton stops by it after iterating
 while the residual fell by less than 1e-4, the run warns (`RuntimeWarning`)
-that it is loose for the problem.
+that it is loose for the problem. The iterative linear solver and the checks of a
+coupled group follow the same rule; a physics whose residual is at the round-off
+of its own terms is accepted.
 
 ### Iterative solver of a flow
 
@@ -1540,12 +1543,12 @@ physics:
     options: {pressure_direction: fixed}
 ```
 
-- `follows_surface` (the default in a `buckling` step): it turns with the surface, as the pressure of a fluid.
-- `fixed` (the default in modes with `prestress: previous`): it keeps its direction, as a dead load. The factor
-  may be too high for a wall under a fluid: a long thin pipe pressed from outside buckles at `3 E' I / R³`, and
+- `follows_surface` (the default): it turns with the surface, as the pressure of a fluid.
+- `fixed`: it keeps its direction, as a dead load. The factor and the frequencies may be too high for a wall under a
+  fluid: a long thin pipe pressed from outside buckles, and its first frequency reaches zero, at `3 E' I / R³`, and
   `fixed` gives `4 E' I / R³`. `omphys validate` and the run warn of it. Versions up to 1.6.0 had only this one.
 
-Without the option (`automatic`) each step takes its default, and the run says which.
+Without the option (`automatic`) the pressure follows the surface, and the validation and the run say so in a note.
 
 `follows_surface` needs a uniform pressure on a closed surface, or on one whose edges are held or on planes of symmetry.
 Otherwise the run stops and says so: put the pressure on the whole surface that is under it, or choose `fixed`. For a
@@ -2174,7 +2177,7 @@ materials:
   `e3 = e1 x e2`; constant axes must be orthogonal within 1e-8 rad) or
   `{angles: [alpha, beta, gamma]}` (intrinsic rotations about z, then the new y,
   then the new x: Z-Y'-X'') in 3D. Angles in any pint unit (a bare number is in
-  rad). Components and angles may be expressions of the coordinates and
+  rad; one above 2π, or a whole number other than zero, gets a warning: write `45 deg`). Components and angles may be expressions of the coordinates and
   parameters only (no field, variable or `t`); varying axes are normalised by the
   solver and keeping them orthogonal is the model's responsibility (a run note
   says so). Without `orientation` the local axes are the model's axes.
@@ -2302,7 +2305,7 @@ A physics may offer choices among named alternatives, made once per setup under
 | `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
 | `solid_mechanics_plane_stress` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (thin plate, out-of-plane stretch from $S_{33} = 0$) |
 | `solid_mechanics`, `solid_mechanics_plane_stress` | `stress_field` | `continuous` (stresses projected onto continuous Lagrange elements of the displacement's degree), `discontinuous` (discontinuous Lagrange of one degree less, cell by cell: keeps the stress jump between materials) |
-| `solid_mechanics`, `solid_mechanics_plane_stress` | `pressure_direction` | `automatic` (default: `follows_surface` in buckling steps, `fixed` in prestressed modes), `fixed`, `follows_surface`: what a `pressure` does as the surface turns, in [buckling steps](#buckling-steps) and prestressed modes of `linear_elastic` (ADR 0081). On a hyperelastic solid it always follows the surface |
+| `solid_mechanics`, `solid_mechanics_plane_stress` | `pressure_direction` | `automatic` (default: `follows_surface`, with a note), `fixed`, `follows_surface`: what a `pressure` does as the surface turns, in [buckling steps](#buckling-steps) and prestressed modes of `linear_elastic` (ADR 0081). On a hyperelastic solid it always follows the surface |
 
 ```yaml
 physics:
@@ -3759,6 +3762,15 @@ more than one step solves it.
 
 Problems inside one part (a condition, a material) are reported with file,
 line and field. Cross-reference problems are reported once every part is valid.
+
+Two more checks need the mesh or the result, so the run makes them (ADR 0086):
+
+- A stationary step of heat, bioheat, electric currents, species or `pde` is refused where nothing
+  fixes the value of the field in a connected part of the domain: give a value, a convection, a
+  reaction or a contact with a part that has one, or solve a transient step.
+- The notes of the run say when a result is out of its model: below absolute zero, out of the range
+  of its data, a Reynolds number above 2300 in an internal flow, large displacements or strains in
+  a linear solid, elements of degree 1 in a solid.
 
 ## Verification block (`omphys verify`)
 

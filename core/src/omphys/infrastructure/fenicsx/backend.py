@@ -96,6 +96,7 @@ from omphys.infrastructure.fenicsx.fields import (
 )
 from omphys.infrastructure.fenicsx.free_level import free_constants_of, free_level
 from omphys.infrastructure.fenicsx.krylov import prepare_linear_solver
+from omphys.infrastructure.fenicsx.level_support import Block, require_level
 from omphys.infrastructure.fenicsx.matrices import MatrixReport, matrix_entry, write_matrix
 from omphys.infrastructure.fenicsx.mixed import FieldView, carry
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace, near_nullspace
@@ -119,6 +120,7 @@ from omphys.infrastructure.fenicsx.reaction import (
     interface_reactions,
 )
 from omphys.infrastructure.fenicsx.region_series import RegionSeries
+from omphys.infrastructure.fenicsx.solved_field import result_notes
 from omphys.infrastructure.fenicsx.state import (
     STATE_SEPARATOR,
     StateVariableOutput,
@@ -127,6 +129,7 @@ from omphys.infrastructure.fenicsx.state import (
     state_variables_of,
 )
 from omphys.infrastructure.fenicsx.state_elimination import eliminate_states, stand_in
+from omphys.infrastructure.fenicsx.state_failure import with_state_faults
 from omphys.infrastructure.fenicsx.submesh import (
     FACE_COUNT_UNIT,
     SubMeshView,
@@ -200,7 +203,9 @@ def petsc_options(settings: SolverSettings) -> dict[str, Any]:
 
     ``fieldsplit`` is for the block system of a monolithic coupled group
     (:mod:`~omphys.infrastructure.fenicsx.fieldsplit`); a physics solved on its
-    own gets the iterative solver's options.
+    own gets the iterative solver's options. Without an ``absolute_tolerance`` in the
+    study, ``ksp_atol`` is zero: a Krylov solve stops by ``ksp_rtol`` alone, whatever the
+    size of the field (ADR 0029).
     """
     if settings.linear_solver is LinearSolver.DIRECT:
         return {"ksp_type": "preonly", "pc_type": "lu", "pc_factor_mat_solver_type": "mumps"}
@@ -765,7 +770,7 @@ class FenicsxSolverBackend:
                         )
                     )
                 for (
-                    _,
+                    solver,
                     written,
                     summary,
                     dofs,
@@ -836,6 +841,15 @@ class FenicsxSolverBackend:
                     )
                     if written.note is not None and written.note not in notes:
                         notes.append(written.note)
+                    said = result_notes(
+                        model,
+                        subdomains.mesh_of(summary.physics),
+                        solver,
+                        step,
+                        summary.name,
+                        written.seen,
+                    )
+                    notes.extend(note for note in said if note not in notes)
                     fields.append(placed(written.files, summary))
                     files.extend(derived.files)
                     notes.extend(note for note in derived.notes if note not in notes)
@@ -1152,6 +1166,11 @@ class FenicsxSolverBackend:
         level = free_level(context, forms, terms, unknown, constants)
         if level is not None and notes is not None:
             notes.extend(note for note in context.notes if note not in notes)
+        if isinstance(step, Stationary) and forms.primary is None:
+            equation = ufl.action(forms.a, unknown) - forms.L
+            if terms is not None:
+                equation += terms.form
+            _require_level(context, [Block(equation, unknown, forms.space, forms.bcs)])
         options = petsc_options(step.solver)
         prefix = f"omphys_{stem}_"
         nearly_null = near_nullspace(
@@ -1598,7 +1617,8 @@ class FenicsxSolverBackend:
                             _nonlocal_report(label, term, None, exact) for term in extra
                         )
             except SimulationError as error:
-                raise SimulationError(f"physics {label}: {error}", error.location) from error
+                said = with_state_faults(error, [context])
+                raise SimulationError(f"physics {label}: {said}", error.location) from error
             if estimator is not None and instant is None:
                 _refuse_nonlocal_estimate(label, extra)
                 estimator(context, forms, residual, setup, uh)
@@ -1808,6 +1828,22 @@ class FenicsxSolverBackend:
                     held()
                 except SimulationError as error:
                     raise SimulationError(f"physics {label}: {error}") from error
+        if isinstance(step, Stationary):  # the contacts join the groups: nothing of them here
+            _require_level(
+                context,
+                [
+                    Block(
+                        add_forms(ufl.action(part.a, u) - part.L, None if t is None else t.form),
+                        u,
+                        part.space,
+                        part.bcs,
+                        parents,
+                    )
+                    for part, u, t, parents in zip(
+                        forms, unknowns, terms, broken.parent_cells, strict=True
+                    )
+                ],
+            )
         guesses = [t.guess for t in terms if t is not None]
         nonlinear = (
             None
@@ -2593,6 +2629,14 @@ def _refuse_time_in_bilinear_form(context: FenicsxContext, forms: LinearForms) -
             "terms"
         )
         raise SimulationError(msg)
+
+
+def _require_level(context: FenicsxContext, blocks: Sequence[Block]) -> None:
+    """Raise, naming the physics, if nothing fixes the value of a part of its field."""
+    try:
+        require_level(context, blocks)
+    except SimulationError as error:
+        raise SimulationError(f"physics {context.setup.label}: {error}") from error
 
 
 def _rigid_motions(formulation: Any, context: Any, setup: PhysicsSetup) -> RigidMotions | None:

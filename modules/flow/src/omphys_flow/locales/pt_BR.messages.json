@@ -3,5 +3,6 @@
   "velocity": "velocidade",
   "pressure": "pressão",
   "volumetric flow": "vazão volumétrica",
-  "force {0}": "força {0}"
+  "force {0}": "força {0}",
+  "the Reynolds number is {0} (mean speed {1} m/s, hydraulic diameter {2} m), above 2300, where the flow in a pipe or a duct turns turbulent. This physics has no turbulence model: the real pressure drop, mixing and heat transfer are larger than the computed ones": "o número de Reynolds é {0} (velocidade média {1} m/s, diâmetro hidráulico {2} m), acima de 2300, onde o escoamento num tubo ou duto fica turbulento. Esta física não tem modelo de turbulência: a perda de pressão, a mistura e a troca de calor reais são maiores que as calculadas"
 }

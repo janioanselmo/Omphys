@@ -6,8 +6,10 @@
 - Long thin pipe pressed from outside (Levy 1884; Timoshenko and Gere 7.3): ``3 E' I / R^3``, with
   an error that falls as ``(h / R)^2``; plane stress, the mixed form and a slice in 3D too.
 - Without the option a buckling step gives ``3 E' I / R^3`` and says so; ``fixed`` gives 4.
-- Without it prestressed modes keep the direction, and a pressure without a potential stops the
-  buckling step.
+- Prestressed modes take the same default. The square of the frequency of mode ``n`` of a thin
+  ring falls in a straight line to zero at ``(n^2 - 1) E' I / R^3``, and at ``n^2 E' I / R^3``
+  with ``fixed``, for n = 2 and 4.
+- Without a choice a pressure that has no potential stops both steps.
 - At the factor of the buckling step the first frequency with ``prestress: previous`` is zero.
 - Thin sphere (Zoelly 1915): ``2 E (h / R)^2 / sqrt(3 (1 - nu^2))``.
 - A pressure on a surface with a free edge, or one that varies, has no potential: refused.
@@ -66,6 +68,7 @@ studies:
 output: {{formats: []}}
 """
 FOLLOWS = "pressure_direction: follows_surface"
+PRESTRESSED = "type: eigenfrequency, prestress: previous"
 
 
 def _ring(name: str, h: float = 4.0, **given: Any) -> str:
@@ -131,14 +134,52 @@ def test_the_default_of_a_buckling_step(write_model: Write, shared_dir: Path) ->
 
 
 def test_the_default_of_prestressed_modes(write_model: Write, shared_dir: Path) -> None:
-    """Saved models keep their frequencies, and the run says which direction it took."""
+    """They follow the surface too, and the run says what changed since 1.6.0."""
     found = {}
-    for name, options in (("default", ""), ("fixed", "pressure_direction: fixed")):
-        text = _ring(name, options=options, step="type: eigenfrequency, prestress: previous")
+    for name, options in (
+        ("default", ""),
+        ("follows", FOLLOWS),
+        ("fixed", "pressure_direction: fixed"),
+    ):
+        text = _ring(name, options=options, step=PRESTRESSED)
         found[name] = _solved(text, name, write_model, shared_dir)
-    assert found["default"][0] == pytest.approx(found["fixed"][0], rel=1e-9)
+    assert found["default"][0] == pytest.approx(found["follows"][0], rel=1e-9)
+    assert found["default"][0] < found["fixed"][0] * (1 - 1e-3)
     [note] = found["default"][1]
-    assert "keeps its direction" in note and "(the default of prestressed modes)" in note
+    assert "in the natural frequencies" in note and "Versions up to 1.6.0" in note
+    assert not found["follows"][1]
+    assert "keeps its direction" in found["fixed"][1][0]
+
+
+@pytest.mark.parametrize(
+    ("options", "loads"), [("", (3, 15)), ("pressure_direction: fixed", (4, 16))]
+)
+def test_the_frequencies_of_a_ring_under_pressure(
+    options: str, loads: tuple[int, int], write_model: Write, shared_dir: Path
+) -> None:
+    """Thin ring without stretching, modes 2 and 4 (the quarter has the even ones).
+
+    ``omega^2 = E' I / (rho h R^4) n^2 (n^2 - 1)^2 / (n^2 + 1) (1 - p / p_n)``, with ``p_n`` of
+    a fluid ``(n^2 - 1) E' I / R^3`` (Levy 1884) and of loads of fixed direction
+    ``n^2 E' I / R^3``. The latter act on the outer radius and through the wall, ``1 + h / R`` in
+    all, as in ``test_the_default_of_a_buckling_step``.
+    """
+    h = 1.0
+    acting = 1 + h / R if options else 1.0
+    unit = E / (1 - NU**2) * h**3 / 12 / R**3  # MPa
+    scale = unit * 1e6 / (7850 * h * R * 1e-6)  # E' I / (rho h R^4), in 1/s^2
+    free = [scale * n**2 * (n**2 - 1) ** 2 / (n**2 + 1) for n in (2, 4)]
+    for part in (-1.0, 0.5, 2.0):  # of E' I / R^3; the first pulls
+        text = _ring(
+            "ring", h, options=options, step=PRESTRESSED, pressure=f"{part * unit!r} MPa"
+        ).replace("modes: 1", "modes: 2")
+        report = run(write_model("ring", text), shared_dir / "ring")
+        assert report.ok, [str(p) for p in report.problems]
+        assert report.result is not None
+        for mode, start, load in zip(report.result.modes, free, loads, strict=True):
+            exact = start * (1 - acting * part / load)
+            print(f"{options or 'default'} p {part:+g}: {mode.eigenvalue / exact - 1:+.2e}")
+            assert mode.eigenvalue == pytest.approx(exact, rel=3e-3)
 
 
 @pytest.mark.parametrize(
@@ -215,10 +256,9 @@ def test_a_slice_in_3d_is_the_plane_ring(write_model: Write, shared_dir: Path) -
 
 def test_the_first_frequency_is_zero_at_the_factor(write_model: Write, shared_dir: Path) -> None:
     factor = _first(_ring("factor"), "factor", write_model, shared_dir)
-    step = "type: eigenfrequency, prestress: previous"
     squares = {
         part: _first(
-            _ring(f"w{part * 100:.0f}", step=step, pressure=f"{part * factor!r} MPa"),
+            _ring(f"w{part * 100:.0f}", step=PRESTRESSED, pressure=f"{part * factor!r} MPa"),
             f"w{part * 100:.0f}",
             write_model,
             shared_dir,
@@ -304,20 +344,19 @@ output: {{formats: []}}
 """
 
 
-@pytest.mark.parametrize(
-    "step", ["type: buckling", "type: eigenfrequency, prestress: previous"], ids=["load", "modes"]
-)
+@pytest.mark.parametrize("direction", ["automatic", "follows_surface"])
+@pytest.mark.parametrize("step", ["type: buckling", PRESTRESSED], ids=["load", "modes"])
 @pytest.mark.parametrize(
     ("where", "pressure"),
     [("right", "1 Pa"), ("[right, sides]", "{expression: '1[Pa]*(1 + x/1[m])'}")],
     ids=["free_edge", "varies"],
 )
 def test_a_pressure_without_a_potential_is_refused(
-    where: str, pressure: str, step: str, write_model: Write, shared_dir: Path
+    where: str, pressure: str, step: str, direction: str, write_model: Write, shared_dir: Path
 ) -> None:
     path = write_model(
         "column",
-        COLUMN.format(where=where, pressure=pressure, step=step, direction="follows_surface"),
+        COLUMN.format(where=where, pressure=pressure, step=step, direction=direction),
     )
     report = run(path, shared_dir / "column")
     assert not report.ok

@@ -3109,7 +3109,7 @@ class MainWindow(QMainWindow):
             self.report_error(self.tr("No new study: {0}").format(error))
             return False
         self.log.write(self.tr("New sensitivity study: {0}").format(study.path))
-        self._show_study(study)
+        self.show_study(study)
         return True
 
     def open_study(self, path: str | Path | None = None) -> bool:
@@ -3125,7 +3125,7 @@ class MainWindow(QMainWindow):
         except (OSError, DocumentError) as error:
             self.report_error(self.tr("Cannot open the study: {0}").format(error))
             return False
-        self._show_study(study)
+        self.show_study(study)
         return True
 
     def ask_study_path(self) -> Path | None:
@@ -3178,7 +3178,8 @@ class MainWindow(QMainWindow):
         arguments = progress_arguments("uq", study.path.name, extra=extra)
         return self._start(arguments, study.path.parent, jobs, processes, self.study_panel)
 
-    def _show_study(self, study: ModelDocument) -> None:
+    def show_study(self, study: ModelDocument) -> None:
+        """Show a study of the open model, in the results."""
         self.study_panel.clear()
         self.study_panel.show_study(study)
         self._show_study_tab(on=True)
