@@ -24,6 +24,8 @@ class YamlDocumentReader:
             text = path.read_text(encoding="utf-8")
         except OSError as error:
             raise DocumentError(f"cannot read file: {error.strerror or error}", origin) from error
+        except UnicodeDecodeError as error:
+            raise _not_utf8(error, origin) from error
         return self.parse(text, origin)
 
     def parse(self, text: str, origin: str) -> SourceDocument:
@@ -40,17 +42,27 @@ class YamlDocumentReader:
         ------
         DocumentError
             If the text is not valid YAML (with its line and column) or repeats
-            a key (with the key's location), or is empty.
+            a key (with the key's location), or is empty; also if it nests too
+            deeply or repeats too much with aliases.
         """
         import yaml
+
+        from omphys.infrastructure.io.yaml_loader import PlacedLoader
 
         lines: dict[Location, int] = {}
         data: Any = None
         repeated: DocumentError | None = None
         try:
-            loader = yaml.SafeLoader(text)
+            loader = PlacedLoader(text)
             try:
-                root = loader.get_single_node()
+                try:
+                    root = loader.get_single_node()
+                except (ValueError, OverflowError) as error:  # as \UFFFFFFFF between quotes
+                    place = loader.get_mark()
+                    message = "invalid YAML: an escape that is no character"
+                    raise DocumentError(
+                        message, origin, place.line + 1, column=place.column + 1
+                    ) from error
                 if root is not None:
                     # Before the values: building them rewrites the nodes of merge keys (<<).
                     try:
@@ -67,6 +79,8 @@ class YamlDocumentReader:
             raise DocumentError(
                 f"invalid YAML: {error.problem}", origin, line, column=column
             ) from error
+        except yaml.reader.ReaderError as error:
+            raise _not_allowed(text, error.position, origin) from error
         except yaml.YAMLError as error:
             raise DocumentError(f"invalid YAML: {error}", origin) from error
         if root is None:
@@ -74,6 +88,26 @@ class YamlDocumentReader:
         if repeated is not None:
             raise repeated
         return SourceDocument(data, origin, lines)
+
+
+def _not_utf8(error: UnicodeDecodeError, origin: str) -> DocumentError:
+    raw: bytes = error.object
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        message, line = "the file is UTF-16 text", 1
+    else:
+        message = f"the file is not UTF-8 text (byte 0x{raw[error.start]:02x})"
+        line = raw.count(b"\n", 0, error.start) + 1
+    return DocumentError(f"{message}; save it again as UTF-8", origin, line)
+
+
+def _not_allowed(text: str, position: int, origin: str) -> DocumentError:
+    """Locate a character that YAML does not allow, such as one of control."""
+    return DocumentError(
+        f"invalid YAML: the character U+{ord(text[position]):04X} is not allowed; remove it",
+        origin,
+        text.count("\n", 0, position) + 1,
+        column=position - text.rfind("\n", 0, position),
+    )
 
 
 def _index(node: Any, location: Location, lines: dict[Location, int], origin: str) -> None:

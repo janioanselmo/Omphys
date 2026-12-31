@@ -114,3 +114,10 @@ def test_axisymmetric_probe_needs_a_positive_radius() -> None:
         model(Space.AXISYMMETRIC, probes=(line,))
     assert info.value.problems == ("probe l: the radius r must not be negative",)
     assert info.value.paths == (("probes", "l", "line"),)
+
+
+def test_a_line_of_many_points_is_checked_without_making_them() -> None:
+    """It used to fill the memory in the check of an axisymmetric model."""
+    line = LineProbe(Identifier("l"), q("0 m", "0 m"), q("1 m", "0 m"), 10**12)
+    assert model(Space.AXISYMMETRIC, probes=(line,)).probes == (line,)
+    assert line.ends == ((0.0, 0.0), (1.0, 0.0))

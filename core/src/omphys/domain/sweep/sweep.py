@@ -93,6 +93,9 @@ class SweepAxis:
         if isinstance(num, bool) or not isinstance(num, int) or num < 1:
             msg = f"sweep of {parameter}: num must be a whole number of at least 1, got {num!r}"
             raise InvariantViolationError(msg)
+        if num > MAX_POINTS:
+            msg = f"sweep of {parameter}: {_shown(num)} values, more than {MAX_POINTS}"
+            raise InvariantViolationError(msg)
         a, b = start.si_value, stop.si_value
         if log and (a <= 0 or b <= 0):
             msg = f"sweep of {parameter}: a log scale needs positive start and stop"
@@ -125,10 +128,11 @@ class SweepAxis:
         if h == 0 or (b - a) * h < 0:
             msg = f"sweep of {parameter}: the step must be non-zero and point from start to stop"
             raise InvariantViolationError(msg)
-        count = math.floor((b - a) / h * (1 + _ROUNDING) + _ROUNDING) + 1
-        if count > MAX_POINTS:
-            msg = f"sweep of {parameter}: {count} values, more than {MAX_POINTS}"
+        steps = (b - a) / h * (1 + _ROUNDING) + _ROUNDING
+        if not steps < MAX_POINTS:  # also when the division gives infinity
+            msg = f"sweep of {parameter}: {_shown(steps + 1)} values, more than {MAX_POINTS}"
             raise InvariantViolationError(msg)
+        count = math.floor(steps) + 1
         return cls(parameter, tuple(_like(start, a + i * h) for i in range(count)))
 
 
@@ -261,6 +265,13 @@ def _same_dimension(parameter: str, first: Quantity, second: Quantity) -> None:
     if first.si_unit != second.si_unit:
         msg = f"sweep of {parameter}: {first} and {second} do not have the same dimension"
         raise InvariantViolationError(msg)
+
+
+def _shown(count: float) -> str:
+    """Return a number of values for a message, a very large one in short."""
+    if count < 1e15:
+        return str(math.floor(count))
+    return f"{count:.3g}" if count < 1e300 else "too many"
 
 
 def _like(reference: Quantity, si_value: float) -> Quantity:
