@@ -1,0 +1,50 @@
+{
+ "model": {
+  "path": "benchmarks/validation/hydrogen_thermal_diffusivity_reference/model.yaml",
+  "first": "v1.1.0",
+  "last": "v1.6.1",
+  "key": "6f380ba71f0a17fd"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 20000,
+  "vertices": 10201
+ },
+ "run": {
+  "unknowns": 20402,
+  "newton_iterations": 2,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   69.0
+  ]
+ },
+ "numbers": {
+  "field.main.1.heat.temperature [min]": [300.0, "K"],
+  "field.main.1.heat.temperature [max]": [301.0, "K"],
+  "field.main.1.h.concentration [min]": [1.0, "mol/m**3"],
+  "field.main.1.h.concentration [max]": [6.0, "mol/m**3"],
+  "boundary.main.1.heat.heat_flow [left]": [1.00000000002, "W/m"],
+  "boundary.main.1.heat.heat_flow [right]": [-0.99999999999, "W/m"],
+  "boundary.main.1.heat.heat_flow [bottom]": [0.0, "W/m"],
+  "boundary.main.1.heat.heat_flow [top]": [0.0, "W/m"],
+  "boundary.main.1.h.molar_flow [left]": [-7.57232711884e-36, "mol/(m*s)"],
+  "boundary.main.1.h.molar_flow [right]": [-2.60398729697e-33, "mol/(m*s)"],
+  "boundary.main.1.h.molar_flow [bottom]": [-6.52454807914e-36, "mol/(m*s)"],
+  "boundary.main.1.h.molar_flow [top]": [-3.43839384328e-33, "mol/(m*s)"],
+  "region.main.1.h.squared_error [square]": [7.65411952333e-09, "mol**2/m**4"],
+  "region.main.1.h.squared_error [all]": [7.65411952333e-09, "mol**2/m**4"]
+ }
+}
