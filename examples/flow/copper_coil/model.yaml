@@ -1,0 +1,69 @@
+# Cold water through a copper coil that is kept hot outside: how warm does it leave?
+# Run it with:  omphys run examples/flow/copper_coil/model.yaml
+schema_version: 1
+name: copper_coil
+description: Water at 20 degC in a small copper coil of four passes, 40 degC outside; half of it, by symmetry.
+parameters:
+  A: 20 mm                  # length of a straight pass
+  B: 4.2 mm                 # radius of a bend, at the centre of the tube
+  ri: 1.5 mm                # inside radius of the tube
+  re: 1.95 mm               # outside
+  U: 3.3 cm/s               # mean speed of the water (Reynolds number 123)
+  T_in: 20 degC
+  T_out: 40 degC            # of the outside of the copper
+  cell: 0.55 mm             # of the mesh
+geometry:
+  space: 3d
+  regions: [water, copper]
+  boundaries: [inlet, outlet, symmetry, outside]
+  interfaces: {wall: {between: [water, copper]}}
+  source:
+    # Half a disc, drawn once for each radius: extruded into the passes, turned into the bends.
+    shapes:
+      pass_in: {primitive: extrude, height: $A, start: [$(-ri), 0 mm], segments: [{to: [$ri, 0 mm], name: flat}, {to: [$(-ri), 0 mm], through: [0 mm, $ri], name: round}], rotate: {angle: 120 deg, axis: [1, 1, 1]}, repeat: {count: 4, step: [0 mm, $(2*B), 0 mm]}}
+      pass_out: {primitive: extrude, height: $A, start: [$(-re), 0 mm], segments: [{to: [$re, 0 mm], name: flat}, {to: [$(-re), 0 mm], through: [0 mm, $re], name: round}], rotate: {angle: 120 deg, axis: [1, 1, 1]}, repeat: {count: 4, step: [0 mm, $(2*B), 0 mm]}}
+      right_in: {primitive: revolve, angle: 180 deg, start: [$(B-ri), 0 mm], segments: [{to: [$(B+ri), 0 mm], name: flat}, {to: [$(B-ri), 0 mm], through: [$B, $ri], name: round}], rotate: {angle: -90 deg}, move: [$A, $B, 0 mm], repeat: {count: 2, step: [0 mm, $(4*B), 0 mm]}}
+      right_out: {primitive: revolve, angle: 180 deg, start: [$(B-re), 0 mm], segments: [{to: [$(B+re), 0 mm], name: flat}, {to: [$(B-re), 0 mm], through: [$B, $re], name: round}], rotate: {angle: -90 deg}, move: [$A, $B, 0 mm], repeat: {count: 2, step: [0 mm, $(4*B), 0 mm]}}
+      left_in: {primitive: revolve, angle: 180 deg, start: [$(B-ri), 0 mm], segments: [{to: [$(B+ri), 0 mm], name: flat}, {to: [$(B-ri), 0 mm], through: [$B, $ri], name: round}], rotate: {angle: 90 deg}, move: [0 mm, $(3*B), 0 mm]}
+      left_out: {primitive: revolve, angle: 180 deg, start: [$(B-re), 0 mm], segments: [{to: [$(B+re), 0 mm], name: flat}, {to: [$(B-re), 0 mm], through: [$B, $re], name: round}], rotate: {angle: 90 deg}, move: [0 mm, $(3*B), 0 mm]}
+    regions:
+      water: {union: [pass_in, right_in, left_in]}
+      copper: {difference: [{union: [pass_out, right_out, left_out]}, {union: [pass_in, right_in, left_in]}]}
+    boundaries:
+      inlet: ["pass_in[1].start"]
+      outlet: ["pass_in[4].start"]
+      symmetry: [pass_in.flat, right_in.flat, left_in.flat]
+      outside: [pass_out.round, right_out.round, left_out.round]
+mesh: {max_size: $cell}
+materials:
+  water:                    # near 30 degC
+    regions: water
+    properties: {density: 996 kg/m^3, dynamic_viscosity: 0.80 mPa*s, thermal_conductivity: 0.615 W/(m*K), heat_capacity: 4180 J/(kg*K)}
+  copper:
+    regions: copper
+    properties: {density: 8890 kg/m^3, heat_capacity: 385 J/(kg*K), thermal_conductivity: 400 W/(m*K)}
+physics:
+  flow:
+    type: laminar_flow
+    regions: [water]
+    initial: {velocity: 0 m/s}
+    boundary_conditions:
+      - {type: inlet_velocity, boundaries: inlet, velocity_x: {expression: "2*U*(1 - (y^2 + z^2)/ri^2)"}}
+      - {type: outlet, boundaries: outlet}
+      - {type: symmetry, boundaries: symmetry}
+      - {type: wall, boundaries: wall}
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    initial: {temperature: $T_in}
+    boundary_conditions:
+      # cold up to the wall, which is as hot as the copper it touches
+      - {type: temperature, boundaries: inlet, temperature: {expression: "T_in + (T_out - T_in)*((y^2 + z^2)/ri^2)^10"}}
+      - {type: temperature, boundaries: outside, temperature: $T_out}
+    sources:
+      - {type: advection, regions: water, velocity_x: {expression: velocity_x}, velocity_y: {expression: velocity_y}, velocity_z: {expression: velocity_z}}
+studies:
+  steady:
+    steps:
+      - {type: stationary}
+output: {formats: [xdmf, vtk], region_aggregates: [temperature]}
