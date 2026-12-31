@@ -30,6 +30,7 @@ from omphys.application.use_cases.bench_modules import (
     Verdict,
 )
 from omphys.application.use_cases.elements import element_lines
+from omphys.application.use_cases.geometry_notes import cut_warning
 from omphys.application.use_cases.list_modules import InterfaceReport, ModuleStatus
 from omphys.application.use_cases.mesh_levels import level_summary, level_warning
 from omphys.application.use_cases.mesh_quality import (
@@ -339,6 +340,8 @@ def run_command(
     _echo_warnings(report.validation.warnings)
     if sizes := level_summary(mesh.report):
         typer.echo(f"    {sizes}")
+    if useless := cut_warning(mesh.report):
+        typer.echo(f"    warning: {useless}")
     if limited := level_warning(mesh.report):
         typer.echo(f"    warning: {limited}")
     if summary := quality_summary(mesh.quality):
@@ -1118,6 +1121,8 @@ def _echo_quality(model: Path, materials: list[Path] | None, settings: list[str]
     typer.echo(f"ok  {model}: " + ("mesh quality" if lines else "1D mesh: no quality measure"))
     if sizes := level_summary(measured.quality):
         typer.echo(f"    {sizes}")
+    if useless := cut_warning(measured.quality):
+        typer.echo(f"    warning: {useless}")
     if limited := level_warning(measured.quality):
         typer.echo(f"    warning: {limited}")
     for line in lines:

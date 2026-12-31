@@ -418,6 +418,10 @@ class FieldsMember(_Member):
         size = self._size_of_terms()
         return size if size > 0 else scale, self.settings.absolute_tolerance or 0.0
 
+    def round_off(self) -> float:
+        """Zero: the size of the terms is the scale already (:meth:`judged`)."""
+        return 0.0
+
     def residual_norm(self, at_zero: bool = False, linearised: bool = False) -> float:
         """Norm of the evolving fields' rows (see :meth:`_Member.residual_norm`)."""
         from dolfinx.fem.petsc import assign

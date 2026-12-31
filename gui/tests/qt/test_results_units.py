@@ -69,8 +69,8 @@ def test_a_temperature_is_the_same_in_every_place(
     ):
         _choose(view, unit)
         view.pages.setCurrentWidget(view.canvas)
-        assert view.status.text().count(f"to {hot} {sign}") == 2  # and that of the manifest
-        assert f"temperature ({sign})" in view.status.text()
+        assert view.status.toolTip().count(f"to {hot} {sign}") == 2  # and that of the manifest
+        assert f"temperature ({sign})" in view.status.toolTip()
         view.pages.setCurrentWidget(probes)
         qtbot.waitUntil(lambda: probes.panel.plot is not None, timeout=60_000)
         probes.panel.point_at(10)
@@ -101,22 +101,22 @@ def test_the_range_of_all_the_steps(view: ResultsView, qtbot: QtBot) -> None:
     _open(view, qtbot, "ramped_wall")
     view.fixed_box.setChecked(True)
     qtbot.waitUntil(lambda: view.span is not None, timeout=60_000)
-    assert f"Over all steps: 20 to 70 {CELSIUS}" in view.status.text()
+    assert f"Over all steps: 20 to 70 {CELSIUS}" in view.status.toolTip()
     _choose(view, "K")
-    assert "Over all steps: 293.15 to 343.15 K" in view.status.text()
+    assert "Over all steps: 293.15 to 343.15 K" in view.status.toolTip()
 
 
 def test_each_field_has_the_unit_of_its_size(view: ResultsView, qtbot: QtBot) -> None:
     """The tip of the beam goes 0.16 mm down; the stress is 1.19 MPa at most."""
     _open(view, qtbot, "cantilever")
     view.component_box.setCurrentIndex(2)
-    assert "displacement y (mm), -0.160102 to" in view.status.text()
+    assert "displacement y (mm), -0.160102 to" in view.status.toolTip()
     _choose(view, "um")
-    assert "displacement y (\N{MICRO SIGN}m), -160.102 to" in view.status.text()
+    assert "displacement y (\N{MICRO SIGN}m), -160.102 to" in view.status.toolTip()
     view.field_box.setCurrentIndex(1)
     qtbot.waitUntil(lambda: not view.busy, timeout=60_000)
     assert view.unit_box.currentText() == "MPa"
-    assert "to 1.18736 MPa" in view.status.text()
+    assert "to 1.18736 MPa" in view.status.toolTip()
     view.field_box.setCurrentIndex(0)
     qtbot.waitUntil(lambda: not view.busy, timeout=60_000)
     assert view.unit_box.currentText() == "\N{MICRO SIGN}m"  # as it was left
@@ -202,7 +202,7 @@ def test_any_unit_is_after_more_and_stays_for_the_next_run(
     assert box.findData("psi") < 0
     box.activated.emit(box.findText("More units..."))
     _pick(box, "psi")
-    assert "to 172.212 psi" in view.status.text()  # 1.187360 MPa
+    assert "to 172.212 psi" in view.status.toolTip()  # 1.187360 MPa
     again = ResultsView(render=False)  # another day
     qtbot.addWidget(again)
     _open(again, qtbot, "cantilever")
@@ -239,15 +239,15 @@ def test_a_system_of_units_shows_the_whole_window(qtbot: QtBot) -> None:
     window.sweep_panel.open(DATA / "wall_sweep")
     imperial = window.units_menu.actions()[2]
     imperial.trigger()
-    assert "to 158 \N{DEGREE SIGN}F" in window.results_view.status.text()  # 70 degC
+    assert "to 158 \N{DEGREE SIGN}F" in window.results_view.status.toolTip()  # 70 degC
     plot = window.sweep_panel.plot.plot
     assert plot is not None and (plot.x_unit, plot.y_unit) == ("in", "degF")
     box = window.sweep_panel.unit_box
     box.activated.emit(box.findText("More units..."))
     _pick(box, "K")  # holds for the temperatures of every view
-    assert "to 343.15 K" in window.results_view.status.text()
+    assert "to 343.15 K" in window.results_view.status.toolTip()
     window.units_menu.actions()[0].trigger()
-    assert "to 343.15 K" in window.results_view.status.text()
+    assert "to 343.15 K" in window.results_view.status.toolTip()
     assert window.sweep_panel.against_unit_box.currentText() == "mm"
     other = MainWindow(load_schema=False, live_validation=False, render_3d=False)
     qtbot.addWidget(other)

@@ -96,8 +96,8 @@ and 1e-9 mol/s. With Michaelis-Menten kinetics (``K = 79 mol/m^3``) SNES
 accepted the initial value without an iteration, ``c(L) = 0.05`` instead of
 ``0.048459``; with ``K = 1 mol/m^3``, after one iteration, ``0.009809``
 instead of ``0.010766`` (9 %). Unless the study sets ``absolute_tolerance``,
-the absolute test is therefore off (:data:`NO_ABSOLUTE_TOLERANCE`: only an
-exactly zero residual passes it) and Newton stops by one of two scale-free
+the absolute test is therefore off (:data:`NO_ABSOLUTE_TOLERANCE`: only a
+residual of zero passes it) and Newton stops by one of two scale-free
 tests: the relative residual above, or a Newton step below
 :data:`STEP_TOLERANCE` times the solution (SNES ``stol``,
 ``||du|| < stol ||u||``), which ends a solve whose residual is already at
@@ -106,7 +106,7 @@ round-off (a start on the solution takes one iteration). An explicit
 while the residual fell by less than :data:`POOR_DECREASE`, a
 ``RuntimeWarning`` says it is loose for the problem
 (:func:`poor_absolute_stop`). The linear iterative solver and the coupling
-checks, which need a number, keep ``1e-10`` when none is given
+checks have no absolute test either when none is given
 (:attr:`~omphys.domain.study.SolverSettings.absolute_floor`). Rejected: an
 absolute tolerance relative to ``||F(0)||`` (its Dirichlet rows, ``-g``, are in
 the field's units and dominate it: in the slab ``||F(0)|| = 0.05`` against
@@ -160,6 +160,13 @@ from omphys.infrastructure.fenicsx.not_finite import (
 from omphys.infrastructure.fenicsx.progress import monitor_newton
 
 
+class NewtonFailedError(SimulationError):
+    """Newton's method did not converge, or could not start.
+
+    What adds where and when to the message raises another error from this one.
+    """
+
+
 class ProblemPreconditioner(Protocol):
     """A preconditioner set up on a problem's PETSc objects, beyond its options.
 
@@ -204,8 +211,14 @@ STATIONARY_ADVICE = (
 """The same where the solve is known to be stationary: there is no time step."""
 
 
-NO_ABSOLUTE_TOLERANCE = 1.0e-300
-"""SNES absolute tolerance when the study gives none: only an exactly zero residual passes it."""
+NO_ABSOLUTE_TOLERANCE = 1.0e-150
+"""SNES absolute tolerance when the study gives none: only a residual of zero passes it.
+
+Zero means that its square, with which the norms and the line search work, is close to underflow
+(1e-308). A field whose data have gone back to zero, such as the potential after a pulse, loses 15
+orders of magnitude in each solve: at 1e-300 the line search failed, near 1e-162, before this
+tolerance was reached.
+"""
 
 STEP_TOLERANCE = 1.0e-8
 """SNES step tolerance: Newton stops when its step is below this fraction of the solution."""
@@ -518,7 +531,7 @@ class NewtonSolver:
 
         Raises
         ------
-        SimulationError
+        NewtonFailedError
             If neither Newton's method nor the continuation converges, or the equations have a
             value that is not finite at the start.
         """
@@ -550,7 +563,7 @@ class NewtonSolver:
                     f"Newton's method did not converge ({said}, "
                     f"{done.iterations} iterations){self._advice(first)}"
                 )
-                raise SimulationError(msg)
+                raise NewtonFailedError(msg)
             done.continued = 1
             if self._pseudo is None:
                 self._pseudo = _PseudoTransient(self)
@@ -561,7 +574,7 @@ class NewtonSolver:
                 f"pseudo-transient continuation ({done.pseudo_steps} steps, "
                 f"{done.iterations} iterations in all); try {self.advice}{self._advice(first)}"
             )
-            raise SimulationError(msg)
+            raise NewtonFailedError(msg)
         finally:
             start.destroy()
             self.statistics.add(done)
@@ -574,7 +587,7 @@ class NewtonSolver:
 
         Raises
         ------
-        SimulationError
+        NewtonFailedError
             If the residual or the Jacobian has such a value.
         """
         problem = self.problem
@@ -599,7 +612,7 @@ class NewtonSolver:
                 "Newton's method cannot start: a value that is not a number (NaN) or is infinite "
                 f"in {where}, at the fields it starts from; {WHAT_TO_CHECK}"
             )
-            raise SimulationError(msg)
+            raise NewtonFailedError(msg)
 
     def _advice(self, reason: int) -> str:
         """Say what else to try for what stopped the first attempt; empty if nothing special."""

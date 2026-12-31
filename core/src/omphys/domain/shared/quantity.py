@@ -26,6 +26,7 @@ import pint
 
 from omphys.domain.shared.dimension import Dimension, exponent
 from omphys.domain.shared.errors import InvariantViolationError, UnitError
+from omphys.domain.shared.unit_hints import suggested_units
 
 if TYPE_CHECKING:
     from pint.facets.plain import PlainQuantity
@@ -101,6 +102,17 @@ def _registry() -> pint.UnitRegistry:  # type: ignore[type-arg,unused-ignore]  #
     return registry
 
 
+def _exists(unit: str) -> bool:
+    """Whether pint knows a unit."""
+    try:
+        _registry().Unit(unit)
+    except (AssertionError, AttributeError, TypeError, ValueError, tokenize.TokenError):
+        return False
+    except pint.PintError:
+        return False
+    return True
+
+
 def _as_pint(value: float, unit: str, *, difference: bool) -> PlainQuantity[Any]:
     """Build a pint quantity, turning offset units into differences on request."""
     registry = _registry()
@@ -111,7 +123,8 @@ def _as_pint(value: float, unit: str, *, difference: bool) -> PlainQuantity[Any]
             # and leaves multiplicative units unchanged.
             quantity = quantity - registry.Quantity(0, unit)
     except (pint.UndefinedUnitError, pint.errors.DefinitionSyntaxError) as error:
-        msg = f"unknown unit {unit!r}: {error}"
+        meant = " or ".join(map(repr, suggested_units(unit, _exists)))
+        msg = f"unknown unit {unit!r}: " + (f"did you mean {meant}?" if meant else str(error))
         raise UnitError(msg) from error
     except (
         AssertionError,
@@ -342,11 +355,19 @@ class Quantity:
         """Return why this quantity, of another unit, does not do where ``unit`` is asked.
 
         An angular frequency in the place of one in Hz is told by its name, with the value to
-        write: 2 pi times smaller.
+        write: 2 pi times smaller. So are ``C``, the coulomb, for a temperature, and a kelvin
+        left out of a denominator (``W/m^2 K``, or ``W/mK``, with millikelvins).
         """
         if unit == "Hz" and self.si_unit == ANGULAR_FREQUENCY:
             return angular_frequency_message(name, self.si_value)
-        return f"{name} must have the dimension of {unit!r}, got {self}"
+        problem = f"{name} must have the dimension of {unit!r}, got {self}"
+        if self.has_dimension_of("coulomb") and si_unit_of(unit) == "K":
+            return f"{problem}: C is the coulomb, write {self.si_value:g} degC"
+        if "K)" in unit and si_unit_of(f"{unit}*K^2") == self.si_unit:
+            return f"{problem}: K is outside the denominator, write {unit}"
+        if unit == "W/(m*K)" and si_unit_of("W/mK") == self.si_unit:
+            return f"{problem}: mK is the millikelvin, write {unit}"
+        return problem
 
     def __str__(self) -> str:
         """Return ``"<value> <SI unit>"`` for messages, e.g. ``"0.005 m"`` or ``"50 W/m^2"``.

@@ -34,6 +34,7 @@ from omphys_gui.model.names import rename as rename_read
 from omphys_gui.model.outline import BLOCK_GROUPS, entry_label
 from omphys_gui.model.schema import Schema, SchemaIndex, type_constant
 from omphys_gui.model.sweep_edit import declare
+from omphys_gui.model.symbols import symbol_of
 from omphys_gui.model.titles import AREAS, SYNONYMS, TITLE, TITLES, choice_text
 
 MATERIALS: KeyPath = ("materials",)
@@ -127,6 +128,10 @@ class Offer:
         The title its module gives it.
     synonyms : tuple of str, optional
         Other words of its module that find it.
+    placement : str, optional
+        For a condition: ``outer``, ``interface`` or ``any``, where it may be.
+    symbol : str, optional
+        For a condition: the symbol that a drawing shows (:mod:`~omphys_gui.model.symbols`).
     """
 
     name: str
@@ -136,6 +141,8 @@ class Offer:
     written: bool = True
     label: str = ""
     synonyms: tuple[str, ...] = ()
+    placement: str = ""
+    symbol: str = ""
 
     @property
     def title(self) -> str:
@@ -297,7 +304,13 @@ class Catalog:
         if block == VERIFICATION:
             why = there if _written_in(data, block) else tr("needs a physics in the model")
             new = self.parts(data, block)
-            return () if new else ((Offer(block, _line(schema), label=tr("Verification")), why),)
+            return (
+                ()
+                if new
+                else (
+                    (Offer(block, _line(schema), label=tr("Compare with an expected value")), why),
+                )
+            )
         every = tuple(
             Offer(key, _sentence(schema, key), label=_label(rule))
             for key, rule in schema.get("properties", {}).items()
@@ -331,7 +344,14 @@ class Catalog:
             return self._configured(data, entry, block, interfaces=interfaces)
         space = _space(data)
         return tuple(
-            Offer(name, _line(schema), label=_label(schema), synonyms=_words(schema))
+            Offer(
+                name,
+                _line(schema),
+                label=_label(schema),
+                synonyms=_words(schema),
+                placement=str(schema.get("x-omphys-placement", "")),
+                symbol=symbol_of(schema) if block == CONDITIONS else "",
+            )
             for name, schema in found.items()
             if (interfaces or schema.get("x-omphys-placement") != "interface")
             and self._fits(space, {**self._setup(kind), block: [self._sample(schema)]})
@@ -447,7 +467,11 @@ class Catalog:
         if block == VERIFICATION:
             needs = tuple(schema.get("required", ()))
             new = _part(data, "physics") and not _written_in(data, block)
-            return (Offer(block, _line(schema), needs, label=tr("Verification")),) if new else ()
+            return (
+                (Offer(block, _line(schema), needs, label=tr("Compare with an expected value")),)
+                if new
+                else ()
+            )
         present = _part(data, block)
         return tuple(
             Offer(
@@ -875,6 +899,7 @@ class Catalog:
                 tuple(str(p.name) for p in each.parameters if p.required),
                 label=each.title,
                 synonyms=each.synonyms,
+                placement=each.placement.value if block == CONDITIONS else "",
             )
             for each in types
             if interfaces or block == SOURCES or each.placement.value != "interface"
@@ -928,6 +953,37 @@ def add_material(document: ModelDocument, library: str = "") -> KeyPath:
     return _add(document, MATERIALS, library.rsplit("/", 1)[-1] or "material", entry)
 
 
+def give_material(document: ModelDocument, library: str, region: str) -> KeyPath:
+    """Make a region of a material of the library, which other regions may be of already."""
+    for name in _names(document.data, MATERIALS):
+        entry = _entry(document.data, MATERIALS, name)
+        if entry.get("library") == library:
+            path: KeyPath = (*MATERIALS, name)
+            document.set_value((*path, "regions"), flow([*_listed(entry.get("regions")), region]))
+            return path
+    entry = CommentedMap({"library": library, "regions": region})
+    return _add(document, MATERIALS, library.rsplit("/", 1)[-1], entry)
+
+
+def change_material(document: ModelDocument, path: KeyPath, library: str) -> KeyPath:
+    """Make a material of the model another one of the library; return its place.
+
+    Its regions stay, and the name that the user gave it. What was typed over the values of the
+    other material goes: it was about that one.
+    """
+    old, name = str(document.value((*path, "library")) or ""), str(path[-1])
+    document.set_value((*path, "library"), library)
+    if document.value((*path, "properties")) is not None:
+        document.cut((*path, "properties"))
+    if re.fullmatch(re.escape(old.rsplit("/", 1)[-1]) + r"(_\d+)?", name) is None:
+        return path
+    others = [each for each in _names(document.data, MATERIALS) if each != name]
+    new = unused_name(others, library.rsplit("/", 1)[-1])
+    if new != name:
+        document.rename(path, new)
+    return (*path[:-1], new)
+
+
 def add_physics(document: ModelDocument, kind: str) -> KeyPath:
     """Add a physics, named after its type, on every region.
 
@@ -941,9 +997,14 @@ def add_physics(document: ModelDocument, kind: str) -> KeyPath:
 
 
 def add_item(
-    document: ModelDocument, catalog: Catalog, physics: str, block: str, offer: Offer
+    document: ModelDocument,
+    catalog: Catalog,
+    physics: str,
+    block: str,
+    offer: Offer,
+    place: str = "",
 ) -> KeyPath:
-    """Add a boundary condition or a source to a physics.
+    """Add a boundary condition or a source to a physics, in a place of the geometry if given.
 
     Raises
     ------
@@ -954,6 +1015,10 @@ def add_item(
     if not isinstance(kind, str):
         raise DocumentError(f"the model has no physics {physics} with a type")
     item = catalog.new_item(kind, block, offer)
+    if place:
+        key = "boundaries" if block == CONDITIONS else "regions"
+        item.pop(key, None)
+        item.insert(1, key, flow([place]))  # after its type
     return _append(document, (*PHYSICS, physics, block), item)
 
 
@@ -1108,6 +1173,47 @@ def can_remove(path: KeyPath) -> bool:
     if len(path) == 3:
         return path[:-1] in (INTEGRALS, INTERFACES)
     return len(path) == 4 and path[2] in _LISTS.get(str(path[0]), ())
+
+
+def can_duplicate(path: KeyPath) -> bool:
+    """Whether another node like this one can be made: any that has a name or is in a list."""
+    return can_remove(path) and len(path) > 1 and path[:-1] != INTERFACES
+
+
+def duplicate(document: ModelDocument, path: KeyPath) -> KeyPath:
+    """Write a copy of a node beside it; return its place.
+
+    The copy of a condition, a source or a material has no place in the geometry yet: two on
+    the same one would be a mistake, and another place is what a copy is for.
+    """
+    if views.is_view(path):
+        return views.duplicate(document, path)
+    copy = _copied(document.value(path))
+    if isinstance(copy, CommentedMap) and (path[:1] == MATERIALS or path[2:3] in _PLACED):
+        for key in ("boundaries", "regions"):
+            if key in copy:
+                copy[key] = flow([])
+    if not isinstance(path[-1], int):
+        return _add(document, path[:-1], str(path[-1]), copy)
+    new = _append(document, path[:-1], copy)
+    document.move(new, path[-1] + 1 - int(new[-1]))
+    return (*path[:-1], path[-1] + 1)
+
+
+_PLACED = ((CONDITIONS,), (SOURCES,))
+
+
+def _copied(value: Any) -> Any:
+    """Return a copy without its comments, which speak of the original, in the same layout."""
+    if isinstance(value, Mapping):
+        new: Any = CommentedMap((key, _copied(item)) for key, item in value.items())
+    elif isinstance(value, Sequence) and not isinstance(value, str):
+        new = CommentedSeq(_copied(item) for item in value)
+    else:
+        return value
+    if isinstance(value, CommentedMap | CommentedSeq) and value.fa.flow_style():
+        new.fa.set_flow_style()
+    return new
 
 
 def can_move(data: Any, path: KeyPath, offset: int) -> bool:

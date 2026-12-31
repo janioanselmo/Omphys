@@ -19,11 +19,11 @@ mouse, and type the values in forms. You write no YAML.
   [Install and start](../how-to/use-the-gui.md#install-and-start).
 - An empty folder for the model.
 
-Start `omphys-gui`. The first page offers a new model, the examples and the models you opened last.
-Choose **3D**.
+Start `omphys-gui`. The first page offers three questions that make a complete model, a new model, the
+examples and the models you opened last. Here you build the model yourself: choose **3D**.
 
 ```{figure} images/gui-start.png
-:alt: The start page: a new model in 2D, 2D axisymmetric or 3D, a file, and four examples.
+:alt: The start page: the three questions, a new model in 2D, 2D axisymmetric or 3D, a file, and four examples.
 
 The start page.
 ```
@@ -42,7 +42,7 @@ forms appear a few seconds after the window, when the modules have been read.
 3. *Add geometry → Add shape → Box*, above the tree. The box fills the region `wall`, and its form opens. In *Size*,
    type `10 cm, 20 cm, 20 cm` and press Enter: the thickness is along x.
 
-The box appears in *Geometry view* after a few seconds. Turn it with the left button, zoom with
+The box appears in the middle of the window after a few seconds. Turn it with the left button, zoom with
 the wheel. The numbers in the bar of steps say what the model still lacks; that is expected.
 
 ## 2. Name the two faces

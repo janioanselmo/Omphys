@@ -1,6 +1,6 @@
 # ADR 0081: Linear buckling with a pressure that follows the surface
 
-- **Status:** Accepted (2026-12-30, by the author): *"sim, faz a flambagem com a pressão que acompanha a parede"*, and in a buckling step it is the [default](#the-default)
+- **Status:** Accepted (2026-12-30, by the author): *"sim, faz a flambagem com a pressão que acompanha a parede"*, and in a buckling step it is the [default](#the-default). [Amended](#note-31122026-the-same-default-in-prestressed-modes) on 2026-12-31: in prestressed modes too
 - **Date:** 2026-12-30
 - **Ticket:** `BUCKLING_FOLLOWER_PRESSURE`
 - **Relates to:** ADR 0051 (buckling and prestressed modes), 0034 (hyperelastic materials), 0037 (mixed form), 0054 (comparison with NGSolve)
@@ -92,7 +92,7 @@ The first gives a number that looks right and is unsafe; the second stops and sa
 is kept with the default too: to take `fixed` by itself where the pressure has no potential would make the meaning of a model
 depend on its geometry.
 
-**Prestressed modes** keep their direction: the decision is about buckling, and a frequency would change in saved models. The
+**Prestressed modes** (until the note of 31/12/2026, at the end) keep their direction: the decision is about buckling, and a frequency would change in saved models. The
 cost is that, without the option, the first frequency is not zero at the load factor of the buckling step. A study that uses
 both should give the option, and the warning says how. To change this too is one line, `follows_surface` in
 `omphys_solid.domain.solid_mechanics`.
@@ -133,3 +133,38 @@ exception, so that the manifest does not call `follows_surface` what a frequency
 | Slice of a pipe in 3D against plane strain | −0.10 % |
 | Thin sphere, Zoelly's formula, wall of 1/50 and 1/100 | −0.65, −0.42 % |
 | First frequency squared at the load factor, of that without load | −3·10⁻¹⁰ |
+
+## Note (31/12/2026): the same default in prestressed modes
+
+Decision of the author (31/12/2026, ticket `EIGEN_FOLLOWER_PRESSURE`): an `eigenfrequency` step with `prestress: previous`
+takes `follows_surface` by default too. It replaces the second row of the table in [The default](#the-default), and
+`automatic` is now the same in every step. The buckling factor and the frequency of one model agree without an option: the
+first frequency is zero at the critical load.
+
+- The validation and the run say it in a note, with what versions up to 1.6.0 did and how to go back (`fixed`). The warning
+  of `fixed` is left for the models that choose it.
+- The refusals are those of buckling, by the same test on the matrix of $k_p$. A model with a pressure that varies, or on a
+  surface with a free edge, whose frequencies were solved up to 1.6.0, now stops and says to choose `fixed`.
+- Nothing changes without a `pressure`, without `prestress: previous`, for a hyperelastic solid or where the option is given.
+
+Verified on a thin ring that bends without stretching (`test_solid_following_pressure.py`). With the pressure $p$ from
+outside, mode $n$ has
+
+$$
+\omega_n^2 = \frac{E' I}{\rho h R^4} \frac{n^2 (n^2 - 1)^2}{n^2 + 1} \left( 1 - \frac{p}{p_n} \right), \qquad
+p_n = (n^2 - 1) \frac{E' I}{R^3} .
+$$
+
+This is the relation of [Kodio, Goriely and Vella](https://arxiv.org/abs/1905.11661) for a pressure normal to the ring. With
+loads of fixed direction the same energy balance, without the work of the turning pressure, gives
+$p_n = n^2 E' I / R^3$.
+
+| $\omega^2$ of a wall of 1/100 of the radius, error at $p R^3 / E' I$ = −1, 0.5 and 2 | $n = 2$ | $n = 4$ |
+| --- | --- | --- |
+| Default: $p_n$ = 3 and 15 $E' I / R^3$ | −0.007, −0.012, −0.033 % | −0.05, −0.05, −0.06 % |
+| `fixed`: $p_n$ = 4 and 16, on the outer radius and through the wall (1 + h/R) | −0.007, −0.012, −0.026 % | −0.05, −0.05, −0.06 % |
+
+At the load found by the `buckling` step the first $\omega^2$ is −3·10⁻¹⁰ of the one without load. At 1 MPa on the pipe of
+1/25, a neo-Hookean solid, whose pressure always follows, gives an $\omega^2$ 0.08 % from the default; `fixed` gives 8 % more. Four
+models were run before and after the change: frequencies without `prestress`, with a traction and no pressure, with `fixed` and
+hyperelastic. Their results are the same to the last digit.

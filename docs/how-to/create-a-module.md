@@ -101,6 +101,11 @@ A physics, a boundary condition, a source and a coupling take `synonyms` too: th
 someone would type to find it, in lowercase, such as `synonyms=("voltage", "electrode")` for an electric
 potential. Leave out the words of the title and of the name, which are searched already.
 
+A boundary condition takes a `symbol`: what the interface draws where it is, by what it does and not by
+its name, such as `symbol="fixed"` or `symbol="force"`. The docstring of `BoundaryConditionType` lists those
+there are, and how the direction of an arrow comes from the parameters. Without one, or with one that the interface
+does not know, the symbol is that of its kind (a value, a flux, an exchange, a contact).
+
 ### Titles and descriptions in other languages
 
 Write them in English in the code. A translation is a file of your package, named by the language,

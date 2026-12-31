@@ -38,7 +38,7 @@ BEFORE = {
     "Model > Global variable": "Edit > Add > Global variable",
     "Model > Event of the run": "Edit > Add > Event of the run",
     "Model > Output (results to write)": "Edit > Add > Output (results to write)",
-    "Model > Verification": "Edit > Add > Verification",
+    "Model > Verification": "Edit > Add > Compare with an expected value",
     "Model > Co-simulation": "Edit > Add > Co-simulation",
     "Model > Parameter...": "Edit > Add > Parameter...",
     "Model > Move up": "Edit > Move up",
@@ -102,8 +102,7 @@ def test_every_command_of_before_has_a_place(window: MainWindow) -> None:
 
 def test_the_view_is_between_the_tree_and_the_forms(window: MainWindow) -> None:
     tree, view, forms = (
-        w.mapTo(window, QPoint(0, 0)).x()
-        for w in (window.model_panel, window.view_tabs, window.tabs)
+        w.mapTo(window, QPoint(0, 0)).x() for w in (window.model_panel, window.middle, window.tabs)
     )
     assert tree < view < forms
 
@@ -120,7 +119,7 @@ def test_the_lists_are_closed_until_needed_and_the_foot_counts(window: MainWindo
     )
     footer = window.footer
     assert footer.isVisible() and footer.message.text() == "bad size"
-    assert footer.count_button.text() == "Problems: ✖ 1 ○ 1 ⚠ 1"
+    assert footer.count_button.text() == "Problems: ✖ 1 · 1 missing · ⚠ 1"
     assert footer.count_button.accessibleName() == "Problems: 1 errors, 1 missing, 1 warnings"
     footer.count_button.click()
     assert window.problems_dock.isVisible()

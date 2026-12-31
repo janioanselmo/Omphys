@@ -420,9 +420,11 @@ $$
 
 which is symmetric for a uniform pressure on a closed surface, or on one whose edges are held or on planes of symmetry; the run
 refuses the others. In plane stress the change of the thickness is left out. With `fixed` the load keeps its
-direction and $k_p$ is left out; prestressed modes take it unless the option is given. In a thin ring pressed from outside the coefficient of $E' I / R^3$ is 3 with the first (Lévy
+direction and $k_p$ is left out. Prestressed modes have the same default and the same refusals. In a thin ring pressed from outside the coefficient of $E' I / R^3$ is 3 with the first (Lévy
 1884; Timoshenko and Gere, *Theory of Elastic Stability*, 7.3) and 4 with the second. The first is found to $-0.19$,
 $-0.048$ and $-0.012$ % for walls of 1/25, 1/50 and 1/100 of the radius (`test_solid_following_pressure.py`).
+The square of a frequency of the ring falls in a straight line with the pressure, to zero at these loads: ADR 0081 has the
+formula and the check.
 
 Euler columns (plane
 stress, P2, $L/h = 50$): fixed–free $-2.8 \times 10^{-4}$ from

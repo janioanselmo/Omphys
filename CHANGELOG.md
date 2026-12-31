@@ -18,6 +18,44 @@ All notable changes to this project are documented here. The format follows
 - A run warns when a state variable of the model file, positive at the nodes of its elements, is negative between them
   (elements of degree 2 or more on a mesh too coarse for a steep variable, such as an Arrhenius dose): which variable, how
   much, when and what to do. Results do not change (ADR 0042).
+- GUI: *Change...* puts another material of the library in the place of one, on the same regions; the form shows the values
+  of the library in grey, and says what to do when the model cannot use one.
+- GUI: the axes of the model, a scale and *Frame* (F) in the 3D views of the geometry and of the results.
+- GUI: *File > Open recent*, and *Duplicate* (Ctrl+Shift+D) in the menu of an item of the model.
+- GUI: results opened without their model offer to open it: its file, or the copy that the run keeps.
+- GUI: *New here? Start with three questions*, on the start page: what to calculate (how hot a part gets, how much it bends,
+  how much current it carries), its shape (bar, rod or pipe) and its material make a complete model, ready to run, with its
+  sizes and loads as named parameters.
+- GUI: a run without a material opens the library, with only the materials that the model can have, and goes on after the
+  choice. An example says that it is complete, with the button that runs it, and the *Mesh* step says that the mesh is made by
+  itself.
+- GUI: the geometry view shows where the conditions are, with a symbol, a colour and, for a force, a pressure or a velocity,
+  arrows in the direction they act. One click hides them.
+- GUI: a right-click on a face or a region of the geometry (or the menu key on its name in the list) adds the conditions and
+  sources that fit there, or edits those there are. A face without a name gets one on the way.
+- GUI: a click on the picture of a result reads the value there, from the shape functions of the element and not from the
+  colour; the place can be typed too. *Largest and smallest* marks where they are (#733).
+- GUI: *Check mesh...* runs the same model again on a finer mesh and says how much each number changed. It never says that a
+  result is right (ADR 0078, #731).
+- GUI: a model with changes not saved comes back after a crash: the next start offers to recover it. The copy stays on the
+  computer, away from the user's file (#729).
+- GUI: a sensitivity study with changes not saved comes back after a crash too, with its model.
+- GUI: *Export...* writes the picture shown or the animation, plain or for a presentation, horizontal, square or vertical.
+  The shade of a presentation only darkens the colours, and the bar shows by how much (#756).
+- GUI: the whole body of an axisymmetric result, cut open; slow motion for a mode shape; a camera that goes around a solid;
+  round numbers on the colour bar of a saved picture, with the true least and largest value (#758).
+- GUI: a saved view keeps the speed of its animation, `pictures_per_second` (ADR 0082, #753).
+- Example `bio/electroporation_tumor`, also in the gallery: a tumor under the skin between two plates, in 3D, with four
+  tissues whose conductivities rise with the field, next to a published curve.
+- Modules can declare the `symbol` of a boundary condition (`x-omphys-symbol` in the schema), and `api.constant_in` reads a
+  constant value of a model file in a unit.
+- A unit that does not exist is refused with the one it resembles: `Mpa` (`MPa`), `kg/m3` (`kg/m^3`), `J/kgK` (`J/(kg*K)`),
+  `ºC` (`degC`). `200 C`, which is 200 coulombs, and `5 W/mK` or `5 W/m^2 K` say what was read and what to write. Nothing is
+  corrected in silence.
+- `omphys run` and `omphys mesh` warn about a shape that a `difference` takes away and that removes nothing, with its name
+  and region: a hole in the wrong place or unit passed without a word.
+- When Newton's method fails and ends the run, its error names a state variable of the model file that is negative between its
+  nodes or not finite, if the equations read it: how much, when and what to do (ADR 0042).
 
 ### Changed
 
@@ -26,8 +64,13 @@ All notable changes to this project are documented here. The format follows
   direction, which is on the unsafe side for a wall under a fluid: a long thin pipe pressed from outside got 4 E'I/R³ instead
   of 3 E'I/R³, a third too much load. The validation and the run note it. A pressure on a surface with a free edge, or one
   that varies, now stops the buckling step with advice. To get the earlier factors: `options: {pressure_direction: fixed}`;
-  for a force on a free end, `traction`. Natural frequencies with `prestress: previous` keep the direction, as before, with a
-  warning.
+  for a force on a free end, `traction`.
+- **Behaviour change: natural frequencies under a `pressure`** (ADR 0081). In an `eigenfrequency` step with
+  `prestress: previous` of `linear_elastic` the pressure now turns with the surface too, as in a `buckling` step. Versions up
+  to 1.6.0 kept its direction: the first frequency of a long thin pipe pressed from outside reached zero at 4 E'I/R³ instead
+  of 3 E'I/R³. The validation and the run note it. A pressure on a surface with a free edge, or one that varies, now stops the
+  step with advice. To get the earlier frequencies: `options: {pressure_direction: fixed}`. Nothing changes without a
+  `pressure`, without `prestress: previous` or for a hyperelastic solid.
 - **The von Mises stress moves a little.** It is taken from the components of the stress where it is read, in place of a
   projection of its root (ADR 0079, #736). In our examples the largest value changes by less than 1 %, but for a corner where
   the exact stress has no limit.
@@ -35,9 +78,24 @@ All notable changes to this project are documented here. The format follows
   answer of an independent program, and its lesion within about 0.5 %; it was 9.2 % too large (#745).
 - In a `$(...)`, an angle added to or compared with a number without a unit (`a + 30`), or converted by hand (`a*pi/180`), is
   refused with what to write instead. The same holds in an expression that uses a parameter that is an angle.
+- GUI: the step alone decides what is in the middle of the window. The tabs *Geometry view* and *Results* are gone, and the
+  sweep and the sensitivity study are pages of the results.
+- GUI: the settings fold in the results while nothing is selected, and the log opens by itself only when a run fails.
+- GUI and report: the colour bar has round numbers, and the smallest and the largest value at its ends.
+- GUI: a face chosen in 3D is coloured whole, and the lines of the mesh show only in the step *Mesh*.
+- GUI: a vector asks only for the axes that the space of the model has; the menu of an item offers only what fits it; *Update
+  preview* is in the menu and F6 only.
+- GUI: the page of the results has two rows of controls in place of five, with groups that open one at a time, so the picture
+  is larger (#743).
+- GUI: a flat geometry is framed with room round it for the symbols.
 
 ### Fixed
 
+- **Small fields were wrong with `linear_solver: iterative`, without a warning (0.1.0 to 1.6.0).** The solver stopped at an
+  absolute 1e-10 in the unit of the field: a steel beam of 10 x 2 mm under 10 Pa was 30 % off, and coupled species at
+  1 mol/m³ were wrong or failed. In a monolithic group the check of each physics had the same floor, with the direct solver
+  too: 1 nV across a heated body was not solved. Without `absolute_tolerance` neither has a floor now. Ordinary problems take
+  a few more iterations (ADR 0029).
 - `linear_solver: iterative` solves matrices that are not symmetric (an advection, a partition, a coefficient that depends on
   the unknown, most equations of one's own): it measures the symmetry and takes GMRES instead of conjugate gradients, which
   gave up with "did not converge". Symmetric problems keep their iterations and results. A system that is given up now says
@@ -49,6 +107,19 @@ All notable changes to this project are documented here. The format follows
   `rad`.
 - The `feature_angle` of an STL file given by a calculation, as `$(40[deg])`, was read as 0.698 degrees. It is now 40 degrees,
   and a number in radians, as `$(pi/4)`, is refused there.
+- **Adaptive time steps end where the data bend or jump in time** (tables, `if`, `abs`, `min`, `max`), at most 200 times for
+  each value: a pulse shorter than the step was lost, with no message. Fixed steps do not move, and `omphys validate` and
+  `omphys run` now warn when they miss a stretch of the data or count it more than once. A note tells when the clock of a
+  transient step starts again. Adaptive results of models with such data change (ADR 0023).
+- A property given by a table of about 200 points or more no longer fails; values and derivatives are the same.
+- A field whose data go back to zero, such as the potential after a voltage pulse, no longer stops the run with a failed line
+  search.
+- GUI: results opened alone no longer say that a model is missing parts.
+- GUI: a library material whose property changes with a quantity that the model does not calculate (AISI 1020 steel, Inconel
+  625 and 718, alumina 99.5 %) was reported as missing a value. The message now says why, and what to do.
+- GUI: a solid coloured by a field that jumps between cells no longer has the lines of its mesh drawn over it.
+- GUI: a cut written by hand in a saved view is drawn exactly where the file says; it was rounded to 1 % (#753).
+- GUI: a check of the mesh that is killed leaves no copy of the model behind (#753).
 
 ## [1.6.0] - 2026-12-31
 

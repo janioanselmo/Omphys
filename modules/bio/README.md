@@ -60,7 +60,9 @@ from release 1.0.0 (it joined `scripts/release.py` `PACKAGES` on
   with a state variable `maximum`, the highest one so far. Verified with a manufactured solution, between
   coaxial electrodes, with the field falling and turning, and by the Joule heat `U I`.
   Example [`examples/bio/electroporation_needles`](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/electroporation_needles/README.md),
-  next to measured currents; theory page
+  next to measured currents, and
+  [`examples/bio/electroporation_tumor`](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/electroporation_tumor/README.md),
+  a tumor under the skin next to a published curve; theory page
   [`docs/theory/electroporation.md`](https://janioanselmo.github.io/Omphys/theory/electroporation.html).
 
 ## Next, in order (ADR 0032)

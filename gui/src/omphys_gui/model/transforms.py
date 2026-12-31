@@ -37,6 +37,13 @@ def dimension(space: Any) -> int:
     return {"1": 1, "2": 2}.get(str(space or "")[:1], 3)
 
 
+def axes(space: Any) -> tuple[str, ...]:
+    """Return the names of the coordinates of a model's ``geometry.space`` (3D when unset)."""
+    if space == "2d_axisymmetric":
+        return ("r", "z")
+    return ("x", "y", "z")[: dimension(space)]
+
+
 def repeats(value: Any) -> tuple[Mapping[str, Any], ...] | None:
     """Read a ``repeat`` as its maps, one or a list; ``None`` when it is something else."""
     items = [value] if isinstance(value, Mapping) else value

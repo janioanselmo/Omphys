@@ -35,7 +35,13 @@ from omphys.infrastructure.fenicsx.blocks import (
     split_blocks,
 )
 from omphys.infrastructure.fenicsx.context import LinearForms
-from omphys.infrastructure.fenicsx.coupled import _Bdf2, _Member, _pointwise, linearised_zero_norms
+from omphys.infrastructure.fenicsx.coupled import (
+    _Bdf2,
+    _Member,
+    _pointwise,
+    linearised_zero_norms,
+    round_off_norms,
+)
 from omphys.infrastructure.fenicsx.coupling import RolePart
 from omphys.infrastructure.fenicsx.level_support import Block
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
@@ -352,6 +358,19 @@ class BrokenMember(_Member):
         finally:
             residual.destroy()
             self._restrict()  # the evaluation may leave its state in the functions
+
+    def round_off(self) -> float:
+        """Residual that is round-off of the terms in the field (:meth:`_Member.round_off`)."""
+        from dolfinx.fem.petsc import assign
+
+        assert self.newton is not None
+        self._restrict()
+        problem = self.newton.problem
+        try:
+            assign(self.solutions, problem.x)
+            return round_off_norms(problem, problem.x, [problem.x.getLocalSize()])[0]
+        finally:
+            self._restrict()
 
     @property
     def dofs(self) -> int:

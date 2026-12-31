@@ -129,7 +129,7 @@ _SECTIONS = (
         named=False,
         groups=(("region_integrals", later("Region integrals")),),
     ),
-    _Section("verification", later("Verification"), always=False, named=False),
+    _Section("verification", later("Expected value"), always=False, named=False),
     _Section("views", later("Saved views"), always=False, named=True),
 )
 """The sections in the order of a model file; ``always``: shown even when the file has none."""

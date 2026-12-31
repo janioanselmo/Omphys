@@ -62,7 +62,8 @@ the residual at the zero field, :math:`\|R_i(u)\| / \|R_i(0)\|`, are both below
 the tolerance (a row whose :math:`\|R_i(0)\|` is zero or not finite, such as
 that of a rate that divides by the temperature, is measured against its residual at the
 start or, if larger, that of its linearisation at the zero field:
-:func:`_data_scales`). With an iterative linear solver
+:func:`_data_scales`); a residual at the round-off of its own terms is accepted too
+(:func:`round_off_norms`). With an iterative linear solver
 each member's Krylov solve stops by the true residual, the norm the loop
 measures (:func:`_member_options`). The zero-field residual carries the data of
 the problem (sources, Dirichlet values, the previous time level) in the residual's own
@@ -109,8 +110,8 @@ physics have different units (ampere and watt for Joule heating), so after
 Newton's method has stopped by the norm of the whole residual, each row is also
 checked against its own data: :math:`\|R_i(u)\| \le \mathrm{rtol}\,
 \|R_i(0)\|` (when :math:`\|R_i(0)\|` is zero or not finite, the scale is that
-of the segregated loop; or below ``absolute_tolerance``, 1e-10 when not
-given), measured with
+of the segregated loop; or below ``absolute_tolerance``, if given; or at the
+round-off of the row's own terms, :func:`round_off_norms`), measured with
 :func:`~omphys.infrastructure.fenicsx.blocks.block_norms`; a row that is not
 converged gets more Newton iterations (at most :data:`ROW_RETRIES` more runs,
 from the accepted state and without the continuation; a run that cannot
@@ -224,7 +225,12 @@ from omphys.infrastructure.fenicsx.level_support import Block, require_level
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
 from omphys.infrastructure.fenicsx.mixed import FieldView, MixedSteps, carry
 from omphys.infrastructure.fenicsx.near_nullspace import near_nullspace
-from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
+from omphys.infrastructure.fenicsx.nonlinear import (
+    NewtonFailedError,
+    NewtonSolver,
+    NewtonStatistics,
+    newton_options,
+)
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput, value_range
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
@@ -235,6 +241,7 @@ from omphys.infrastructure.fenicsx.state_elimination import (
     eliminate_states,
     stand_in,
 )
+from omphys.infrastructure.fenicsx.state_failure import with_state_faults
 from omphys.infrastructure.fenicsx.supports import RigidMotions, SupportCheck, supports_of_one
 from omphys.infrastructure.fenicsx.table_range import (
     CouplingTableMonitor,
@@ -264,6 +271,9 @@ _TINY = 1e-300
 
 ROW_RETRIES = 3
 """Extra Newton runs of a monolithic group whose rows are not all converged on their own."""
+
+ROUND_OFF = 1.0e-13
+"""Residual of a row, relative to the size of the terms it adds up, that is round-off."""
 
 AITKEN_LIMIT = 2.0
 """Bound on the magnitude of Aitken's relaxation factor: a near-zero denominator (two
@@ -912,6 +922,22 @@ class _Member:
         """
         return scale, floor
 
+    def round_off(self) -> float:
+        """Residual that is round-off of the terms in the member's own field, at its present."""
+        from dolfinx.fem.petsc import assign
+
+        assert self.newton is not None
+        problem = self.newton.problem
+        saved = self.u.x.array.copy()
+        if self.periodic is not None:
+            self.periodic.refresh()
+            copy_owned(self.unknown, self.u)
+        try:
+            assign(self.unknown, problem.x)
+            return round_off_norms(problem, problem.x, [problem.x.getLocalSize()])[0]
+        finally:
+            self.u.x.array[:] = saved
+
     def residual_norm(self, at_zero: bool = False, linearised: bool = False) -> float:
         """Norm of the residual (Dirichlet rows ``u - g``) at the current fields, or at u = 0.
 
@@ -1418,6 +1444,20 @@ class _Block:
             for u, values in zip(unknowns, saved, strict=True):
                 u.x.array[:] = values
 
+    def round_off(self) -> list[float]:
+        """Residual of each row that is round-off of its terms, at the current fields."""
+        from dolfinx.fem.petsc import assign
+
+        problem = self.newton.problem
+        unknowns = [m.u for m in self.members]
+        saved = [u.x.array.copy() for u in unknowns]
+        try:
+            assign(unknowns, problem.x)
+            return round_off_norms(problem, problem.x, [_owned(u) for u in unknowns])
+        finally:
+            for u, values in zip(unknowns, saved, strict=True):
+                u.x.array[:] = values
+
     def solve(self, rtol: float, atol: float, statistics: CouplingStatistics) -> None:
         """Solve the group from its current fields; every row converged on its own scale.
 
@@ -1425,7 +1465,8 @@ class _Block:
         finite, its residual at the start, as in the segregated loop
         (:func:`_row_scales`). That one vanishes as a transient step comes to rest, so
         a row that does not meet it is measured against its data too
-        (:func:`_data_scales`). The extra runs start from a state Newton's method
+        (:func:`_data_scales`), and accepted at the round-off of its own terms
+        (:func:`round_off_norms`). The extra runs start from a state Newton's method
         has already accepted, so they run without the continuation: one that
         fails (a line search that cannot reduce a residual at round-off) leaves
         the fields as they were and ends the retries.
@@ -1440,9 +1481,13 @@ class _Block:
         scales = _row_scales(zero, self.row_norms)
 
         def converged() -> bool:
-            return all(r <= rtol or n <= atol for r, n in zip(relative, norms, strict=True))
+            return all(
+                r <= rtol or n <= max(atol, least)
+                for r, n, least in zip(relative, norms, noise, strict=True)
+            )
 
         iterations = 0
+        noise = [0.0] * len(scales)
         norms: list[float] = []
         relative: list[float] = []
         continuation = self.newton.continuation
@@ -1463,6 +1508,8 @@ class _Block:
                 if not retry and not converged():
                     scales = _data_scales(scales, zero, lambda: self.row_norms(linearised=True))
                     relative = [n / scale for n, scale in zip(norms, scales, strict=True)]
+                if not converged():
+                    noise = self.round_off()
                 if converged():
                     break
                 if stuck:
@@ -1485,10 +1532,10 @@ class _Block:
         msg = (
             f"physics {self.labels} (monolithic): Newton's method stopped by the whole "
             f"residual, but not every physics' rows converged (relative residuals "
-            f"{listing}; solver.relative_tolerance {rtol:g}); try a smaller "
-            "solver.absolute_tolerance or coupling_strategy: segregated"
+            f"{listing}; solver.relative_tolerance {rtol:g}); try a larger "
+            "solver.relative_tolerance or coupling_strategy: segregated"
         )
-        raise SimulationError(msg)
+        raise NewtonFailedError(msg)
 
 
 def _row_scales(zero: Sequence[float], current: Callable[[], Sequence[float]]) -> list[float]:
@@ -1579,6 +1626,38 @@ def linearised_zero_norms(
     finally:
         for vector in (residual, own, product):
             vector.destroy()
+
+
+def round_off_norms(problem: Any, x: Any, sizes: Sequence[int]) -> list[float]:
+    r"""Norm of each row that is round-off of its terms at the state ``x``.
+
+    :data:`ROUND_OFF` times :math:`\|\sum_j |J_{ij}(u)|\,|u_j|\|`, the size of what the row
+    adds up, which cancels at the solution: no solve lowers a residual below that. It
+    follows the problem's own scale, as no fixed number does. Parameters as in
+    :func:`linearised_zero_norms`, and the same effects on ``problem``.
+    """
+    import numpy as np
+    from mpi4py import MPI
+
+    snes = problem.solver
+    size, total = x.copy(), x.duplicate()
+    matrix = None
+    try:
+        snes.computeJacobian(x, problem.A)
+        matrix = snes.getJacobian()[1].copy()  # what is factorised: the operator may be a shell
+        starts, columns, entries = matrix.getValuesCSR()
+        matrix.setValuesCSR(starts, columns, np.abs(entries))
+        matrix.assemble()
+        size.abs()
+        matrix.mult(size, total)
+        values = total.getArray(readonly=True)
+        squares = [float(np.dot(row, row)) for row in np.split(values, np.cumsum(sizes)[:-1])]
+        sums = x.comm.tompi4py().allreduce(np.array(squares), op=MPI.SUM)
+        return [ROUND_OFF * math.sqrt(float(value)) for value in sums]
+    finally:
+        for thing in (size, total, matrix):
+            if thing is not None:
+                thing.destroy()
 
 
 def _placeholder(context: FenicsxContext, rank: FieldRank, degree: int = 1) -> Any:
@@ -2271,8 +2350,9 @@ def solve_cluster(
                     kept.files.extend(found.files)
                     kept.quantities.extend(found.keep(instants[label]))
         except SimulationError as error:
+            said = with_state_faults(error, [m.context for m in members.values()])
             raise SimulationError(
-                f"coupled physics {', '.join(labels)}: {error}", error.location
+                f"coupled physics {', '.join(labels)}: {said}", error.location
             ) from error
     results: list[MemberResult] = []
     # A block's Newton iterations count once, with its first member.
@@ -2547,11 +2627,13 @@ def _iterate(
     changes: dict[str, float] = {}
 
     floors: dict[str, float] = {}
+    noise: dict[str, float] = {}
 
     def measure() -> None:
         """Set each residual relative to its scale."""
         for m in group:
-            scale, floors[m.label] = m.judged(scales[m.label], floor)
+            scale, least = m.judged(scales[m.label], floor)
+            floors[m.label] = max(least, noise.get(m.label, 0.0))
             residuals[m.label] = norms[m.label] / scale
 
     def converged() -> bool:
@@ -2577,6 +2659,7 @@ def _iterate(
                 start, zero, lambda: [m.residual_norm(linearised=True) for m in group]
             )
             scales = {m.label: scale for m, scale in zip(group, start, strict=True)}
+            noise = {m.label: m.round_off() for m in group}
             measure()
         statistics.iterations += 1
         statistics.residuals.update(residuals)

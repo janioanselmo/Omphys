@@ -196,6 +196,7 @@ BOUNDARY_CONDITIONS = (
         placement=Placement.ANY,
         title="Fixed support",
         synonyms=("clamped", "built-in", "anchor"),
+        symbol="fixed",
     ),
     BoundaryConditionType(
         Identifier("prescribed_displacement"),
@@ -207,6 +208,7 @@ BOUNDARY_CONDITIONS = (
         ),
         placement=Placement.ANY,
         synonyms=("roller", "symmetry", "imposed"),
+        symbol="guided",
     ),
     BoundaryConditionType(
         Identifier("traction"),
@@ -219,6 +221,7 @@ BOUNDARY_CONDITIONS = (
         ),
         with_essential=True,
         synonyms=("force", "load", "shear"),
+        symbol="force",
     ),
     BoundaryConditionType(
         Identifier("pressure"),
@@ -239,6 +242,7 @@ BOUNDARY_CONDITIONS = (
         ),
         with_essential=True,
         synonyms=("force", "load"),
+        symbol="pressure",
     ),
     BoundaryConditionType(
         Identifier("elastic_interface"),
@@ -491,10 +495,9 @@ PRESSURE_DIRECTION = PhysicsOption(
     "automatic",
     description=(
         "What a pressure does as the surface turns, in buckling steps and in modes with "
-        "prestress: previous: fixed keeps its direction (a dead load), follows_surface turns "
-        "with the surface, as the pressure of a fluid, and automatic is follows_surface in "
-        "buckling steps and fixed in the modes. For linear_elastic; the pressure on a "
-        "hyperelastic solid always follows the surface."
+        "prestress: previous: follows_surface (automatic too) turns with the surface, as the "
+        "pressure of a fluid, and fixed keeps its direction (a dead load). For linear_elastic; "
+        "the pressure on a hyperelastic solid always follows the surface."
     ),
     title="Direction of a pressure",
     choice_titles=(("fixed", "Fixed direction"), ("follows_surface", "Follows the surface")),
@@ -502,7 +505,8 @@ PRESSURE_DIRECTION = PhysicsOption(
 )
 """The ``pressure_direction`` option of both interfaces (ADR 0081).
 
-Its default depends on the step (:func:`follows_surface`)."""
+``automatic`` is ``follows_surface``, with a note in the steps where it counts
+(:func:`following_pressure_note`)."""
 
 MIXED_MODELS = ("linear_elastic", "incompressible_neo_hookean")
 """Material models the mixed formulation solves."""
@@ -826,13 +830,9 @@ def _prestressed(step: Step) -> bool:
 def follows_surface(setup: PhysicsSetup, step: Step) -> bool:
     """Whether a linear elastic setup has pressures that follow the surface in a step (ADR 0081).
 
-    Without a choice (``automatic``) they do in a buckling step, and keep their direction in
-    prestressed modes.
+    They do unless the model says ``fixed``, in buckling steps and in prestressed modes.
     """
-    if not _turns_a_pressure(setup, step):
-        return False
-    choice = setup.option(PRESSURE_DIRECTION.name)
-    return choice == "follows_surface" or (choice == "automatic" and isinstance(step, Buckling))
+    return _turns_a_pressure(setup, step) and setup.option(PRESSURE_DIRECTION.name) != "fixed"
 
 
 def pressure_direction_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
@@ -857,10 +857,8 @@ def fixed_pressure_warning(setup: PhysicsSetup, step: Step) -> str | None:
     if not _turns_a_pressure(setup, step) or follows_surface(setup, step):
         return None
     found = "natural frequencies" if _prestressed(step) else "load factors"
-    chosen = setup.option(PRESSURE_DIRECTION.name) == "fixed"
     return (
-        f"the pressure keeps its direction in the {found} of this step, as a dead load"
-        f"{'' if chosen else ' (the default of prestressed modes)'}. The "
+        f"the pressure keeps its direction in the {found} of this step, as a dead load. The "
         "pressure of a fluid turns with the surface, and a wall pressed from outside may then "
         "buckle under a lower load: a long thin pipe, at three quarters of the factor given here. "
         "For a pressure that turns with the surface: options: {pressure_direction: "
@@ -871,11 +869,19 @@ def fixed_pressure_warning(setup: PhysicsSetup, step: Step) -> str | None:
 def following_pressure_note(setup: PhysicsSetup, step: Step) -> str | None:
     """Return the note on a pressure that follows the surface because no choice was given.
 
-    The factors of such a model were those of a fixed direction up to version 1.6.0. The
-    validation says it and the run writes it to the manifest.
+    The factors and the frequencies of such a model were those of a fixed direction up to version
+    1.6.0. The validation says it and the run writes it to the manifest.
     """
     if setup.option(PRESSURE_DIRECTION.name) != "automatic" or not follows_surface(setup, step):
         return None
+    if _prestressed(step):
+        return (
+            "the pressure turns with the surface in the natural frequencies of this step, as that "
+            "of a fluid, the default. Versions up to 1.6.0 kept its direction, which gives other "
+            "frequencies: too high for a thin pipe pressed from outside, whose first one reaches "
+            "zero at three quarters of the load. options: {pressure_direction: follows_surface} "
+            "states the choice, and fixed gives the earlier frequencies (ADR 0081)"
+        )
     return (
         "the pressure turns with the surface in the load factors of this step, as that of a "
         "fluid, the default of a buckling step. Versions up to 1.6.0 kept its "

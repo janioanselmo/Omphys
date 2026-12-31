@@ -152,7 +152,9 @@ def test_what_is_already_there_says_so(catalog: Catalog) -> None:
     entries = everything(catalog, ModelDocument(text).data)
     assert _named(entries, "Boundary series").refusal == "it is already in the model"
     empty = everything(catalog, ModelDocument("schema_version: 1\nname: x\n").data)
-    assert _named(empty, "Verification").refusal == "needs a physics in the model"
+    assert (
+        _named(empty, "Compare with an expected value").refusal == "needs a physics in the model"
+    )
     assert _named(empty, "Heat transfer").available
 
 

@@ -361,6 +361,10 @@ class MixedMember(_Member):
             return 1.0
         return max(self._present())
 
+    def round_off(self) -> float:
+        """Zero: :meth:`residual_norm` knows its round-off."""
+        return 0.0
+
     def judged(self, scale: float, floor: float) -> tuple[float, float]:
         """Return no other scale nor floor: :meth:`residual_norm` is already relative."""
         del scale, floor

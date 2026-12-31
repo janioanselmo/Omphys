@@ -84,6 +84,7 @@ BOUNDARY_CONDITIONS = (
         description="No tangential electric field, n x E = 0: a lossless metal, or a symmetry "
         "plane that the field crosses at a right angle.",
         synonyms=("metal", "wall", "pec"),
+        symbol="wall",
     ),
     BoundaryConditionType(
         Identifier("perfect_magnetic_conductor"),
@@ -92,6 +93,7 @@ BOUNDARY_CONDITIONS = (
         description="No tangential magnetic field, n x H = 0: a symmetry plane that the field "
         "is parallel to.",
         synonyms=("symmetry", "pmc"),
+        symbol="wall",
     ),
     BoundaryConditionType(
         Identifier("port"),

@@ -123,6 +123,7 @@ BOUNDARY_CONDITIONS = (
             "components left out are zero."
         ),
         title="Wall (no slip)",
+        symbol="wall",
     ),
     BoundaryConditionType(
         Identifier("inlet_velocity"),
@@ -142,6 +143,7 @@ BOUNDARY_CONDITIONS = (
             "normal_velocity; a profile is an expression in the coordinates."
         ),
         synonyms=("inflow", "entrance"),
+        symbol="velocity",
     ),
     BoundaryConditionType(
         Identifier("outlet"),
@@ -176,6 +178,7 @@ BOUNDARY_CONDITIONS = (
         ),
         description="Normal stress: (-p I + mu (grad u + grad u^T)) n = -p0 n.",
         synonyms=("inlet", "outlet", "open boundary"),
+        symbol="pressure",
     ),
     BoundaryConditionType(
         Identifier("symmetry"),
@@ -183,6 +186,7 @@ BOUNDARY_CONDITIONS = (
         (),
         description="Symmetry plane: no normal velocity, no tangential traction.",
         synonyms=("mirror",),
+        symbol="guided",
     ),
     BoundaryConditionType(
         Identifier("slip"),
@@ -191,6 +195,7 @@ BOUNDARY_CONDITIONS = (
         description="Frictionless wall: no normal velocity, no tangential traction.",
         title="Wall (slip)",
         synonyms=("frictionless",),
+        symbol="guided",
     ),
     BoundaryConditionType(
         Identifier("pressure_point"),
@@ -206,6 +211,7 @@ BOUNDARY_CONDITIONS = (
         with_essential=True,
         title="Pressure at a point",
         synonyms=("reference", "pin"),
+        symbol="value",
     ),
 )
 

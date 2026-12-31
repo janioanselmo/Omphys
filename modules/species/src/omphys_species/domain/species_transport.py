@@ -393,6 +393,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
             description="Fixed concentration, on outer boundaries or interfaces.",
             placement=Placement.ANY,
             synonyms=("prescribed", "dissolved"),
+            symbol="concentration",
         ),
         BoundaryConditionType(
             Identifier("molar_flux"),
@@ -446,6 +447,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
             ),
             placement=Placement.OUTER,
             synonyms=("outlet", "exit"),
+            symbol="flux",
         ),
         BoundaryConditionType(
             Identifier(PARTITION),

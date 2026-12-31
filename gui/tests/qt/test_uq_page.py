@@ -94,10 +94,10 @@ def ready(window: MainWindow) -> ModelDocument:
 
 
 def test_the_form_writes_the_study(window: MainWindow, qtbot: QtBot) -> None:
-    panel, tab = window.study_panel, window.view_tabs.indexOf(window.study_panel)
-    assert not window.view_tabs.isTabVisible(tab)
+    panel, tab = window.study_panel, window.results_pages.indexOf(window.study_panel)
+    assert not window.results_pages.isTabVisible(tab)
     assert window.new_study()
-    assert window.view_tabs.isTabVisible(tab) and window.view_tabs.currentWidget() is panel
+    assert window.results_pages.isTabVisible(tab) and window.page is panel
     assert not panel.run_button.isEnabled()
     checked(window, qtbot, "at least two")
     assert not panel.run_button.isEnabled()
@@ -144,7 +144,7 @@ def test_the_form_writes_the_study(window: MainWindow, qtbot: QtBot) -> None:
     assert not window.errors  # type: ignore[attr-defined]
     window.new_model()
     assert window.asked == ["uq.yaml"]  # type: ignore[attr-defined]
-    assert not window.view_tabs.isTabVisible(tab)
+    assert not window.results_pages.isTabVisible(tab)
 
 
 def test_the_study_follows_the_model(window: MainWindow, qtbot: QtBot) -> None:
@@ -201,7 +201,7 @@ def test_a_study_runs_and_shows_its_indices(
 def test_a_finished_study_is_opened_with_its_samples(window: MainWindow) -> None:
     assert window.open_results(DATA / "wall_morris" / "uq.json")
     panel = window.study_panel
-    assert window.view_tabs.currentWidget() is panel and panel.study is None
+    assert window.page is panel and panel.study is None
     assert panel.indices.results is not None and panel.indices.results.method == "morris"
     assert len(panel.samples.points) == 16
     bars = panel.indices.bars.bars

@@ -35,6 +35,7 @@ UI hints (ADR 0036 §3), optional: ``x-omphys-group`` (a heading) and ``x-omphys
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -65,6 +66,7 @@ from omphys_gui.model.transforms import (
     WAY,
     WAYS,
     applies,
+    axes,
     change_directions,
     change_way,
     dimension,
@@ -90,6 +92,10 @@ TREE_CHILDREN: Mapping[str, tuple[str, ...]] = {
     "studies": ("steps",),
 }
 """Lists an entry of a section shows as nodes of the tree, not in its form."""
+
+
+_COMPONENTS = ("x", "y", "z", "r")
+"""The axes that the components of a vector are named after."""
 
 
 class _Remove:
@@ -226,6 +232,9 @@ class FieldSpec:
         The keys of the model that such a field edits: their problems are shown at it.
     buttons : tuple of EntryButton, optional
         For a ``GROUP`` of entries, the one that adds one; for an entry, the one that removes it.
+    given : str, optional
+        What applies while the field is empty and comes from elsewhere: the value that a material
+        has in the library.
     rename : callable, optional
         For a table of names, what gives a row another name, wherever the model has it.
     """
@@ -255,6 +264,7 @@ class FieldSpec:
     shown: Any = None
     holds: tuple[KeyPath, ...] = ()
     buttons: tuple[EntryButton, ...] = ()
+    given: str = ""
     rename: Callable[[ModelDocument, Any, str], None] | None = field(default=None, compare=False)
 
     def say(self, choice: Any) -> str:
@@ -378,6 +388,8 @@ def form_at(
         )
         if not any(spec.key == "type" for spec in specs):
             specs = (_variant_field(_type_field(path), variants), *specs)
+    if path[:1] == ("physics",) and len(path) > 2:
+        specs = _in_space(specs, axes(_space(data)), value)
     if path[:1] == ("physics",) and len(path) == 2:
         rare = {"options"} if _in_time(data) else {"options", "initial"}
         specs = tuple(
@@ -385,6 +397,25 @@ def form_at(
             for spec in specs
         )
     return FormSpec(path, title, _first_line(schema.get("description", "")), specs)
+
+
+def _in_space(
+    specs: tuple[FieldSpec, ...], space: Sequence[str], value: Any
+) -> tuple[FieldSpec, ...]:
+    """Leave out the components of a vector along axes that the model's space does not have.
+
+    A component is a field whose name ends in an axis and that has another like it. One that is
+    in the model stays, for the check says that it has no use there and it is to be removed.
+    """
+    present = value if isinstance(value, Mapping) else {}
+    ends = {spec.key: spec.key.rpartition("_") for spec in specs}
+    count = Counter(prefix for prefix, _, axis in ends.values() if axis in _COMPONENTS)
+
+    def foreign(key: str) -> bool:
+        prefix, _, axis = ends[key]
+        return axis in _COMPONENTS and axis not in space and bool(prefix) and count[prefix] > 1
+
+    return tuple(spec for spec in specs if spec.key in present or not foreign(spec.key))
 
 
 def _in_time(data: Any) -> bool:

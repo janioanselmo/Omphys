@@ -9,10 +9,12 @@ each physics reads and the shapes of
 `geometry.source`, so an editor also completes and checks those keys. Omphys keywords
 (`x-omphys-unit`, `x-omphys-dimension`, `x-omphys-varies-in`, `x-omphys-picks`, `x-omphys-advanced`,
 `x-omphys-title`, `x-omphys-titles`, `x-omphys-areas`, `x-omphys-synonyms`,
-`x-omphys-placement`, `x-omphys-needed-by`, `x-omphys-primitives`,
+`x-omphys-placement`, `x-omphys-symbol`, `x-omphys-needed-by`, `x-omphys-primitives`,
 `x-omphys-boundary-flows`, `x-omphys-read-flags`, `x-omphys-flux-forms`, bounds) carry what JSON
 Schema cannot; they are
-generated from the modules (`omphys.application.dto.complete_schema`).
+generated from the modules (`omphys.application.dto.complete_schema`). `x-omphys-symbol`, on a boundary
+condition, is the symbol a drawing of the model shows where it is (`fixed`, `force`, `temperature`...);
+without it, the symbol is that of `x-omphys-kind`.
 
 Physical values are text with a unit (`"5 mm"`, `"25 W/(m^2*K)"`, `"37 degC"`);
 a bare number is dimensionless. A lone `degC` is an absolute temperature.
@@ -1292,6 +1294,14 @@ level, add `absolute_tolerance` (both apply: `absolute + tolerance * max`).
 `time_steps_rejected`, `time_steps_failed` and the smallest and largest
 accepted steps, `time_step_min_s` and `time_step_max_s`.
 
+Steps also end where the data of the step bend or jump in time: the points of a table, and the
+instants of `if`, `abs`, `min` and `max` in an expression of `t`. At most 200 are taken for each value,
+the ones that change it most first; the validation warns if more than 5 % of its range is left out. A
+smooth pulse, such as `exp(-((t - 14[s])/1[s])^2)`, has no such instant: set `max_step`. A fixed step
+does not move, and the validation warns when it is too long for the data. The time of each transient
+step starts at `span.start` (0 s if left out), not at the end of the step before; a note says so when
+both read the same value.
+
 ## Solver settings
 
 Each step may set `solver:`; omitted keys keep their defaults.
@@ -1301,7 +1311,7 @@ Each step may set `solver:`; omitted keys keep their defaults.
 | `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which gets the rigid-body motions of a solid's displacement as near-null space, or flexible GMRES where the matrix is not symmetric, ADR 0084; GMRES for the block system of a monolithic group; for a flow, [see below](#iterative-solver-of-a-flow)) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
 | `fieldsplit` | | With `linear_solver: fieldsplit` only: `type` and `blocks`, below |
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
-| `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver (`1e-10` when not given) |
+| `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver where the matrix is symmetric, and the floor of each physics' check in a coupled group; none of them has one when it is not given (until 1.6.0 it was `1e-10`, which left small fields unsolved) |
 | `max_iterations` | `25` | Newton iterations per solve (per time step in a transient step) |
 | `line_search` | `backtracking` | `backtracking` shortens each Newton step until the residual falls (PETSc `bt`); `basic` always takes the full step |
 
@@ -1336,7 +1346,9 @@ slab with `D = 1e-9 m^2/s`, whose residual starts near 1e-11 mol/s and which
 it accepted without iterating (until 09/12/2026 the default was `1e-10`). Set
 it only knowing the residual's scale; if Newton stops by it after iterating
 while the residual fell by less than 1e-4, the run warns (`RuntimeWarning`)
-that it is loose for the problem.
+that it is loose for the problem. The iterative linear solver and the checks of a
+coupled group follow the same rule; a physics whose residual is at the round-off
+of its own terms is accepted.
 
 ### Iterative solver of a flow
 
@@ -1530,12 +1542,12 @@ physics:
     options: {pressure_direction: fixed}
 ```
 
-- `follows_surface` (the default in a `buckling` step): it turns with the surface, as the pressure of a fluid.
-- `fixed` (the default in modes with `prestress: previous`): it keeps its direction, as a dead load. The factor
-  may be too high for a wall under a fluid: a long thin pipe pressed from outside buckles at `3 E' I / R³`, and
+- `follows_surface` (the default): it turns with the surface, as the pressure of a fluid.
+- `fixed`: it keeps its direction, as a dead load. The factor and the frequencies may be too high for a wall under a
+  fluid: a long thin pipe pressed from outside buckles, and its first frequency reaches zero, at `3 E' I / R³`, and
   `fixed` gives `4 E' I / R³`. `omphys validate` and the run warn of it. Versions up to 1.6.0 had only this one.
 
-Without the option (`automatic`) each step takes its default, and the run says which.
+Without the option (`automatic`) the pressure follows the surface, and the validation and the run say so in a note.
 
 `follows_surface` needs a uniform pressure on a closed surface, or on one whose edges are held or on planes of symmetry.
 Otherwise the run stops and says so: put the pressure on the whole surface that is under it, or choose `fixed`. For a
@@ -1716,13 +1728,14 @@ views:
 | Type | Keys |
 | --- | --- |
 | all but `table` | `field`; optional `physics`, `study`, `step` (from 1), `component` (`x`, `y`, `z`; default: the magnitude), and `time` or `mode` |
-| `picture` | `cut` (`type: clip` or `slice`, `normal`, `position` from 0 to 1 along it), `deformed` (the scale of the displacement), `arrows`, `streamlines`, `equal_values` (how many, 1 to 50), `same_colours` (one range of colours for all the instants), `camera` (`position`, `target`, `up`, from the centre of the geometry, in lengths of its diagonal) |
-| `line` | `along: x` (through the middle), or `from` and `to`; `points` (201), `as_table`, `same_colours` (one range of values for all the instants) |
+| `picture` | `cut` (`type: clip` or `slice`, `normal`, `position` from 0 to 1 along it), `deformed` (the scale of the displacement), `arrows`, `streamlines`, `equal_values` (how many, 1 to 50), `same_colours` (one range of colours for all the instants), `pictures_per_second` (how fast they play at most, 1 to 30; default 10), `camera` (`position`, `target`, `up`, from the centre of the geometry, in lengths of its diagonal) |
+| `line` | `along: x` (through the middle), or `from` and `to`; `points` (201), `as_table`, `same_colours` (one range of values for all the instants), `pictures_per_second` |
 | `probes` | `probe`, a line probe; without it, the point probes over time; `as_table` |
 | `table` | `table`: `boundary_quantities`, `region_quantities`, `modes`, `modal_masses` or `probes` |
 
 A name that the results do not have is not an error of the model: the interface says it when the view is
-opened. Omphys 1.5.0 and older refuse a file with `views`; take the block out for them.
+opened. Omphys 1.5.0 and older refuse a file with `views`; take the block out for them. 1.6.0 refuses
+`pictures_per_second`.
 
 ## Output
 
@@ -2291,7 +2304,7 @@ A physics may offer choices among named alternatives, made once per setup under
 | `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
 | `solid_mechanics_plane_stress` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (thin plate, out-of-plane stretch from $S_{33} = 0$) |
 | `solid_mechanics`, `solid_mechanics_plane_stress` | `stress_field` | `continuous` (stresses projected onto continuous Lagrange elements of the displacement's degree), `discontinuous` (discontinuous Lagrange of one degree less, cell by cell: keeps the stress jump between materials) |
-| `solid_mechanics`, `solid_mechanics_plane_stress` | `pressure_direction` | `automatic` (default: `follows_surface` in buckling steps, `fixed` in prestressed modes), `fixed`, `follows_surface`: what a `pressure` does as the surface turns, in [buckling steps](#buckling-steps) and prestressed modes of `linear_elastic` (ADR 0081). On a hyperelastic solid it always follows the surface |
+| `solid_mechanics`, `solid_mechanics_plane_stress` | `pressure_direction` | `automatic` (default: `follows_surface`, with a note), `fixed`, `follows_surface`: what a `pressure` does as the surface turns, in [buckling steps](#buckling-steps) and prestressed modes of `linear_elastic` (ADR 0081). On a hyperelastic solid it always follows the surface |
 
 ```yaml
 physics:
@@ -3009,8 +3022,8 @@ at its end, and each Crank-Nicolson start-up half-step at its own end). One that
 field of another physics (species: `concentration`) is interpolated before each solve. An
 initial value in space is interpolated once, at the start of the step. In a
 stationary step `t` is the end of the previous step of the study, or 0 s, for
-fixed values too. Long tables in a coordinate or a field become long chains of
-conditions, which take longer to compile; tables in time do too, for now.
+fixed values too. Long tables, in time too, take longer to compile, the first time only: about
+12 s for 500 points and 1 min for 2000.
 `extrapolation: error` works only for tables in time, whose range `omphys
 validate` checks; a table in a coordinate or a field must hold its end values
 (`constant`), or `omphys validate` refuses it.

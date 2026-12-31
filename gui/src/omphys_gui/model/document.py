@@ -162,6 +162,23 @@ class ModelDocument:
         with file.open(encoding="utf-8", newline="") as stream:  # keep the file's line ends
             return cls(stream.read(), file)
 
+    @classmethod
+    def recovered(cls, text: str, path: Path | None, saved_text: str) -> ModelDocument:
+        """Return a model as it was before a crash: changed, and not saved.
+
+        Parameters
+        ----------
+        text : str
+            Its text.
+        path : Path or None
+            Its file, which is not read nor written here.
+        saved_text : str
+            What the file has now.
+        """
+        document = cls(text, path)
+        document._saved_text = saved_text if path is not None else ""
+        return document
+
     def save(self, path: str | Path | None = None) -> Path:
         """Write the text to ``path``, or to the file it came from: whole, or not at all.
 
@@ -189,6 +206,11 @@ class ModelDocument:
     def modified(self) -> bool:
         """Whether the text differs from the file (always, for a model never saved)."""
         return self.path is None or self._text != self._saved_text
+
+    @property
+    def saved_text(self) -> str:
+        """The text its file had when it was last read or saved; empty without a file."""
+        return self._saved_text
 
     @property
     def untouched(self) -> bool:

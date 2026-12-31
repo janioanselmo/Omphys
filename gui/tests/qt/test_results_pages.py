@@ -48,7 +48,7 @@ def test_the_line_plot_follows_the_controls(view: ResultsView, qtbot: QtBot) -> 
     ]
     assert page.panel.drawn
     assert page.panel.axes.get_xlabel() == "distance along the line (m)"
-    assert page.panel.axes.get_ylabel() == "displacement magnitude (mm)"
+    assert page.panel.axes.get_ylabel() == "displacement (mm)"
     page.line_box.setCurrentIndex(2)
     view.component_box.setCurrentIndex(2)
     qtbot.waitUntil(
@@ -184,14 +184,14 @@ def test_the_steps_play_with_one_range(view: ResultsView, qtbot: QtBot) -> None:
     new = list(dict.fromkeys(steps[:11]))
     assert new == [10, *range(len(new) - 1)]  # after the last one, the first
     assert len(ends) == 1
-    assert "Over all steps: 20 to 70 \N{DEGREE SIGN}C" in view.status.text()
+    assert "Over all steps: 20 to 70 \N{DEGREE SIGN}C" in view.status.toolTip()
     view.time_slider.setValue(4)
     wait(qtbot, view)
     assert view.frame_box.currentText() == "t = 240 s"
     qtbot.wait(100)
     assert view.frame_box.currentIndex() == 4  # it does not go on
     view.fixed_box.setChecked(False)
-    assert "Over all steps" not in view.status.text()
+    assert "Over all steps" not in view.status.toolTip()
 
 
 def test_a_step_that_is_lost_does_not_stop_the_animation(

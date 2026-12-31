@@ -18,6 +18,7 @@ import pytest
 from omphys_gui.model.graphics import check_graphics
 from omphys_gui.model.plots import probe_plot, probe_series, read_probes
 from omphys_gui.model.results import Frame, ResultField, ResultsError, open_results
+from omphys_gui.view3d.bar import bar_texts
 from omphys_gui.view3d.paint import DARK, LIGHT, Paint
 from omphys_gui.view3d.results import (
     COLOUR_MAP,
@@ -30,6 +31,7 @@ from omphys_gui.view3d.results import (
     automatic_scale,
     colour_limits,
     load_frame,
+    outline,
     plane_position,
     sample_line,
     scan_range,
@@ -58,6 +60,21 @@ def _field(run: str, name: str) -> ResultField:
 def _last(run: str, name: str) -> tuple[Any, ResultField]:
     field = _field(run, name)
     return load_frame(field, field.frames[-1]), field
+
+
+def test_a_field_that_jumps_shows_the_edges_of_the_solid_and_not_of_its_cells() -> None:
+    """Each cell has points of its own then, equal but for their last digit."""
+    import pyvista as pv
+
+    block = pv.ImageData(dimensions=(4, 4, 4), spacing=(0.1, 0.1, 0.1)).to_tetrahedra()
+    apart = block.separate_cells()
+    apart.points = apart.points * (1 + 1e-15 * (np.arange(apart.n_points) % 3)[:, None])
+    assert apart.n_points > block.n_points
+    joined, split = outline(block), outline(apart)
+    assert joined.n_cells == split.n_cells == 12 * 3
+    assert split.length == pytest.approx(joined.length)
+    places = apart.points[split["omphys_point"]]
+    assert places == pytest.approx(split.points, abs=1e-9)
 
 
 def test_heat_values_are_the_manifests() -> None:
@@ -264,9 +281,9 @@ def _draw(field: ResultField, display: Display) -> tuple[Any, ResultsScene]:
         attach_displacement(mesh, field)
     scene.show(mesh, field, display)
     image = np.asarray(plotter.screenshot(return_img=True))[..., :3].copy()
-    bars = list(plotter.scalar_bars.keys())
+    texts = bar_texts(plotter)
     plotter.close()
-    assert bars == [scene.title]
+    assert texts[-1] == scene.title
     return image, scene
 
 
@@ -376,11 +393,11 @@ def test_the_colour_bar_has_its_own_room(size: tuple[int, int], dpi: int) -> Non
     plotter.render()
     image = np.asarray(plotter.screenshot(return_img=True))[..., :3]
     plotter.close()
-    height, width = image.shape[:2]
-    middle = image[:, width // 2 - 20 * dpi // 72 : width // 2 + 20 * dpi // 72]
-    drawn = (middle < 250).any(axis=(1, 2))
+    height = image.shape[0]
+    drawn = (image < 250).any(axis=(1, 2))
     starts = np.flatnonzero(np.diff(np.concatenate(([0], drawn.astype(int)))) == 1)
-    assert len(starts) == 4  # the geometry, the title, the number in the middle and the bar
+    # The geometry, the title, the numbers and the bar, with its marks apart from it or not.
+    assert len(starts) in (4, 5)
     assert starts[1] > height - 90 * dpi / 72
 
 
@@ -407,8 +424,8 @@ def test_a_face_has_the_colour_of_its_value(view: tuple[float, ...], paint: Pain
     ResultsScene(plotter, paint=paint).show(mesh, field, Display())
     plotter.view_vector(view)
     assert EDGES_ACTOR in plotter.actors
-    (bar,) = plotter.scalar_bars.values()
-    assert bar.GetLookupTable().GetTableRange() == pytest.approx((0.0, 0.8))  # not the edges'
+    *_, low, high, _title = bar_texts(plotter)
+    assert (low, high) == ("0", "0.8")  # not the edges'
     image = np.asarray(plotter.screenshot(return_img=True))[..., :3].astype(int)
     plotter.close()
     least = np.array(pv.LookupTable(COLOUR_MAP).map_value(0.0, opacity=False))

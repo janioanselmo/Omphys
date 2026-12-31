@@ -53,10 +53,12 @@ from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.freecad import Choice
 from omphys_gui.model.geometry import Pick, PreviewOutcome, Proposal
 from omphys_gui.model.library import library_materials
+from omphys_gui.model.mesh_check import compare
 from omphys_gui.model.plots import MAX_CURVES, Curve, Plot
-from omphys_gui.model.results import open_results
+from omphys_gui.model.results import RunResults, open_results
 from omphys_gui.model.run import EngineSettings
 from omphys_gui.model.search import Entry
+from omphys_gui.model.steps import Step
 from omphys_gui.model.uq import Bars
 from omphys_gui.model.validation import Finding, Severity
 from omphys_gui.qt.faces import FacesDialog
@@ -65,6 +67,7 @@ from omphys_gui.qt.freecad import DocumentDialog
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.materials import MaterialDialog
+from omphys_gui.qt.mesh_check import MeshCheckDialog
 from omphys_gui.qt.old_versions import Actions, OldVersionsDialog
 from omphys_gui.qt.panels import SEVERITY_MARKS, letter_points, paint_of, severity_colour
 from omphys_gui.qt.plot import PlotPanel, soft_colour
@@ -323,7 +326,7 @@ def test_the_forms_of_shapes_have_names_and_labels(window: MainWindow) -> None:
 
 
 def _areas(window: MainWindow) -> list[QWidget]:
-    return [window.model_panel, window.settings, window.view_tabs, window.problems, window.log]
+    return [window.model_panel, window.settings, window.middle, window.problems, window.log]
 
 
 @pytest.mark.parametrize(
@@ -372,7 +375,7 @@ def test_the_yaml_tab_lets_the_focus_go(window: MainWindow, qtbot: QtBot) -> Non
 
 # ---------------------------------------------------------------------- results, sweep, study
 def _results(window: MainWindow, folder: Path) -> list[QWidget]:
-    window.view_tabs.setCurrentWidget(window.results_view)
+    window.go_to_step(Step.RESULTS)
     window.results_view.open(DATA / "ramped_wall")
     pages = window.results_view.pages
     return [pages.widget(i) for i in range(pages.count())]
@@ -424,6 +427,15 @@ def _old_versions(folder: Path) -> QDialog:
     return dialog
 
 
+def _mesh_check() -> MeshCheckDialog:
+    """Return the check of a mesh with its answer: the table and all the buttons of that moment."""
+    results = open_results(DATA / "heated_plate")
+    second = {**results.manifest, "mesh": {"cells": 1240}}
+    dialog = MeshCheckDialog()
+    dialog.show_comparison(compare(results, RunResults(results.folder, second, ())), again=True)
+    return dialog
+
+
 DIALOGS: dict[type[QDialog], Callable[[Path], QDialog]] = {
     DocumentDialog: lambda folder: DocumentDialog(
         [Choice("Plate", "solid", "Plate", True), Choice("Old", "solid", "Old", False, "refused")],
@@ -433,6 +445,7 @@ DIALOGS: dict[type[QDialog], Callable[[Path], QDialog]] = {
     FacesDialog: lambda folder: FacesDialog(_proposals(), _proposals()[0][1], ()),
     InterfacesDialog: lambda folder: InterfacesDialog([("a", "b"), ("b", "c")], (), [("a", "b")]),
     MaterialDialog: lambda folder: MaterialDialog(library_materials(folder)),
+    MeshCheckDialog: lambda folder: _mesh_check(),
     OldVersionsDialog: lambda folder: _old_versions(folder),
     SearchDialog: lambda folder: SearchDialog(
         [Entry("physics", "Heat", "Physics"), Entry("physics", "Flow", "Physics", refusal="no")]

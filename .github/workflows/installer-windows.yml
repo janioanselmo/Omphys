@@ -407,7 +407,10 @@ jobs:
         run: |
           $env:WSL_UTF8 = '1'
           wsl.exe --version
-          wsl.exe --update
+          foreach ($wait in 0, 30, 90) { # Microsoft's server refuses now and then (403)
+            Start-Sleep $wait
+            try { wsl.exe --update; break } catch { if ($wait -eq 90) { throw } }
+          }
           wsl.exe --version
           wsl.exe --list --verbose
           exit 0
@@ -497,7 +500,10 @@ jobs:
         shell: powershell
         run: |
           $env:WSL_UTF8 = '1'
-          wsl.exe --update
+          foreach ($wait in 0, 30, 90) { # Microsoft's server refuses now and then (403)
+            Start-Sleep $wait
+            try { wsl.exe --update; break } catch { if ($wait -eq 90) { throw } }
+          }
           wsl.exe --version
           exit 0
       - name: Install it with the button's code
@@ -562,7 +568,10 @@ jobs:
           foreach ($name in "Omphys-$env:OLD_ENGINE.wsl", "Omphys-$env:OLD_ENGINE-SHA256SUMS.txt", 'Install-Omphys.ps1') {
             curl.exe --fail --location --silent --show-error --retry 3 --output "engine\$name" "$from/$name"
           }
-          wsl.exe --update
+          foreach ($wait in 0, 30, 90) { # Microsoft's server refuses now and then (403)
+            Start-Sleep $wait
+            try { wsl.exe --update; break } catch { if ($wait -eq 90) { throw } }
+          }
       - name: Update
         timeout-minutes: 25 # it takes 4 to 11; a step that hangs must leave its log
         env:

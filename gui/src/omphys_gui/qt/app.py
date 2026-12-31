@@ -39,6 +39,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"({check.seconds:.1f} s)")
         return 0 if check.ok else 1
 
+    from omphys_gui.qt import recovery
     from omphys_gui.qt.main_window import MainWindow, application
     from omphys_gui.qt.old_versions import offer_at_start
 
@@ -49,6 +50,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         window.show_start()
     window.show()
+    copies = recovery.copies_folder()
+    recovery.StudyRecovery(window, copies.with_name("unsaved-studies")).start()
+    recovery.Recovery(window, copies).start()  # its line comes first
 
     def tell_the_rest() -> None:
         offer_at_start(window, window.engine_settings, then=window.updates.start)

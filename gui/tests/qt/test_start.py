@@ -117,14 +117,14 @@ def test_the_last_models_are_offered_without_looking_for_their_files(
 def test_the_page_is_used_with_the_keyboard(window: MainWindow, qtbot: QtBot) -> None:
     window.activateWindow()
     page = window.start_page
-    cards = list(page.cards.values())
+    cards = [page.guided, *page.cards.values()]
     assert window.focusWidget() is cards[0]
     seen = []
     for _ in cards:
         seen.append(window.focusWidget())
         qtbot.keyClick(window.focusWidget(), Qt.Key.Key_Tab)
     assert seen == cards
-    qtbot.keyClick(cards[1], Qt.Key.Key_Space)
+    qtbot.keyClick(cards[2], Qt.Key.Key_Space)
     assert window.document.value(("geometry", "space")) == "2d_axisymmetric"
 
 
@@ -134,7 +134,7 @@ def test_each_space_has_its_own_drawing(window: MainWindow) -> None:
 
 
 def test_each_card_says_its_name_and_what_it_is_about(window: MainWindow) -> None:
-    for card in window.start_page.cards.values():
+    for card in (window.start_page.guided, *window.start_page.cards.values()):
         assert card.accessibleName() and card.accessibleDescription()
 
 
@@ -151,7 +151,7 @@ def test_no_card_is_cut_or_out_of_the_page(
     QApplication.processEvents()
     page._arrange()
     QApplication.processEvents()
-    for card in page.cards.values():
+    for card in (page.guided, *page.cards.values()):
         assert card.width() >= card.sizeHint().width()
         assert card.height() >= card.sizeHint().height()
     cards = list(page.cards.values())

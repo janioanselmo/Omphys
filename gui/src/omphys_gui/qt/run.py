@@ -93,6 +93,16 @@ class RunWorker(QObject):
             self.cancelled = True
             self._run.cancel()
 
+    def wait(self, timeout: float) -> bool:
+        """Wait for a run that was stopped; return whether it has ended."""
+        if self._run is None:
+            return True
+        try:
+            self._run.wait(timeout)
+        except Exception:  # noqa: BLE001 (it goes on, or how it failed: the caller cannot help)
+            return not self._run.running
+        return True
+
     def _follow(self, run: EngineRun) -> None:
         try:
             for item in run:
