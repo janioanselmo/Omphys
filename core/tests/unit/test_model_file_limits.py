@@ -73,17 +73,3 @@ def test_a_mesh_is_opened_without_the_options_beside_it(tmp_path: Path) -> None:
     assert Path(copy).parent != tmp_path
     assert content == mesh.read_bytes()
     assert beside == ["mesh.msh"]
-
-
-def test_gmsh_runs_no_options_beside_a_mesh(tmp_path: Path) -> None:
-    gmsh = pytest.importorskip("gmsh", exc_type=ImportError)
-    mesh, written = tmp_path / "part.msh", tmp_path / "written.txt"
-    mesh.write_text(MESH)
-    mesh.with_name("part.msh.opt").write_text(f'Printf("x") > "{written.as_posix()}";\n')
-    gmsh.initialize()
-    try:
-        gmsh.option.setNumber("General.Terminal", 0)
-        open_mesh(gmsh, mesh)
-    finally:
-        gmsh.finalize()
-    assert not written.exists()

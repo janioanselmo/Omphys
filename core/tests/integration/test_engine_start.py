@@ -39,3 +39,23 @@ def test_no_options_are_read_from_the_folder_of_the_run(tmp_path: Path) -> None:
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout.split() == ["False", "False", "False"]
+
+
+MESH = "$MeshFormat\n4.1 0 8\n$EndMeshFormat\n"
+
+
+def test_gmsh_runs_no_options_beside_a_mesh(tmp_path: Path) -> None:
+    import gmsh
+
+    from omphys.infrastructure.gmsh.meshfile import open_mesh
+
+    mesh, written = tmp_path / "part.msh", tmp_path / "written.txt"
+    mesh.write_text(MESH)
+    mesh.with_name("part.msh.opt").write_text(f'Printf("x") > "{written.as_posix()}";\n')
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        open_mesh(gmsh, mesh)
+    finally:
+        gmsh.finalize()
+    assert not written.exists()
