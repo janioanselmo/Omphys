@@ -46,6 +46,8 @@ All notable changes to this project are documented here. The format follows
 - A unit that does not exist is refused with the one it resembles: `Mpa` (`MPa`), `kg/m3` (`kg/m^3`), `J/kgK` (`J/(kg*K)`),
   `ºC` (`degC`). `200 C`, which is 200 coulombs, and `5 W/mK` or `5 W/m^2 K` say what was read and what to write. Nothing is
   corrected in silence.
+- `omphys run` and `omphys mesh` warn about a shape that a `difference` takes away and that removes nothing, with its name
+  and region: a hole in the wrong place or unit passed without a word.
 
 ### Changed
 
