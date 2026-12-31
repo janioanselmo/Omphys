@@ -17,11 +17,16 @@ What it does now:
   (see [After a crash](#after-a-crash));
 - **starts** with a page that offers a new model by its space, a file, four examples that run and
   the models opened last (*File → Start page* comes back to it);
+- makes a complete model from **three questions** (the wide card of the start page): what you want
+  to know (how hot a part gets, how much it bends, how much current flows), its shape (a bar, a
+  round rod, a pipe) and its material. The model comes ready to run; its sizes and values have
+  names, under *Parameters*;
 - has a **gallery of examples** (*See all the examples* on the start page, or *File → Examples*):
   each with the picture of its result, its subject, its level and how long its first run took on the
   computer where it was measured. A click opens it as a new model, so the example itself never
-  changes; a line over the model says that it is complete, with the button that runs it. The pictures of bodies of revolution show the whole body; the results view shows the
-  half section that is solved;
+  changes; a line over the model says that it is complete, with the button that runs it. The
+  pictures of bodies of revolution show the whole body; the results view shows the half section
+  that is solved;
 - leads through the model in **six steps**, each with a sign of what it still lacks
   (see [The window](#the-window));
 - shows the model as a tree: the sections of the file, each material, physics, coupling,

@@ -133,6 +133,7 @@ from omphys_gui.model.validation import (
     with_preview,
 )
 from omphys_gui.qt import old_versions
+from omphys_gui.qt.assistant import AssistantPage
 from omphys_gui.qt.builder import BuilderPanel
 from omphys_gui.qt.engine_setup import EngineSetup, this_setup
 from omphys_gui.qt.faces import FacesDialog
@@ -440,8 +441,10 @@ class MainWindow(QMainWindow):
         self.start_page.example_requested.connect(self.open_example)
         self.start_page.recent_requested.connect(self.open_file)
         self.start_page.gallery_requested.connect(self.show_gallery)
+        self.start_page.guide_requested.connect(self.show_assistant)
         self.start_page.back_requested.connect(self.leave_start)
         self.gallery: GalleryPage | None = None
+        self.assistant: AssistantPage | None = None
         self._work = scroll
         self._pages = QStackedWidget(self)
         self._pages.addWidget(scroll)
@@ -842,7 +845,7 @@ class MainWindow(QMainWindow):
         self.statusBar().clearMessage()
         self._pages.setCurrentWidget(page)
         self.setWindowTitle("Omphys")
-        next(iter(page.cards.values())).setFocus(Qt.FocusReason.OtherFocusReason)
+        page.guided.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def show_gallery(self) -> None:
         """Show all the examples, in place of the start page; the page is made the first time."""
@@ -853,6 +856,38 @@ class MainWindow(QMainWindow):
             self._pages.addWidget(self.gallery)
         self.show_start()
         self._pages.setCurrentWidget(self.gallery)
+
+    def show_assistant(self) -> None:
+        """Show the three questions that make a model, in place of the start page."""
+        if self.assistant is None:
+            self.assistant = AssistantPage(self._library_here, self)
+            self.assistant.model_made.connect(self.take_model)
+            self.assistant.back_requested.connect(self.show_start)
+            self._pages.addWidget(self.assistant)
+        physics = self._catalog.physics({}) if self._catalog is not None else None
+        self.assistant.offer({offer.name for offer in physics} if physics is not None else None)
+        self.assistant.draw_again()
+        self.show_start()
+        self._pages.setCurrentWidget(self.assistant)
+        self.assistant.goals[self.assistant.goal].setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _library_here(self) -> tuple[LibraryMaterial, ...]:
+        """Return the materials that a new model, which has no file, can have."""
+        return library_materials(ModelDocument().base_folder)
+
+    def take_model(self, document: ModelDocument) -> bool:
+        """Show a model that was made complete, at its sizes and values."""
+        if not self.confirm_discard():
+            return False
+        self.set_document(document)
+        self.select_path((nodes.PARAMETERS,))
+        self._say_ready(
+            self.tr(
+                "Your model is complete: just run it. Omphys asks where to save it, makes the "
+                "mesh and shows the result. The sizes and values are in Parameters."
+            )
+        )
+        return True
 
     def leave_start(self) -> None:
         """Show the model in place of the start page."""
@@ -1455,7 +1490,9 @@ class MainWindow(QMainWindow):
             file_menu.addAction(action)
         self.start_action = QAction(self.tr("S&tart page"), self)
         self.start_action.setToolTip(
-            self.tr("A new model by its space, the examples and the last models")
+            self.tr(
+                "A new model by three questions or by its space, the examples, the last models"
+            )
         )
         self.start_action.triggered.connect(lambda _checked=False: self.show_start())
         file_menu.addAction(self.start_action)
