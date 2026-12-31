@@ -1540,12 +1540,12 @@ physics:
     options: {pressure_direction: fixed}
 ```
 
-- `follows_surface` (the default in a `buckling` step): it turns with the surface, as the pressure of a fluid.
-- `fixed` (the default in modes with `prestress: previous`): it keeps its direction, as a dead load. The factor
-  may be too high for a wall under a fluid: a long thin pipe pressed from outside buckles at `3 E' I / R³`, and
+- `follows_surface` (the default): it turns with the surface, as the pressure of a fluid.
+- `fixed`: it keeps its direction, as a dead load. The factor and the frequencies may be too high for a wall under a
+  fluid: a long thin pipe pressed from outside buckles, and its first frequency reaches zero, at `3 E' I / R³`, and
   `fixed` gives `4 E' I / R³`. `omphys validate` and the run warn of it. Versions up to 1.6.0 had only this one.
 
-Without the option (`automatic`) each step takes its default, and the run says which.
+Without the option (`automatic`) the pressure follows the surface, and the validation and the run say so in a note.
 
 `follows_surface` needs a uniform pressure on a closed surface, or on one whose edges are held or on planes of symmetry.
 Otherwise the run stops and says so: put the pressure on the whole surface that is under it, or choose `fixed`. For a
@@ -2302,7 +2302,7 @@ A physics may offer choices among named alternatives, made once per setup under
 | `solid_mechanics` | `formulation` | `displacement`, `mixed` (displacement and pressure, Taylor-Hood P2-P1, for nearly incompressible and incompressible materials: `poissons_ratio` up to 0.5; with `linear_elastic` or `incompressible_neo_hookean`, `discretization: {degree: 2}`, ADR 0037) |
 | `solid_mechanics_plane_stress` | `material_model` | `linear_elastic`, `saint_venant_kirchhoff`, `neo_hookean` (thin plate, out-of-plane stretch from $S_{33} = 0$) |
 | `solid_mechanics`, `solid_mechanics_plane_stress` | `stress_field` | `continuous` (stresses projected onto continuous Lagrange elements of the displacement's degree), `discontinuous` (discontinuous Lagrange of one degree less, cell by cell: keeps the stress jump between materials) |
-| `solid_mechanics`, `solid_mechanics_plane_stress` | `pressure_direction` | `automatic` (default: `follows_surface` in buckling steps, `fixed` in prestressed modes), `fixed`, `follows_surface`: what a `pressure` does as the surface turns, in [buckling steps](#buckling-steps) and prestressed modes of `linear_elastic` (ADR 0081). On a hyperelastic solid it always follows the surface |
+| `solid_mechanics`, `solid_mechanics_plane_stress` | `pressure_direction` | `automatic` (default: `follows_surface`, with a note), `fixed`, `follows_surface`: what a `pressure` does as the surface turns, in [buckling steps](#buckling-steps) and prestressed modes of `linear_elastic` (ADR 0081). On a hyperelastic solid it always follows the surface |
 
 ```yaml
 physics:
