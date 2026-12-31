@@ -117,6 +117,9 @@ TIME_ERROR_NOTE = (
 )
 """What ``mesh.adaptive`` does not control in a transient step (ADR 0071)."""
 
+MANY_STEPS = 10_000_000
+"""Instants of a transient step above which the validation warns: a step in the wrong unit."""
+
 ProblemPath = tuple[str | int, ...]
 """Where a problem is in the model, as keys and indices, e.g. ``("physics", "heat")``.
 
@@ -555,7 +558,8 @@ class SimulationModel:
         those of the rules that look at the whole model
         (:attr:`PhysicsInterface.model_rules` and :attr:`CouplingInterface.model_rules`),
         whose paths start at the root of the file, and what the time steps do not follow in the
-        data that change in time (:func:`~omphys.domain.time_data.time_findings`).
+        data that change in time (:func:`~omphys.domain.time_data.time_findings`), and time
+        steps too short for their interval.
         Errors make the model invalid (they are raised on construction); warnings and notes
         are for the validation report.
         """
@@ -564,7 +568,28 @@ class SimulationModel:
             + self._model_findings()
             + self._mesh_findings()
             + time_findings(self)
+            + self._step_findings()
         )
+
+    def _step_findings(self) -> tuple[Finding, ...]:
+        """Warn of a time step so short that its study would hardly end."""
+        found = []
+        for study in self.studies:
+            for index, step in enumerate(study.steps):
+                if not isinstance(step, Transient):
+                    continue
+                count = step.span.duration / step.span.step.si_value  # it may be infinite
+                if count <= MANY_STEPS:
+                    continue
+                msg = (
+                    f"study {study.name}, step {index + 1}: from {step.span.start} to "
+                    f"{step.span.end} there are {count:.3g} instants "
+                    f"{step.span.step} apart, which may never end; check span.step and span.end, "
+                    "and their units"
+                )
+                path = ("studies", str(study.name), "steps", index, "span", "step")
+                found.append(Finding(msg, path, Severity.WARNING))
+        return tuple(found)
 
     def _mesh_findings(self) -> tuple[Finding, ...]:
         """Say what the target of an adaptive mesh leaves out in a transient step (ADR 0071)."""

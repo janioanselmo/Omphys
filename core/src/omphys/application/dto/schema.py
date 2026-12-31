@@ -58,6 +58,21 @@ class OneOrList:
         return {"anyOf": [{"type": "string"}, listed], **said}
 
 
+def _not_a_flag(value: Any) -> Any:
+    """Refuse ``true`` and ``false``, which Python takes for 1 and 0."""
+    if isinstance(value, bool):
+        msg = f"expected a whole number, got {str(value).lower()}"
+        raise ValueError(msg)
+    return value
+
+
+WholeNumber = Annotated[int, BeforeValidator(_not_a_flag)]
+"""A whole number; ``true`` is not one."""
+
+SchemaVersion = Annotated[Literal[1], BeforeValidator(_not_a_flag)]
+"""The version of the format of the file."""
+
+
 NameList = Annotated[list[str], BeforeValidator(_as_list), OneOrList]
 """A list of names; a single name may be written without brackets."""
 
@@ -259,7 +274,7 @@ class PropertyDoc(_Strict):
     interpolation: Literal["linear"] = "linear"
     extrapolation: Literal["constant", "error"] = "constant"
     valid_for: dict[str, tuple[QuantityText, QuantityText]] = Field(default_factory=dict)
-    reference: str | None = None
+    reference: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="before")
     @classmethod
@@ -297,7 +312,7 @@ class PropertyDoc(_Strict):
 class MaterialFileDoc(_Strict):
     """A material library file (``data/materials/<field>/<name>.yaml``)."""
 
-    schema_version: Literal[1]
+    schema_version: SchemaVersion
     id: str
     name: str
     description: str = ""
@@ -400,8 +415,8 @@ class AdaptiveMeshDoc(_Strict):
     """
 
     target_energy_error: float = Field(gt=0, lt=1)
-    max_cells: int = Field(default=200_000, ge=1)
-    max_rounds: int = Field(default=20, ge=1)
+    max_cells: WholeNumber = Field(default=200_000, ge=1)
+    max_rounds: WholeNumber = Field(default=20, ge=1)
     marking: float = Field(default=0.5, gt=0, le=1)
 
 
@@ -418,7 +433,7 @@ class MeshDoc(_Strict):
     level: Literal["coarse", "normal", "fine", "very_fine"] | None = None
     max_size: QuantityText | None = None
     min_size: QuantityText | None = Field(default=None, json_schema_extra=ADVANCED)
-    geometric_order: int = Field(default=1, json_schema_extra=ADVANCED)
+    geometric_order: WholeNumber = Field(default=1, json_schema_extra=ADVANCED)
     cell_shape: Literal["simplex", "hypercube"] = Field(
         default="simplex", json_schema_extra=ADVANCED
     )
@@ -698,7 +713,7 @@ class SolverDoc(_Strict):
     linear_solver: Literal["direct", "iterative", "fieldsplit"] | None = None
     relative_tolerance: float | None = None
     absolute_tolerance: float | None = None
-    max_iterations: int | None = None
+    max_iterations: WholeNumber | None = None
     line_search: Literal["backtracking", "basic"] | None = None
     fieldsplit: FieldSplitDoc | None = None
 
@@ -779,7 +794,7 @@ class TransientDoc(_Strict):
         ),
     )
     solver: SolverDoc | None = Field(default=None, json_schema_extra=ADVANCED)
-    output_every: int = 1
+    output_every: WholeNumber = 1
     adaptive: AdaptiveDoc | None = Field(default=None, json_schema_extra=ADVANCED)
     coupling_strategy: CouplingStrategyName | None = Field(
         default=None, json_schema_extra=ADVANCED
@@ -1062,7 +1077,7 @@ class CoSimulationDoc(BaseModel):
 
     type: str
     study: str
-    step: int = 1
+    step: WholeNumber = 1
     interfaces: dict[str, CoSimulationInterfaceDoc] = Field(min_length=1)
 
 
@@ -1081,7 +1096,7 @@ class VerificationDoc(_Strict):
     solution: str | ExpressionDoc
     physics: str | None = None
     field: str | None = None
-    levels: int = 3
+    levels: WholeNumber = 3
 
 
 # --------------------------------------------------------------------------- views
@@ -1280,7 +1295,7 @@ class ModelDoc(_Strict):
     those of the modules that are not at 1 (ADR 0056).
     """
 
-    schema_version: Literal[1]
+    schema_version: SchemaVersion
     schemas: dict[str, Annotated[int, Field(ge=1, strict=True)]] = Field(default_factory=dict)
     name: str
     description: str = ""
@@ -1316,7 +1331,7 @@ class GeometryOnlyDoc(_Strict):
     physics and studies may be missing or wrong. ``name`` may be missing too.
     """
 
-    schema_version: Literal[1]
+    schema_version: SchemaVersion
     name: str = "geometry"
     description: str = ""
     parameters: dict[str, QuantityText] = Field(default_factory=dict)

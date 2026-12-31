@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `scripts/fuzz_models.py` spoils the example models at random and checks that the reader always
+  ends with a valid model or with located problems; a short run with fixed seeds is part of the
+  tests.
 - A run with adaptive steps warns, while it goes on, when it hardly moves: at least a third of the
   last 200 attempts were refused and, at that pace, the rest of the span would take more than
   100 000 attempts. At most once in each step of a study; the run does not stop (ADR 0023).
@@ -114,6 +117,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A model file with odd content no longer ends `omphys validate` or `omphys migrate` in a Python
+  error, an endless wait or full memory: impossible dates, numbers too large, files that are not
+  UTF-8, control characters, a list inside itself, very deep nesting, aliases of aliases, units
+  with a huge power, sweeps and line probes of a billion points, and names that no field can have
+  are refused with a message; YAML problems give the line and column. The model tree of the window
+  shows names that YAML reads as numbers.
 - GUI: removing or renaming a field of a shape that another repeats with `<<: *name` raised an error. A field that comes
   from another entry is no longer left there without a word: the message says where to change it.
 - GUI: removing the only field of a block with a comment above it wrote a file that could not be read, and removing a field
@@ -144,6 +153,17 @@ All notable changes to this project are documented here. The format follows
 - GUI: a solid coloured by a field that jumps between cells no longer has the lines of its mesh drawn over it.
 - GUI: a cut written by hand in a saved view is drawn exactly where the file says; it was rounded to 1 % (#753).
 - GUI: a check of the mesh that is killed leaves no copy of the model behind (#753).
+- `omphys validate` checks the places of regions, boundaries and interfaces taken from a CAD, STL, FreeCAD or mesh file: a
+  coordinate that is not a length (`{line: {r: 20 K}}`), an unknown way to select, one solid, name or place in two regions or
+  boundaries, and a name that a STEP file does not have were only found by the run.
+- `omphys validate` refuses a probe outside a geometry described in the model file, a line probe with more than 1 000 000
+  points, an empty `reference` and `true` where a whole number goes. It warns of a `mesh.max_size` or a time step far too
+  small for the model, and of a pattern of `sweep.results` that matches no result.
+- Problems of the model file: a wrong name in `regions` or `boundaries` has its own place, a key that is not text (`null:`,
+  `1:`) has a plain message, and a location has only keys of the file.
+- GUI: a model file with a number or a date that cannot be read, thousands of digits or of brackets, or a comment that the
+  forms cannot keep opens with the problem, its line and its column, and its text as it was; before, it ended in an error or
+  held the window for seconds. A file that is not UTF-8 says the line where it stops being so.
 
 ## [1.6.2] - 2026-12-31
 

@@ -45,6 +45,50 @@ def test_yaml_tab_edits_reach_the_tree_after_the_debounce(
     assert window.problems.rows[0].line is not None
 
 
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ("name: x\nmesh: !!float abc\n", 2),
+        ("name: x\nmesh: " + "[" * 3000 + "\n", 2),
+        ("name: x\nmesh: # note\n  y\n\nphysics: {}\n", 2),
+    ],
+)
+def test_a_file_that_the_forms_cannot_read_opens_with_its_problem(
+    window: MainWindow, qtbot: QtBot, tmp_path: Path, text: str, line: int
+) -> None:
+    file = tmp_path / "odd.yaml"
+    file.write_text(text, encoding="utf-8", newline="")
+    assert window.open_file(file)
+    window.validate_now()
+    qtbot.waitUntil(lambda: window.last_result is not None, timeout=10000)
+    assert next((r.severity, r.line) for r in window.problems.rows) == ("error", line)
+    assert window.yaml_editor.toPlainText() == text
+    assert not window.isWindowModified()
+    window.yaml_editor.selectAll()
+    window.yaml_editor.insertPlainText("name: good\n")
+    assert window.document.value(("name",)) == "good"
+    window.undo()
+    assert window.document.text == text
+    assert window.problems.rows[0].line == line
+    window.redo()
+    assert window.document.value(("name",)) == "good"
+    assert file.read_bytes().decode() == text
+
+
+def test_a_file_that_is_not_utf8_says_the_line_and_leaves_the_model(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    file = tmp_path / "latin.yaml"
+    file.write_bytes("name: x\ndescription: calor\nauthor: J\xe2nio\n".encode("latin-1"))
+    said: list[str] = []
+    window.report_error = said.append  # type: ignore[method-assign]
+    before = window.document
+    assert not window.open_file(file)
+    assert "line 3" in said[0]
+    assert "save it again as UTF-8" in said[0]
+    assert window.document is before
+
+
 def test_save_as_writes_the_text_and_clears_modified(
     window: MainWindow, tmp_path: Path, examples: Path
 ) -> None:

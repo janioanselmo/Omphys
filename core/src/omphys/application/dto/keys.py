@@ -55,6 +55,71 @@ def is_label(part: LocPart) -> bool:
     return isinstance(part, str) and VALIDATOR_LABEL.match(part) is not None
 
 
+TYPE_LABEL = re.compile(
+    r"^(?:str|int|float|bool|\[key\]|(?:list|dict|tuple|union|nullable|literal|is-instance"
+    r"|lax-or-strict|json-or-python|constrained-str)\[.*\]|[A-Z]\w*Doc)$"
+)
+"""How Pydantic names, in a location, a type that is not a class checked by a validator."""
+
+
+def in_document(raw: Sequence[LocPart], data: Any) -> tuple[LocPart, ...]:
+    """Return a location of Pydantic with only what is in the document.
+
+    Pydantic also puts there the alternatives it tried (``str``, ``ExpressionDoc``, the ``type``
+    of a step) and the fields that a class makes for itself (``law_keys``). The key that is
+    missing, which ends the location, stays. A key that is no text is as YAML has it: ``null``.
+
+    Parameters
+    ----------
+    raw : sequence of str or int
+        Pydantic's ``loc``.
+    data : Any
+        The document.
+    """
+    location: list[LocPart] = []
+    value = data
+    for position, part in enumerate(raw):
+        if isinstance(value, Mapping):
+            key = part if isinstance(part, str) and part in value else _own_key(value, part)
+            if key is not _NOT_THERE:
+                location.append(shown_key(key))
+                value = value[key]
+                continue
+        elif isinstance(value, list) and isinstance(part, int) and 0 <= part < len(value):
+            location.append(part)
+            value = value[part]
+            continue
+        last = position == len(raw) - 1
+        if last and not is_label(part) and not TYPE_LABEL.match(str(part)):
+            location.append(part)
+    return tuple(location)
+
+
+_NOT_THERE = object()
+
+
+def _own_key(value: Mapping[Any, Any], part: LocPart) -> Any:
+    """Return the key that is no text that Pydantic calls ``part``: ``None`` is ``'None'``."""
+    for key in value:
+        if not isinstance(key, str) and (key == part or str(key) == str(part)):
+            return key
+    return _NOT_THERE
+
+
+def shown_key(key: Any) -> str:
+    """Return a key that is no text as YAML has it: ``null``, ``true``, ``1.5``."""
+    if key is None:
+        return "null"
+    return str(key).lower() if isinstance(key, bool) else str(key)
+
+
+def key_message(item: Mapping[str, Any], shown: LocPart) -> str | None:
+    """Return the message of a key that is no text, or ``None`` if the error is another one."""
+    if item["type"] != "invalid_key" and "[key]" not in item["loc"][-1:]:
+        return None
+    return f"a key must be text, got {shown}: write it in quotes, as in '{shown}'"
+
+
 def accepted_keys(
     location: Sequence[LocPart], root: type[BaseModel] = ModelDoc
 ) -> tuple[str, ...]:
@@ -89,7 +154,7 @@ def accepted_keys(
 
 
 def described_errors(
-    items: Iterable[Mapping[str, Any]], root: type[BaseModel] = ModelDoc
+    items: Iterable[Mapping[str, Any]], root: type[BaseModel] = ModelDoc, data: Any = None
 ) -> list[tuple[tuple[LocPart, ...], str]]:
     """Return where each mistake of a document is and what to say, one message per mistake.
 
@@ -109,6 +174,8 @@ def described_errors(
         ``ValidationError.errors()``.
     root : type of BaseModel, optional
         The class that was validated.
+    data : Any, optional
+        The document, to show a key that is no text as it is there.
 
     Returns
     -------
@@ -126,7 +193,8 @@ def described_errors(
     for location, item in errors:
         if item["type"] == "missing" and location in renamed:
             continue
-        message = error_message(item, root)
+        written = in_document(location, data) or ("",)
+        message = key_message(item, written[-1]) or error_message(item, root)
         if item["type"] == "extra_forbidden" and location in missing_for:
             link = " " if message.endswith("?") else ". "
             message += f"{link}Required key missing: {missing_for[location]}"

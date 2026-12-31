@@ -417,7 +417,7 @@ def test_buckling_and_prestress_problems(steps: list[dict[str, Any]], message: s
         ({"type": "eigenvalue", "solver": {"options": {"-eps_ncv": 4}}}, "leading dash"),
         ({"type": "eigenvalue", "solver": {"options": {"eps_ncv": [4]}}}, "options.eps_ncv"),
         ({"type": "eigenvalue", "modes": 0}, "modes must be a positive integer"),
-        ({"type": "eigenvalue", "modes": "3"}, "studies.main.steps[0].eigenvalue.modes"),
+        ({"type": "eigenvalue", "modes": "3"}, "studies.main.steps[0].modes"),
         ({"type": "eigenvalue", "around": "1 m"}, "eigenvalue around"),
         ({"type": "eigenvalue", "normalization": "l2"}, "normalization"),
         ({"type": "eigenfrequency"}, "use an eigenvalue step for it"),

@@ -14,8 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from ruamel.yaml import YAML
-from ruamel.yaml.error import YAMLError
 
+from omphys_gui.model.document import read_yaml
 from omphys_gui.model.forms import FieldKind, FieldSpec, FormSpec
 from omphys_gui.model.language import later, tr
 from omphys_gui.model.library_names import GROUPS, PROPERTY_TITLES
@@ -203,9 +203,10 @@ def with_library(spec: FormSpec, material: LibraryMaterial | None) -> FormSpec:
 
 def _read(file: Path, name: str) -> LibraryMaterial | None:
     try:
-        data = YAML(typ="safe", pure=True).load(file.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, YAMLError):
+        text = file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
         return None
+    data = read_yaml(text, YAML(typ="safe", pure=True).load)
     if not isinstance(data, Mapping) or data.get("id") != name:
         return None
     properties = _map(data.get("properties"))

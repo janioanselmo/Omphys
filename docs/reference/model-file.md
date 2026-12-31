@@ -133,6 +133,9 @@ views:                            # optional; what to look at in the results, se
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
 
+Limits of a file: UTF-8 text, at most 100 lists or maps inside one another, at most 100 000 values
+repeated by aliases, units of at most 200 characters, and no power of a power in a unit.
+
 ## Physics on part of the regions
 
 `physics.<label>.regions` lists the regions where the physics' equation,
@@ -1703,14 +1706,15 @@ are axisymmetric; vector fields on plane 2D models have in-plane modes only.
 is sampled, at each instant written to the XDMF file. A probe is either
 
 - `point: [x, y, z]`, or
-- `line: {from: [...], to: [...], points: N}`, `N >= 2` equally spaced points,
+- `line: {from: [...], to: [...], points: N}`, `N` equally spaced points (2 to 1 000 000),
   both ends included.
 
 Coordinates are lengths with a unit (a bare number is refused), one per
 coordinate of the space: `[x]` in 1d, `[x, y]` in 2d, `[r, z]` in
 `2d_axisymmetric` (with `r >= 0`) and `[x, y, z]` in 3d. Names follow the
-rules of other names and are unique. A point outside the mesh is reported
-when the run starts, before solving (the mesh is not known before); a point
+rules of other names and are unique. A point outside the box around a
+primitive or shapes is reported by `omphys validate`; any other point outside the mesh, when the
+run starts, before solving; a point
 outside the regions of a physics on part of them is left empty for that
 physics. The
 values go to `<study>_<physics>_probes.csv` and `manifest.json`; see
@@ -3770,8 +3774,16 @@ more than one step solves it.
   [Couplings between physics](#couplings-between-physics).
 - Periodic constraints: see [Periodic conditions](#periodic-conditions).
 - Probes: either `point` or `line`; coordinates are lengths, as many as the
-  space has, `r >= 0` on axisymmetric models; a line has at least 2 points and
-  distinct ends. Whether a point is inside the mesh is checked by `omphys run`.
+  space has, `r >= 0` on axisymmetric models; a line has 2 to 1 000 000 points and
+  distinct ends. With a primitive or shapes, a probe outside the box around the
+  geometry is refused; whether a point is inside the mesh is checked by `omphys run`.
+- Places in a CAD, STL, FreeCAD or mesh file (`plane`, `line`, `box`): coordinates are
+  lengths with a unit, and two regions or two boundaries never take the same name or place.
+  A name that is nowhere in a STEP file is refused; in other files the run finds it.
+- Warnings for values that are probably in the wrong unit: a `mesh.max_size` that asks a single
+  primitive for more than about 100 million cells, and a transient step with more than
+  10 million instants.
+- A warning for a pattern of `sweep.results` that no result of the model can match.
 
 Problems inside one part (a condition, a material) are reported with file,
 line and field. Cross-reference problems are reported once every part is valid.
