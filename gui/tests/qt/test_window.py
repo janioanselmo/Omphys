@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QMenu
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.forms import REMOVE
 from omphys_gui.model.steps import Step
 from omphys_gui.model.validation import Finding, Severity
 from omphys_gui.qt.main_window import MainWindow
@@ -155,3 +156,22 @@ def test_what_cannot_run_opens_the_list(window: MainWindow) -> None:
     window.report_error = lambda _message: None  # type: ignore[method-assign]
     assert not window.run_model()
     assert window.problems_dock.isVisible()
+
+
+def test_a_field_taken_from_another_shape_says_where_to_remove_it(
+    window: MainWindow, examples: Path
+) -> None:
+    window.open_file(examples / "bio" / "electroporation_tumor" / "model.yaml")
+    said: list[str] = []
+    window.report_error = said.append  # type: ignore[method-assign]
+    shapes, text = ("geometry", "source", "shapes"), window.document.text
+    window.select_path((*shapes, "left"))
+    window._form_edited((*shapes, "left", "move"), REMOVE)
+    assert said == [
+        "geometry.source.shapes.left.move comes from geometry.source.shapes.right: change it there"
+    ]
+    assert window.document.text == text
+    window._form_edited((*shapes, "right", "move"), REMOVE)
+    assert len(said) == 1 and "move: [0 mm, 3.5 mm" not in window.document.text
+    window.undo()
+    assert window.document.text == text

@@ -1137,6 +1137,8 @@
   "not enough memory: choose a smaller size or fewer steps": "memória insuficiente: escolha um tamanho menor ou menos passos",
   "not filled in, and nothing is asked for": "não preenchida, e nada é exigido",
   "note": "nota",
+  "{0} comes from {1}: change it there": "{0} vem de {1}: mude lá",
+  "this change would leave a file that cannot be read: make it in the YAML tab": "esta mudança deixaria um arquivo que não pode ser lido: faça na aba YAML",
   "nothing at {0}": "não há nada em {0}",
   "on {0}": "em {0}",
   "only in {0}": "só em {0}",

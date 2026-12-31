@@ -66,6 +66,7 @@ from omphys_gui.model.drawing import kinds as drawing_kinds
 from omphys_gui.model.drawing import write as write_drawing
 from omphys_gui.model.examples import open_example
 from omphys_gui.model.forms import (
+    REMOVE,
     SWEEP_PATH,
     DocumentEdit,
     apply_edit,
@@ -1480,11 +1481,14 @@ class MainWindow(QMainWindow):
     def _form_edited(self, path: KeyPath, value: Any) -> None:
         if self._index is None:
             return
+        before = self._document.text
         try:
             reshaped = apply_edit(self._document, self._index, path, value)
         except DocumentError as error:
+            if self._document.text != before:
+                self._document.set_text(before)  # no half-made edit
             self.report_error(str(error))
-            if exchange_edit.is_data(path):  # the name that it still has comes back
+            if value is REMOVE or exchange_edit.is_data(path):  # what it still has comes back
                 QTimer.singleShot(0, lambda: self._reshape(path))
             return
         self._sync_text()
