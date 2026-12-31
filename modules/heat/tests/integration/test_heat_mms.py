@@ -4,7 +4,7 @@ The forms come from the formulation itself (conduction and convection terms);
 the test only adds the manufactured source and Dirichlet data in UFL (the
 same checks with data written in the model file are in
 ``test_heat_expressions.py`` and ``test_heat_dirichlet.py``). Expected L2
-rates: P1 -> 2, P2 -> 3.
+rates: P1 -> 2, P2 -> 3, in 2D and 3D (2d_axisymmetric: ``test_heat_axisymmetric.py``).
 """
 
 from __future__ import annotations
@@ -29,16 +29,16 @@ MODEL = """\
 schema_version: 1
 name: mms
 geometry:
-  space: 2d
-  regions: [square]
+  space: {space}
+  regions: [body]
   boundaries: [fixed, cooled]
   source:
-    primitive: rectangle
-    size: [1 m, 1 m]
-    sides: {{fixed: [xmin, ymin, ymax], cooled: xmax}}
+    primitive: {primitive}
+    size: {size}
+    sides: {{fixed: {fixed}, cooled: xmax}}
 mesh: {{max_size: {max_size} m}}
 materials:
-  m: {{regions: square, properties: {{thermal_conductivity: 2 W/(m*K)}}}}
+  m: {{regions: body, properties: {{thermal_conductivity: 2 W/(m*K)}}}}
 physics:
   heat:
     type: heat_transfer
@@ -51,6 +51,11 @@ physics:
 studies:
   main: {{steps: [{{type: stationary}}]}}
 """
+
+CASES = {  # primitive, size, sides held fixed, mesh divisions
+    "2d": ("rectangle", "[1 m, 1 m]", "[xmin, ymin, ymax]", (12, 24, 48)),
+    "3d": ("box", "[1 m, 1 m, 1 m]", "[xmin, ymin, ymax, zmin, zmax]", (4, 8, 12)),
+}
 
 
 def _l2_error(path: Path, degree: int) -> tuple[float, int]:
@@ -73,7 +78,10 @@ def _l2_error(path: Path, degree: int) -> tuple[float, int]:
 
     domain = context.mesh
     x = ufl.SpatialCoordinate(domain)
-    exact = 300 + 50 * ufl.sin(ufl.pi * x[0]) * ufl.sin(ufl.pi * x[1]) + 30 * x[0] ** 2
+    wave = ufl.sin(ufl.pi * x[0]) * ufl.sin(ufl.pi * x[1])
+    if domain.geometry.dim == 3:
+        wave = wave * ufl.cos(ufl.pi * x[2])
+    exact = 300 + 50 * wave + 30 * x[0] ** 2
     n = ufl.FacetNormal(domain)
     v = ufl.TestFunction(forms.space)
     source = -ufl.div(K * ufl.grad(exact))
@@ -99,20 +107,27 @@ def _l2_error(path: Path, degree: int) -> tuple[float, int]:
     return error, forms.space.dofmap.index_map.size_global
 
 
+@pytest.mark.parametrize("space", list(CASES))
 @pytest.mark.parametrize(("degree", "expected"), [(1, 2.0), (2, 3.0)])
 def test_l2_convergence_rate(
-    degree: int, expected: float, write_model: Callable[[str, str], Path]
+    degree: int, expected: float, space: str, write_model: Callable[[str, str], Path]
 ) -> None:
+    """Manufactured solution: the order of the elements, 0.2 off at most."""
     import numpy as np
 
+    primitive, size, fixed, divisions = CASES[space]
     errors, unknowns = [], []
-    for divisions in (12, 24, 48):
-        path = write_model(f"mms_{degree}_{divisions}", MODEL.format(max_size=1 / divisions))
-        error, dofs = _l2_error(path, degree)
+    for n in divisions:
+        text = MODEL.format(
+            space=space, primitive=primitive, size=size, fixed=fixed, max_size=1 / n
+        )
+        error, dofs = _l2_error(write_model(f"mms_{space}_{degree}_{n}", text), degree)
         errors.append(error)
         unknowns.append(dofs)
-    # h ~ N^(-1/2) in 2D, so error ~ N^(-rate/2).
-    slope = np.polyfit(np.log(unknowns), np.log(errors), 1)[0]
-    rate = -2 * slope
+    # h ~ N^(-1/2) in 2D. In 3D the size asked: N^(-1/3) is not yet proportional to it on meshes
+    # so coarse, with a third or more of their nodes on the boundary.
+    sizes = 1 / np.array(divisions) if space == "3d" else np.array(unknowns) ** -0.5
+    rate = np.polyfit(np.log(sizes), np.log(errors), 1)[0]
+    print(f"heat MMS {space} P{degree}: rate {rate:.3f}, errors {errors}")
     assert rate == pytest.approx(expected, abs=0.2), (rate, errors, unknowns)
     assert errors[-1] < errors[0]
