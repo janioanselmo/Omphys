@@ -1,6 +1,6 @@
 # ADR 0081: Linear buckling with a pressure that follows the surface
 
-- **Status:** Proposed. That it is made was asked by the author (Jânio, 2026-12-30: *"sim, faz a flambagem com a pressão que acompanha a parede"*); the [default](#the-default) is his to choose
+- **Status:** Accepted (2026-12-30, by the author): *"sim, faz a flambagem com a pressão que acompanha a parede"*, and in a buckling step it is the [default](#the-default)
 - **Date:** 2026-12-30
 - **Ticket:** `BUCKLING_FOLLOWER_PRESSURE`
 - **Relates to:** ADR 0051 (buckling and prestressed modes), 0034 (hyperelastic materials), 0037 (mixed form), 0054 (comparison with NGSolve)
@@ -23,13 +23,14 @@ One choice for the physics, next to `material_model` and `formulation`:
 physics:
   solid:
     type: solid_mechanics
-    options: {pressure_direction: follows_surface}   # or fixed
+    options: {pressure_direction: follows_surface}   # or fixed; automatic if left out
 ```
 
 - `follows_surface`: the pressure turns with the surface, as that of a fluid. The words are those of the hyperelastic
   solid, whose pressure "follows the surface".
 - `fixed`: the pressure keeps the direction it has on the undeformed body (a dead load). The warning appears only here, and
   says how to choose the other.
+- `automatic`: the [default](#the-default) of each kind of step.
 
 It changes `buckling` steps and prestressed modes of `linear_elastic`, in `solid_mechanics` and
 `solid_mechanics_plane_stress`. In every other step of `linear_elastic` the two are the same, because small
@@ -70,20 +71,34 @@ geometries is needed, and nothing is solved in silence with a method that is not
 
 ### The default
 
-`fixed`, for now: no number of an existing model changes. **Proposed: `follows_surface`.**
+A model that does not give the option (`automatic`) gets:
+
+| Step | Direction | What the validation and the run say |
+| --- | --- | --- |
+| `buckling` | `follows_surface` | a note: what it is, that versions up to 1.5.0 kept the direction, and how to go back |
+| `eigenfrequency` with `prestress: previous` | `fixed`, as before | the warning of `fixed`, which says that it is the default there |
+
+**Buckling (decision of the author, 2026-12-30).** What decides it is how each one is wrong:
 
 | | `fixed` | `follows_surface` |
 | --- | --- | --- |
 | A wall under a fluid, the usual reason for a `pressure` | up to a third too much load, with a warning | right |
 | A hyperelastic solid | the opposite of what it does | the same |
-| Saved models | same numbers | factors and prestressed frequencies change |
+| Saved models | same factors | factors change, with a note |
 | A column pushed with `pressure` at its free end | solved | refused, says to choose `fixed` or a `traction` |
 
-The third is the long pipe. A short one whose ends stay round differs by 0.5 %, because it buckles in more waves.
+The first gives a number that looks right and is unsafe; the second stops and says what to do. The third is the long pipe
+(4 becomes 3 E′I/R³). A short one whose ends stay round differs by 0.5 %, because it buckles in more waves. The refusal
+is kept with the default too: to take `fixed` by itself where the pressure has no potential would make the meaning of a model
+depend on its geometry.
 
-What decides it is how each one is wrong. The first gives a number that looks right and is unsafe; the second stops and
-says what to do. Changing it is one word, the default in `PRESSURE_DIRECTION` (`omphys_solid.domain.solid_mechanics`),
-with a line in the changelog. A model that states the option is not affected.
+**Prestressed modes** keep their direction: the decision is about buckling, and a frequency would change in saved models. The
+cost is that, without the option, the first frequency is not zero at the load factor of the buckling step. A study that uses
+both should give the option, and the warning says how. To change this too is one line, `follows_surface` in
+`omphys_solid.domain.solid_mechanics`.
+
+A model that states the option is not affected. The default is a choice of its own, and not `follows_surface` with an
+exception, so that the manifest does not call `follows_surface` what a frequency was not solved with.
 
 ## Alternatives considered
 

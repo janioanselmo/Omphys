@@ -305,6 +305,7 @@ from omphys_solid.domain.solid_mechanics import (
     OPEN_SURFACE,
     adaptive_poisson_refusal,
     fixed_pressure_warning,
+    following_pressure_note,
     follows_surface,
     poisson_needs,
     pressure_start_warning,
@@ -908,8 +909,9 @@ class SolidFenicsxFormulation:
         size = len(axes)
         self._publish_eigenstrain(context)
         mixed = self.mixed(setup)
-        if warning := fixed_pressure_warning(setup, context.step):
-            context.notes.append(f"physics {setup.label}: {warning}")
+        for say in (fixed_pressure_warning, following_pressure_note):
+            if text := say(setup, context.step):
+                context.notes.append(f"physics {setup.label}: {text}")
         if mixed:  # displacement and pressure on one Taylor-Hood space (ADR 0037)
             if warning := pressure_start_warning(context.model, setup, context.step):
                 context.notes.append(f"physics {setup.label}: {warning}")
@@ -1122,7 +1124,7 @@ class SolidFenicsxFormulation:
         """
         import ufl
 
-        if not follows_surface(setup):
+        if not follows_surface(setup, context.step):
             return None
         u, v = self._displacements(setup, space)
         gu = self.gradient_3d(context, u)

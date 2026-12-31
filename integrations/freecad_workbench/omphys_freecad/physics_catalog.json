@@ -319,11 +319,12 @@
     "property": "PressureDirection",
     "place": "option",
     "choices": [
+     "automatic",
      "fixed",
      "follows_surface"
     ],
-    "default": "fixed",
-    "description": "What a pressure does as the surface turns, in buckling steps and in modes with prestress: previous: fixed keeps its direction (a dead load), follows_surface turns with the surface, as the pressure of a fluid. For linear_elastic; the pressure on a hyperelastic solid always follows the surface."
+    "default": "automatic",
+    "description": "What a pressure does as the surface turns, in buckling steps and in modes with prestress: previous: fixed keeps its direction (a dead load), follows_surface turns with the surface, as the pressure of a fluid, and automatic is follows_surface in buckling steps and fixed in the modes. For linear_elastic; the pressure on a hyperelastic solid always follows the surface."
    }
   ]
  }

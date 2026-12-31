@@ -954,9 +954,11 @@ def test_a_pressure_in_a_linear_buckling_step_is_warned_of(
     assert all(said in text and "follows_surface" in text for text in found)
 
 
-def _pressed(folder: Path, options: str, physics: str = "solid_mechanics") -> ValidationReport:
+def _pressed(
+    folder: Path, options: str, physics: str = "solid_mechanics", step: str = "buckling"
+) -> ValidationReport:
     path = folder / "model.yaml"
-    text = PRESSED.format(physics=physics, step="buckling", load=PRESSURE, options=options)
+    text = PRESSED.format(physics=physics, step=step, load=PRESSURE, options=options)
     path.write_text(text, encoding="utf-8")
     return validate(path)
 
@@ -968,10 +970,24 @@ def test_a_pressure_that_follows_the_surface_has_no_warning(physics: str, tmp_pa
     assert not [str(w) for w in report.warnings if "direction" in str(w)]
 
 
-def test_the_default_is_the_fixed_direction(tmp_path: Path) -> None:
-    """Proposed to change (ADR 0081); until then a saved model keeps its numbers."""
-    report = _pressed(tmp_path, "")
-    assert [str(w) for w in report.warnings if "keeps its direction" in str(w)]
+@pytest.mark.parametrize("physics", ["solid_mechanics", "solid_mechanics_plane_stress"])
+def test_the_default_follows_the_surface_in_buckling_only(physics: str, tmp_path: Path) -> None:
+    """The validation says which one it is: the factors were of the other up to 1.5.0."""
+    report = _pressed(tmp_path, "", physics)
+    assert report.ok, [str(p) for p in report.problems]
+    assert not [str(w) for w in report.warnings if "direction" in str(w)]
+    [note] = [str(n) for n in report.notes if "turns with the surface" in str(n)]
+    assert "Versions up to 1.5.0 kept its direction" in note and "fixed" in note
+    modes = _pressed(tmp_path, "", physics, "eigenfrequency, prestress: previous")
+    [warning] = [str(w) for w in modes.warnings if "keeps its direction" in str(w)]
+    assert "(the default of prestressed modes)" in warning
+    assert not [str(n) for n in modes.notes if "turns with the surface" in str(n)]
+
+
+def test_a_chosen_direction_has_no_note(tmp_path: Path) -> None:
+    for choice in ("fixed", "follows_surface"):
+        report = _pressed(tmp_path, f"pressure_direction: {choice}")
+        assert not [str(n) for n in report.notes if "turns with the surface" in str(n)]
 
 
 def test_a_hyperelastic_pressure_cannot_keep_its_direction(tmp_path: Path) -> None:
@@ -986,7 +1002,7 @@ def test_a_hyperelastic_pressure_cannot_keep_its_direction(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     ("options", "said"),
     [
-        ("", "fixed"),
+        ("", "automatic"),
         ("material_model: neo_hookean", None),
         (
             "material_model: neo_hookean, pressure_direction: follows_surface",
@@ -994,7 +1010,7 @@ def test_a_hyperelastic_pressure_cannot_keep_its_direction(tmp_path: Path) -> No
         ),
     ],
 )
-def test_the_manifest_does_not_call_a_hyperelastic_pressure_fixed(
+def test_the_manifest_leaves_the_default_of_a_hyperelastic_pressure_out(
     options: str, said: str | None, tmp_path: Path
 ) -> None:
     """``options_used`` goes to the manifest."""

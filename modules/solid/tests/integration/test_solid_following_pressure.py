@@ -5,6 +5,9 @@
   3D, straight and curved cells).
 - Long thin pipe pressed from outside (Levy 1884; Timoshenko and Gere 7.3): ``3 E' I / R^3``, with
   an error that falls as ``(h / R)^2``; plane stress, the mixed form and a slice in 3D too.
+- Without the option a buckling step gives ``3 E' I / R^3`` and says so; ``fixed`` gives 4.
+- Without it prestressed modes keep the direction, and a pressure without a potential stops the
+  buckling step.
 - At the factor of the buckling step the first frequency with ``prestress: previous`` is zero.
 - Thin sphere (Zoelly 1915): ``2 E (h / R)^2 / sqrt(3 (1 - nu^2))``.
 - A pressure on a surface with a free edge, or one that varies, has no potential: refused.
@@ -96,6 +99,46 @@ def test_a_thin_pipe_under_a_fluid(write_model: Write, shared_dir: Path) -> None
     assert errors[0] == pytest.approx(-1.95e-3, rel=0.05)  # NGSolve: 3.6851
     assert abs(errors[2]) < 2e-4
     assert all(math.log2(errors[i] / errors[i + 1]) == pytest.approx(2, abs=0.2) for i in (0, 1))
+
+
+def _solved(text: str, name: str, write_model: Write, folder: Path) -> tuple[float, list[str]]:
+    """First eigenvalue and the notes of the manifest on the pressure."""
+    report = run(write_model(name, text), folder / name)
+    assert report.ok, [str(p) for p in report.problems]
+    assert report.result is not None and report.manifest is not None
+    notes = [n for n in report.manifest["engine"].get("notes", []) if "the pressure" in n]
+    return float(report.result.modes[0].eigenvalue), notes
+
+
+def test_the_default_of_a_buckling_step(write_model: Write, shared_dir: Path) -> None:
+    unit = E / (1 - NU**2) * 2.0**3 / 12 / R**3
+    found = {}
+    for name, options in (
+        ("default", ""),
+        ("follows", FOLLOWS),
+        ("fixed", "pressure_direction: fixed"),
+    ):
+        found[name] = _solved(_ring(name, 2.0, options=options), name, write_model, shared_dir)
+    print("factors in E' I / R^3:", {name: value / unit for name, (value, _) in found.items()})
+    assert found["default"][0] == pytest.approx(3 * unit, rel=1e-3)
+    assert found["default"][0] == pytest.approx(found["follows"][0], rel=1e-9)
+    # On the outer radius and through the wall: 1 + h / R in all (as in test_solid_buckling.py).
+    assert found["fixed"][0] * (1 + 2.0 / R) == pytest.approx(4 * unit, rel=2e-3)
+    [note] = found["default"][1]
+    assert "turns with the surface" in note and "Versions up to 1.5.0" in note
+    assert not found["follows"][1]
+    assert "keeps its direction" in found["fixed"][1][0]
+
+
+def test_the_default_of_prestressed_modes(write_model: Write, shared_dir: Path) -> None:
+    """Saved models keep their frequencies, and the run says which direction it took."""
+    found = {}
+    for name, options in (("default", ""), ("fixed", "pressure_direction: fixed")):
+        text = _ring(name, options=options, step="type: eigenfrequency, prestress: previous")
+        found[name] = _solved(text, name, write_model, shared_dir)
+    assert found["default"][0] == pytest.approx(found["fixed"][0], rel=1e-9)
+    [note] = found["default"][1]
+    assert "keeps its direction" in note and "(the default of prestressed modes)" in note
 
 
 @pytest.mark.parametrize(
@@ -250,7 +293,7 @@ materials:
 physics:
   solid:
     type: solid_mechanics
-    options: {{pressure_direction: follows_surface}}
+    options: {{pressure_direction: {direction}}}
     discretization: {{degree: 2}}
     boundary_conditions:
       - {{type: fixed, boundaries: left}}
@@ -272,7 +315,10 @@ output: {{formats: []}}
 def test_a_pressure_without_a_potential_is_refused(
     where: str, pressure: str, step: str, write_model: Write, shared_dir: Path
 ) -> None:
-    path = write_model("column", COLUMN.format(where=where, pressure=pressure, step=step))
+    path = write_model(
+        "column",
+        COLUMN.format(where=where, pressure=pressure, step=step, direction="follows_surface"),
+    )
     report = run(path, shared_dir / "column")
     assert not report.ok
     text = " ".join(str(p) for p in report.problems)
@@ -280,11 +326,29 @@ def test_a_pressure_without_a_potential_is_refused(
     assert "pressure_direction: fixed" in text
 
 
+def test_a_column_pushed_with_a_pressure_and_no_choice(
+    write_model: Write, shared_dir: Path
+) -> None:
+    """Solved up to 1.5.0: it stops and says how to have that back, which gives Euler's load."""
+    given = {"where": "right", "pressure": "1 MPa", "step": "type: buckling"}
+    text = COLUMN.format(direction="automatic", **given)
+    report = run(write_model("column", text), shared_dir / "column")
+    assert not report.ok
+    said = " ".join(str(p) for p in report.problems)
+    assert "pressure_direction: fixed" in said and "as versions up to 1.5.0 did" in said
+    text = COLUMN.format(direction="fixed", **given)
+    factor, _ = _solved(text, "euler", write_model, shared_dir)
+    euler = math.pi**2 * 200e3 / (1 - NU**2) * 20.0**2 / 12 / (4 * 1000.0**2)  # MPa
+    assert factor == pytest.approx(euler, rel=2e-3)
+
+
 def test_a_pressure_all_around_up_to_the_support_is_solved(
     write_model: Write, shared_dir: Path
 ) -> None:
     """The same pressure on every free side: its edges are held, and nothing is refused."""
-    text = COLUMN.format(where="[right, sides]", pressure="1 MPa", step="type: buckling")
+    text = COLUMN.format(
+        where="[right, sides]", pressure="1 MPa", step="type: buckling", direction="automatic"
+    )
     report = run(write_model("around", text), shared_dir / "around")
     assert report.ok, [str(p) for p in report.problems]
 
