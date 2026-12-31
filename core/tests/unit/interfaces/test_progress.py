@@ -58,6 +58,9 @@ SWEEP = "sweep:\n  parameters:\n    k: [10 W/(m*K), 20 W/(m*K)]\n"
 
 
 class FakeMesher:
+    def __init__(self, progress: object = None) -> None:
+        self.progress = progress
+
     def mesh(
         self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
     ) -> MeshedGeometry:

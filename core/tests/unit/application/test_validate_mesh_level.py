@@ -6,7 +6,12 @@ from typing import Any
 
 import pytest
 
-from omphys.application.use_cases.mesh_levels import level_summary, level_warning
+from omphys.application.use_cases.mesh_levels import (
+    MANY_CELLS,
+    level_summary,
+    level_warning,
+    many_cells_warning,
+)
 from omphys.domain.geometry import MeshLevel
 
 from .test_validate_model import base, messages, run
@@ -76,3 +81,16 @@ def test_details_left_coarser_are_said() -> None:
     assert warning is not None
     assert "cells of 0.0005 m, about 38,000,000 in all" in warning
     assert "they got 0.005 m" in warning
+
+
+def test_very_many_cells_are_told_with_what_to_do() -> None:
+    assert many_cells_warning(MANY_CELLS, level=False) is None
+    assert many_cells_warning(0, level=False) is None
+    warning = many_cells_warning(78_586_283_306, level=False)
+    assert warning is not None
+    assert "about 79,000,000,000 cells" in warning
+    assert "mesh.max_size" in warning
+    refined = many_cells_warning(1_100_000, level=True)
+    assert refined is not None
+    assert "mesh.refinements" in refined
+    assert "mesh.max_size" not in refined

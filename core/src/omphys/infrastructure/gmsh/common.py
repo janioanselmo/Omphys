@@ -28,6 +28,7 @@ from omphys.domain.geometry import CellShape
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.engine import engine_missing
 from omphys.infrastructure.gmsh.curved import curved_sides, raise_order
+from omphys.infrastructure.gmsh.estimate import tell_cells
 from omphys.infrastructure.gmsh.following import curved_shape
 from omphys.infrastructure.gmsh.levels import level_sizes
 from omphys.infrastructure.gmsh.locations import SOURCE
@@ -245,6 +246,7 @@ def apply_mesh_settings(gmsh: Any, model: SimulationModel, generate: int = 3) ->
         gmsh.option.setNumber("Mesh.CharacteristicLengthMin", model.mesh.min_size.meters)
     level = level_sizes(gmsh, model, generate)
     refined = apply_refinements(gmsh, model, level)
+    tell_cells(gmsh, model)
     return {
         **({"level": level.report} if level is not None else {}),
         **({"refinements": refined} if refined else {}),

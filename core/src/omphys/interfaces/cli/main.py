@@ -322,6 +322,7 @@ def run_command(
             parameters=_settings(settings),
             progress=events,
             strict=strict,
+            on_warning=_say_now if events is None else None,
         )
     )
     quiet = _mpi_rank() != 0
@@ -386,6 +387,11 @@ def run_command(
     typer.echo(f"    results in {report.output_dir}")
     if written is not None:
         typer.echo(f"    report in {written}")
+
+
+def _say_now(warning: str) -> None:
+    """Print a warning while the run goes on, for who may want to stop it."""
+    typer.echo(f"warning: {warning} (Ctrl+C stops the run)", err=True)
 
 
 @app.command(name="sweep")

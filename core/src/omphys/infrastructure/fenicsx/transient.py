@@ -1092,7 +1092,7 @@ def _march_adaptive(
 
     assert step.adaptive is not None
     span = step.span
-    controller = StepController(step.adaptive, span.step.si_value, span.duration)
+    controller = StepController.over(step.adaptive, span)
     functions = parts(state)
     owned = [
         f.function_space.dofmap.index_map.size_local * f.function_space.dofmap.index_map_bs
@@ -1140,10 +1140,7 @@ def _march_adaptive(
                     controller.step = controller.min_step
                     continue
                 if controller.exhausted:
-                    msg = (
-                        f"adaptive time step fell below min_step ({controller.min_step:g} s) "
-                        f"at t = {now:g} s after a failed solve: {error}"
-                    )
+                    msg = controller.why_stopped(now, failure=error)
                     raise SimulationError(msg, error.location) from error
                 continue
             fine = values()
@@ -1172,11 +1169,7 @@ def _march_adaptive(
                 continue
             restore(state, start)
             if controller.exhausted:
-                msg = (
-                    f"adaptive time step fell below min_step ({controller.min_step:g} s) "
-                    f"at t = {now:g} s: the error estimate {error_estimate:.3g} stays above "
-                    f"the tolerance {controller.tolerance:g}"
-                )
+                msg = controller.why_stopped(now, error=error_estimate)
                 raise SimulationError(msg)
         if window is not None or target not in outputs:  # written by the window, or an event's
             continue
@@ -2473,7 +2466,7 @@ def _march_second_order(
     assert step.adaptive is not None
     marcher = marcher or stepper
     span = step.span
-    controller = StepController(step.adaptive, span.step.si_value, span.duration)
+    controller = StepController.over(step.adaptive, span)
     if window is not None:
         window.follow(controller)
     functions = (stepper.state, stepper.velocity, stepper.acceleration)
@@ -2506,10 +2499,7 @@ def _march_second_order(
                 _restore_totals(stepper, totals)
                 controller.fail(dt)
                 if controller.exhausted:
-                    msg = (
-                        f"adaptive time step fell below min_step ({controller.min_step:g} s) "
-                        f"at t = {now:g} s after a failed solve: {error}"
-                    )
+                    msg = controller.why_stopped(now, failure=error)
                     raise SimulationError(msg, error.location) from error
                 continue
             change = stepper.acceleration.x.array[:owned] - start[2][:owned]
@@ -2542,11 +2532,7 @@ def _march_second_order(
                 f.x.array[:] = values
             _restore_totals(stepper, totals)
             if controller.exhausted:
-                msg = (
-                    f"adaptive time step fell below min_step ({controller.min_step:g} s) "
-                    f"at t = {now:g} s: the error estimate {estimate:.3g} stays above "
-                    f"the tolerance {controller.tolerance:g}"
-                )
+                msg = controller.why_stopped(now, error=estimate)
                 raise SimulationError(msg)
         if window is not None:  # it has written the instants
             continue

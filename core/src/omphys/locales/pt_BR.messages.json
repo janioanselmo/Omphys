@@ -799,6 +799,9 @@
   "{0} does not apply to copies along a line (step)": "{0} não vale para cópias ao longo de uma reta (step)",
   "shapes taken away in a difference that remove nothing: {0:all}": "formas subtraídas em difference que não tiram nada: {0}",
   "they lie outside what they should cut: check their places and units": "ficam fora do que deviam cortar: confira a posição e as unidades",
+  "the sizes of the mesh ask for about {0} cells, which may take very long, or more memory than the computer has": "os tamanhos da malha pedem cerca de {0} células, o que pode demorar muito, ou precisar de mais memória do que o computador tem",
+  "check mesh.max_size and mesh.refinements, and their units, or use mesh.level, which keeps to a limit": "confira mesh.max_size e mesh.refinements, com as unidades, ou use mesh.level, que respeita um limite",
+  "check the sizes of mesh.refinements and their units": "confira os tamanhos de mesh.refinements e as unidades",
   "mesh level {0}: the thin, curved or small parts ask for cells of {1} m, about {2} in all": "nível de malha {0}: as partes finas, curvas ou pequenas pedem células de {1} m, umas {2} no total",
   "the level stops near {0}, so they got {1} m and may be poorly resolved: use mesh.refinements where it matters, or a finer level": "o nível para perto de {0}, então ficaram com {1} m e podem estar mal resolvidas: use mesh.refinements onde importa, ou um nível mais fino",
   "poor mesh: {0} of {1} cell(s) with SICN below {2}": "malha ruim: {0} de {1} célula(s) com SICN abaixo de {2}",
@@ -1223,5 +1226,12 @@
   "coupling {0} ({1:said})": "acoplamento {0} ({1})",
   "material {0}: {1}": "material {0}: {1}",
   "{0} {1:value} (side {2})": "{0} {1} (lado {2})",
-  "point(s) {0:names} kept from {1:text} (version not recorded)": "ponto(s) {0} mantido(s) de {1} (versão não registrada)"
+  "point(s) {0:names} kept from {1:text} (version not recorded)": "ponto(s) {0} mantido(s) de {1} (versão não registrada)",
+  "adaptive time step fell below min_step ({0} s, what the rounding of the time allows) at t = {1} s after a failed solve: {2:said}": "o passo de tempo adaptativo ficou abaixo de min_step ({0} s, o que o arredondamento do tempo permite) em t = {1} s depois de uma solução que falhou: {2}",
+  "adaptive time step fell below min_step ({0} s, what the rounding of the time allows) at t = {1} s: the error estimate {2} stays above the tolerance {3}": "o passo de tempo adaptativo ficou abaixo de min_step ({0} s, o que o arredondamento do tempo permite) em t = {1} s: o erro estimado {2} continua acima da tolerância {3}",
+  "adaptive time step fell below min_step ({0} s, {1} of the span) at t = {2} s after a failed solve: {3:said}": "o passo de tempo adaptativo ficou abaixo de min_step ({0} s, {1} do intervalo) em t = {2} s depois de uma solução que falhou: {3}",
+  "adaptive time step fell below min_step ({0} s, {1} of the span) at t = {2} s: the error estimate {3} stays above the tolerance {4}": "o passo de tempo adaptativo ficou abaixo de min_step ({0} s, {1} do intervalo) em t = {2} s: o erro estimado {3} continua acima da tolerância {4}",
+  "Look for a value that jumps there, such as initial values that do not match the boundary conditions": "Procure um valor que salta ali, como valores iniciais que não combinam com as condições de contorno",
+  "a field that is near zero needs an absolute_tolerance": "um campo perto de zero precisa de uma absolute_tolerance",
+  "or give a larger tolerance": "ou dê uma tolerância maior"
 }

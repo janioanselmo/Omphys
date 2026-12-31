@@ -713,6 +713,8 @@ Gmsh (a primitive or a CAD file, see [Geometry source](#geometry-source)):
 - `max_size` is the target element size everywhere: a larger value gives a
   coarser mesh, a smaller one a finer mesh. Gmsh aims at the size; in 3D the
   longest edge of a tetrahedron may reach about twice it.
+- Above about 1,000,000 estimated cells, `omphys run` prints a warning before meshing and goes on.
+  The estimate is rough and usually low.
 - Without `max_size`, Gmsh's default applies: about a tenth of the diagonal of
   the geometry's bounding box.
 - `min_size` (not larger than `max_size`) raises any size below it: without
@@ -1264,7 +1266,7 @@ step below the tolerance.
 | `tolerance` | `1e-4` | Relative local error allowed per step, in (0, 1): the largest nodal change between the estimate and the step, divided by the largest absolute nodal value of the field |
 | `absolute_tolerance` | none | Absolute local error allowed per step, in the unit of the field (e.g. `10 mK`); a step passes when its error is at most `absolute_tolerance + tolerance * max abs(field)`; with fields of several units it bounds those of its unit only |
 | `initial_step` | 1 % of `span.step` | First step tried |
-| `min_step` | 1e-10 of the span | Smallest step: the run stops if the controller needs a smaller one |
+| `min_step` | 1e-10 of the span | Smallest step: the run stops if the controller needs a smaller one. Never below 8 units in the last digit of the time (about 1e-9 s at 1e6 s), whatever is given |
 | `max_step` | none | Largest step; steps never cross an output instant anyway |
 
 `initial_step` and `min_step` may not exceed `span.step`, and `min_step <=
@@ -3698,7 +3700,8 @@ more than one step solves it.
 - Fields read across physics: a material table, an expression, a coefficient of
   an `equation` block (`pde`) or a coupling that reads the field of another
   physics lies inside the regions of that physics, and one of the two is on every region or
-  both are on the same ones.
+  both are on the same ones. A density tabulated in temperature is accepted in a solid whose
+  steps are all stationary and that has no gravity, even if no physics solves the temperature.
 - A physics that solves several fields together (`laminar_flow`: velocity and pressure) is not
   solved in an eigenvalue step, with `linear_solver` other than `direct`, with a `scheme`
   other than `backward_euler` or `bdf2`, with events or state variables, with an

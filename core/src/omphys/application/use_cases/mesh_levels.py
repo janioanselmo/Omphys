@@ -1,9 +1,37 @@
-"""Texts about an automatic mesh level (``mesh.level``, ADR 0075), for a run and the CLI."""
+"""Texts about the cells a model asks for (``mesh.level``, ADR 0075), for a run and the CLI."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
+
+MANY_CELLS = 1_000_000
+"""Above about this many cells a run warns before it meshes; the window asks (ADR 0075)."""
+
+
+def many_cells_warning(cells: int, *, level: bool) -> str | None:
+    """Return the warning of sizes that ask for very many cells; ``None`` up to MANY_CELLS.
+
+    Parameters
+    ----------
+    cells : int
+        The estimate, before the mesh is made; it is good for two digits, which are said.
+    level : bool
+        Whether the model has ``mesh.level``, so that only the refinements can ask for so many.
+    """
+    about = round(cells, 2 - len(str(cells)))
+    if about <= MANY_CELLS:
+        return None
+    asked = (
+        f"the sizes of the mesh ask for about {about:,} cells, which may take very long, or more "
+        "memory than the computer has"
+    )
+    if level:
+        return f"{asked}; check the sizes of mesh.refinements and their units"
+    return (
+        f"{asked}; check mesh.max_size and mesh.refinements, and their units, or use mesh.level, "
+        "which keeps to a limit"
+    )
 
 
 def level_summary(report: Mapping[str, Any]) -> str | None:
