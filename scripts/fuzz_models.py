@@ -539,27 +539,26 @@ class Bench:
 
 
 # ------------------------------------------------------------------------------ the process
-def _work() -> None:
-    """Check the cases that come, one a line, and say when each starts and ends."""
+def _work(folder: Path) -> None:
+    """Check in a folder the cases that come, one a line; say when each starts and ends."""
     out, sys.stdout = sys.stdout, sys.stderr
 
     def say(**what: Any) -> None:
         print(json.dumps(what), file=out, flush=True)
 
-    with tempfile.TemporaryDirectory(prefix="omphys-fuzz-") as folder:
-        bench = Bench(Path(folder))
-        for name in examples()[:1]:  # what is read only once does not count
-            shutil.copytree(EXAMPLES / name, Path(folder) / "first")
-            check_file(Path(folder) / "first" / "model.yaml")
-        say(ready=os.getpid())
-        for line in sys.stdin:
-            asked = json.loads(line)
-            case = Case(asked["example"], asked["seed"], tuple(asked["without"]))
-            say(start=True)
-            start = time.perf_counter()
-            failures = bench.check(case)
-            seconds = time.perf_counter() - start
-            say(seconds=seconds, failures=[asdict(f) for f in failures])
+    bench = Bench(folder)
+    first = folder / "first"  # what is read only once does not count
+    shutil.copytree(EXAMPLES / examples()[0], first, dirs_exist_ok=True)
+    check_file(first / "model.yaml")
+    say(ready=os.getpid())
+    for line in sys.stdin:
+        asked = json.loads(line)
+        case = Case(asked["example"], asked["seed"], tuple(asked["without"]))
+        say(start=True)
+        start = time.perf_counter()
+        failures = bench.check(case)
+        seconds = time.perf_counter() - start
+        say(seconds=seconds, failures=[asdict(f) for f in failures])
 
 
 def _megabytes(pid: int) -> float:
@@ -593,18 +592,23 @@ class Worker:
         self._process: subprocess.Popen[str] | None = None
         self._said: queue.Queue[dict[str, Any] | None] = queue.Queue()
         self._pid = 0
+        # Here, not in the process: one that is stopped does not clean up.
+        self._folder = tempfile.TemporaryDirectory(
+            prefix="omphys-fuzz-", ignore_cleanup_errors=True
+        )
 
     def __enter__(self) -> Worker:
         """Give the process, not started yet."""
         return self
 
     def __exit__(self, *_: object) -> None:
-        """Stop the process."""
+        """Stop the process and remove its folder."""
         self.stop()
+        self._folder.cleanup()
 
     def _start(self) -> subprocess.Popen[str]:
         process = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--work"],
+            [sys.executable, str(Path(__file__).resolve()), "--work", self._folder.name],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             encoding="utf-8",
@@ -748,10 +752,10 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("--repeat", nargs=2, metavar=("EXAMPLE", "SEED"), help="one file again")
     parser.add_argument("--without", type=int, action="append", default=[], help="leave a change")
     parser.add_argument("--keep", type=Path, help="with --repeat: write the spoiled file here")
-    parser.add_argument("--work", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--work", type=Path, help=argparse.SUPPRESS)
     asked = parser.parse_args(arguments)
-    if asked.work:
-        _work()
+    if asked.work is not None:
+        _work(asked.work)
         return 0
     if asked.repeat is not None:
         case = Case(asked.repeat[0], int(asked.repeat[1]), tuple(asked.without))
