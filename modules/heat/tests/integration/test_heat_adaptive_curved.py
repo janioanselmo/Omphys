@@ -231,13 +231,13 @@ output: {formats: []}
         assert report.ok, report.problems
         engine = report.manifest["engine"]
         assert "curved_sides" not in engine["adaptive"]
-        rounds = [
-            (r["cells"], r["estimated_relative_energy_error"])
-            for r in engine["adaptive"]["rounds"]
-        ]
-        found.append((rounds, report.manifest["mesh"]["cells"]))
-    assert found[0] == found[1]
-    assert len(found[0][0]) > 1
+        rounds = engine["adaptive"]["rounds"]
+        cells = [r["cells"] for r in rounds] + [report.manifest["mesh"]["cells"]]
+        found.append((cells, [r["estimated_relative_energy_error"] for r in rounds]))
+    assert found[0][0] == found[1][0]
+    # With several processes MUMPS gives other last bits now and then.
+    assert found[0][1] == pytest.approx(found[1][1], rel=1e-9)
+    assert len(found[0][1]) > 1
 
 
 def test_the_heat_is_conserved_on_curved_cells(write_model: Write, shared_dir: Path) -> None:
