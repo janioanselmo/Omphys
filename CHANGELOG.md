@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Nine everyday examples made of Omphys's own shapes, with nothing to download: a tuning fork, a glockenspiel bar, a connecting
+  rod, a circuit board with a processor, a boiled egg, a cup of coffee, a heated floor, a copper coil and a vortex street.
+  Each says next to the result what the sum by hand or the published value is.
 - GUI: easier for those who are starting. *Help > Guide in the browser* (F1) opens the page of the guide for the current step;
   the results view says what to do while there are no results, with buttons to run the model and to open earlier results; the
   sides of a primitive and the interfaces are tables with lists of names, sides and regions, in place of YAML texts. Changing
