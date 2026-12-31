@@ -1,6 +1,6 @@
 # ADR 0086: Checks of a solution and of its result
 
-- **Status:** Proposed
+- **Status:** Accepted (by the author, 2026-12-31)
 - **Date:** 2026-12-31
 - **Tickets:** `RESULT_SANITY_CHECKS`, `SOLID_DEGREE_IN_FILES`, `ANGLE_BARE_NUMBER`
 - **Relates to:** ADR 0020 (contacts), ADR 0052 (periodic sides), ADR 0027 (what a module declares),
@@ -103,10 +103,9 @@ A number alone is reported if it is more than a turn (2π) or a whole number oth
 
 ## Consequences
 
-- A model that ended with a meaningless field now stops with a message. The decision leaves transient
-  steps out, and the check does not look at any of them. **Open question:** a physics without storage
-  (electric currents) is as undetermined in a transient step as in a stationary one, and is not refused
-  there.
+- A model that ended with a meaningless field now stops with a message. The first decision left transient
+  steps out. **Decided by the author on 2026-12-31:** a physics without storage (electric currents), as
+  undetermined in a transient step as in a stationary one, is to be refused there too; not done yet.
 - A new physics with a scalar field should give `level_advice`, and each physics the limits of its model in
   `result_rules`.
 - The result of `electrostatics` is not checked: with `floating` conductors its own rules decide.
