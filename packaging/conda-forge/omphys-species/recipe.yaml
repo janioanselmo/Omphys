@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_species-${{ version }}.tar.gz
-  sha256: c05ab2561fee1dfa4adca1124fde196ccd3b1ebdca694f74301c402dc9649df3
+  sha256: b099205fe3255e5997f3f68f9aa73ffef15099a842ae452063cee143bd097918
 
 build:
   noarch: python

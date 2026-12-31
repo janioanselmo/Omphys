@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_solid-${{ version }}.tar.gz
-  sha256: 9793953823457e7311f43efb45280009f9f12fd2f69abe09568b405dc6527ba3
+  sha256: b7cd8ba1e8b534ff529b3f7860457c4fc3358934347b5904a1956d3487d787bd
 
 build:
   noarch: python

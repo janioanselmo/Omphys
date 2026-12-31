@@ -995,6 +995,11 @@ itself where something in it is filled in or has a problem and, closed, names wh
 Edits are written into the YAML at once, with the file's comments
 kept; the YAML tab shows them.
 
+A text that cannot be read, whatever it has, stays in the YAML tab as it is: *Problems* says what
+is wrong, with the line and the column, and the forms come back when it is corrected. The forms
+cannot keep a comment written after a key whose value is on the next line (`name: # note`, then the
+value, then an empty line): move it to the line above the key. The file itself is valid.
+
 ## Install and start
 
 The GUI is a Python package (Python 3.12 or later) with the modules whose forms it shows; it

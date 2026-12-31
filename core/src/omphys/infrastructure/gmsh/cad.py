@@ -47,6 +47,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -56,7 +57,7 @@ from omphys.application.dto.selectors import (
     BoxSelector,
     LineSelector,
     PlaneSelector,
-    check_selector,
+    check_selectors,
 )
 from omphys.application.ports.documents import Location, dotted
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
@@ -153,13 +154,8 @@ def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir
     if space is Space.LINE:
         msg = f"CAD geometry needs space 3d, 2d or 2d_axisymmetric, not {space.value}"
         raise SimulationError(msg, ("geometry", "space"))
-    for what, selectors in (
-        ("regions", spec.regions),
-        ("boundaries", spec.boundaries),
-        ("interfaces", spec.interfaces),
-    ):
-        for name, selector in selectors.items():
-            check_selector(selector, space, (*SOURCE, what, name))
+    blocks = selectors_by_name(model, spec.regions, spec.boundaries, spec.interfaces)
+    check_selectors(blocks, space)
     path = Path(spec.cad)
     if not path.is_absolute():
         path = base_dir / path
@@ -171,9 +167,6 @@ def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir
             f"{FREECAD_HINT if path.suffix.lower() == '.fcstd' else ''}"
         )
         raise SimulationError(msg, (*SOURCE, "cad"))
-    if not path.is_file():
-        msg = f"geometry.source.cad: file not found: {path}"
-        raise MissingFileError(msg, (*SOURCE, "cad"))
     scale = 1.0
     if kind == "brep":
         if spec.unit is None:
@@ -190,7 +183,93 @@ def parse_cad_source(model: SimulationModel, source: Mapping[str, Any], base_dir
         ("interfaces", geometry.interface_names, spec.interfaces),
     ):
         check_declared(what, declared, given)
+    if not path.is_file():
+        msg = f"geometry.source.cad: file not found: {path}"
+        raise MissingFileError(msg, (*SOURCE, "cad"))
+    if kind == "step":
+        _check_step_names(path, blocks, space)
     return CadFile(spec, path, kind, scale, space)
+
+
+def selectors_by_name(
+    model: SimulationModel,
+    regions: Mapping[str, Selector],
+    boundaries: Mapping[str, Selector],
+    interfaces: Mapping[str, Selector],
+) -> dict[str, dict[str, Selector]]:
+    """Return the selectors of a source with those left out, which are the names themselves.
+
+    The one region of a model without a selector takes everything, so it is not there.
+    """
+    names = [str(name) for name in model.geometry.region_names]
+    outer = outer_boundary_names(model)
+    own_regions: dict[str, Selector] = {} if len(names) == 1 else {name: name for name in names}
+    own_boundaries: dict[str, Selector] = {name: name for name in outer}
+    return {
+        "regions": {**own_regions, **regions},
+        "boundaries": {**own_boundaries, **boundaries},
+        "interfaces": dict(interfaces),
+    }
+
+
+_STEP_ENDS = ("ISO-10303-21;", "END-ISO-10303-21;")
+_LARGEST_STEP = 20_000_000
+"""Size, in bytes, of the largest STEP file whose names are looked up while it is checked."""
+_OCC_NAMES = frozenset(
+    ("ASSEMBLY", "COMPOUND", "COMPSOLID", "SOLID", "SHELL", "FACE", "WIRE", "EDGE", "VERTEX")
+)
+"""Names that OpenCASCADE gives to shapes that have none in the file."""
+
+
+@lru_cache(maxsize=4)
+def _step_text(path: Path, changed: int, size: int) -> str | None:
+    """Text of a STEP file without its white space, or ``None`` if it is not a whole one.
+
+    A name may be broken at the end of a line. ``changed`` and ``size`` are only for the cache.
+    """
+    text = "".join(path.read_text(encoding="latin-1").split())
+    begins, ends = _STEP_ENDS
+    return text if text.startswith(begins) and text.endswith(ends) else None
+
+
+def _check_step_names(
+    path: Path, blocks: Mapping[str, Mapping[str, Selector]], space: Space
+) -> None:
+    """Refuse a name that is nowhere in the text of a STEP file, without Gmsh.
+
+    A name that is there may still be of something else: the run looks at the solids and faces.
+    Names with characters that the file writes in another way are left to it too.
+
+    Raises
+    ------
+    SimulationError
+        At the selector that has the name.
+    """
+    about = path.stat()
+    if about.st_size > _LARGEST_STEP:
+        return
+    text = _step_text(path, about.st_mtime_ns, about.st_size)
+    if text is None:
+        return
+    by_place = "plane or box" if space is Space.SOLID else "line or box"
+    for what, selectors in blocks.items():
+        for name, selector in selectors.items():
+            for given in names_of(selector):
+                label = cad_name(given)
+                plain = label.isascii() and label.isprintable() and not set("'\\") & set(label)
+                if not plain or label in _OCC_NAMES or "".join(label.split()) in text:
+                    continue
+                where: Location = (*SOURCE, what, name)
+                hint = "" if what == "regions" else f"; faces and edges are taken by {by_place}"
+                msg = f"{dotted(where)}: nothing in {path.name} is named {given}{hint}"
+                raise SimulationError(msg, where)
+
+
+def names_of(selector: Selector) -> list[str]:
+    """Return the names of a selector; none if it is a place."""
+    if isinstance(selector, str):
+        return [selector]
+    return selector if isinstance(selector, list) else []
 
 
 def cad_name(label: str) -> str:
