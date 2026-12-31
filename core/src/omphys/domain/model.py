@@ -2902,7 +2902,7 @@ class SimulationModel:
                         path,
                     )
                 )
-            elif space is Space.AXISYMMETRIC and any(p[0] < 0 for p in probe.points):
+            elif space is Space.AXISYMMETRIC and any(p[0] < 0 for p in probe.ends):
                 problems.append((f"probe {probe.name}: the radius r must not be negative", path))
         return problems
 

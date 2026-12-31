@@ -6,6 +6,7 @@ the node was parsed from, ``end`` excluded; errors show them as 1-based columns.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -14,7 +15,13 @@ from typing import Any
 from weakref import WeakValueDictionary
 
 from omphys.domain.materials import Extrapolation
-from omphys.domain.shared import Dimension, InvariantViolationError, Quantity, UnitError
+from omphys.domain.shared import (
+    Dimension,
+    Identifier,
+    InvariantViolationError,
+    Quantity,
+    UnitError,
+)
 
 COORDINATES = ("x", "y", "z", "r")
 """Every coordinate name an expression may use; the model's ``space`` picks some of them."""
@@ -432,14 +439,28 @@ class Expression:
         ------
         ExpressionError
             With the column of the problem, if the text is malformed, too
-            long, nested too deeply, or uses an unknown function or unit.
+            long, nested too deeply, or uses an unknown function or unit, or a
+            name that no field can have (``_x``).
         """
         from omphys.domain.expressions.parser import parse
 
         found = _PARSED.get(text)
         if found is None:
-            found = _PARSED[text] = cls(parse(text), text)
+            found = cls(parse(text), text)
+            found._check_names()
+            _PARSED[text] = found
         return found
+
+    def _check_names(self) -> None:
+        from omphys.domain.expressions.errors import ExpressionError
+
+        for name in self.fields:
+            try:
+                Identifier(name)
+            except InvariantViolationError as error:
+                place = re.search(rf"\b{name}\b", self.text)
+                start, end = place.span() if place else (None, None)
+                raise ExpressionError(str(error), self.text, start, end) from error
 
     @classmethod
     def tabulated(cls, table: Table) -> Expression:

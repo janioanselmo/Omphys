@@ -70,6 +70,11 @@ class PointProbe:
         """The point, in m (a tuple of one point)."""
         return (tuple(c.si_value for c in self.point),)
 
+    @property
+    def ends(self) -> tuple[Point, ...]:
+        """The point, in m, as :attr:`points`."""
+        return self.points
+
 
 @dataclass(frozen=True, slots=True)
 class LineProbe:
@@ -140,6 +145,11 @@ class LineProbe:
             tuple(q if k == n else p + (q - p) * k / n for p, q in zip(a, b, strict=True))
             for k in range(self.count)
         )
+
+    @property
+    def ends(self) -> tuple[Point, ...]:
+        """The first and the last point, in m, without making the others."""
+        return tuple(tuple(c.si_value for c in end) for end in (self.start, self.end))
 
 
 Probe = PointProbe | LineProbe

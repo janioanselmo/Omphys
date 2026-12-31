@@ -74,3 +74,11 @@ def test_types_are_in_words_and_names_are_not() -> None:
     assert (condition.label, condition.detail) == ("1. Heat flux", "left_side")
     assert condition.in_file == "heat_flux"
     assert nodes["Materials"].children[0].label == "heat_transfer"
+
+
+def test_names_that_are_not_texts_have_a_node() -> None:
+    """YAML reads 1 as a number and true as a flag; the window used to stop on them."""
+    document = ModelDocument("physics:\n  1:\n    type: heat_transfer\n    sources: [{type: x}]\n")
+    node = find(outline(document.data), ("physics", "1"))
+    assert node is not None
+    assert node.path == ("physics", "1")
