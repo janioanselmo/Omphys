@@ -90,7 +90,7 @@ def test_what_is_missing_is_no_error_and_keeps_the_model_from_running(
     assert item.toolTip(1) == row.where and "boundary_conditions[" in row.where
     assert window.form is not None
     label = window.form.label(FIELD)
-    assert label is not None and label.text().startswith("○")
+    assert label is not None and label.severity == "missing"
     assert "1 missing" in window.statusBar().currentMessage()
     assert not window.run_model() and "not complete" in told[0]
 

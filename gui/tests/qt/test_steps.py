@@ -90,9 +90,9 @@ def test_what_is_added_by_the_search_is_seen_where_it_goes(window: MainWindow) -
 
 def test_the_results_step_shows_the_results(window: MainWindow) -> None:
     window.go_to_step(Step.RESULTS)
-    assert window.view_tabs.currentWidget() is window.results_view
+    assert window.page is window.results_view
     window.go_to_step(Step.GEOMETRY)
-    assert window.view_tabs.currentWidget() is window.view
+    assert window.page is window.view
 
 
 def test_a_step_without_nodes_has_nothing_selected(window: MainWindow) -> None:
@@ -136,7 +136,7 @@ def test_the_buttons_of_the_steps_add_all_that_the_whole_menu_does(window: MainW
     placed = {b for rows in STEP_BUTTONS.values() for row in rows for b in row} - {MORE}
     placed |= {block for blocks in STEP_MORE.values() for block in blocks}
     menu = QMenu()
-    window.model_panel.fill_menu(menu)
+    window.add_menus.fill(menu)
     catalog = window.add_menus._catalog()
     assert catalog is not None
     kinds = {entry.block for entry in everything(catalog, window.document.data)}

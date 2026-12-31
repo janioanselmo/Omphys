@@ -289,7 +289,7 @@ def test_the_view_saves_what_it_shows(
     view.video_button.click()
     assert view.video_row.busy and not view.video_button.isEnabled()
     view.frame_box.setCurrentIndex(3)  # the window goes on meanwhile
-    qtbot.waitUntil(lambda: "t = 180 s" in view.status.text(), timeout=60_000)
+    qtbot.waitUntil(lambda: "t = 180 s" in view.status.toolTip(), timeout=60_000)
     qtbot.waitUntil(lambda: not view.video_row.busy, timeout=120_000)
     assert "heating_heat.gif: 3 pictures" in view.video_row.label.text()
     assert view.video_button.isEnabled()

@@ -58,7 +58,8 @@ def test_a_form_for_every_physics_condition_and_source(index: SchemaIndex) -> No
                 fields = {spec.key: spec for spec in form.fields}
                 assert fields["type"].kind is FieldKind.CHOICE
                 assert set(fields["type"].choices) == set(variants)
-                assert set(variant.get("properties", {})) <= set(fields), (kind, name)
+                known = {k for k in variant.get("properties", {}) if not k.endswith("_r")}
+                assert known <= set(fields), (kind, name)  # the model is in x, y and z
                 for spec in form.fields:
                     if spec.key in ("boundaries", "regions", "interfaces"):
                         assert spec.kind is FieldKind.NAMES and spec.picks, (kind, name)
@@ -319,3 +320,23 @@ def test_a_primitive_shows_only_the_fields_it_takes(index: SchemaIndex) -> None:
     }  # fmt: skip
     assert shown("sphere")["layers"] is False
     assert "radius" in shown("box", radius="1 cm")  # written, though it does not serve
+
+
+@pytest.mark.parametrize(
+    ("space", "axes"),
+    [("2d", "xy"), ("2d_axisymmetric", "rz"), ("3d", "xyz")],
+)
+def test_a_vector_has_the_components_of_the_space(
+    index: SchemaIndex, space: str, axes: str
+) -> None:
+    data = model_with("solid_mechanics", {"boundary_conditions": [{"type": "traction"}]})
+    data["geometry"] = {"space": space}
+    path = ("physics", "p", "boundary_conditions", 0)
+
+    def shown() -> list[str]:
+        keys = [spec.key for spec in form_at(index, data, path).fields]
+        return [key for key in keys if key.startswith("traction_")]
+
+    assert sorted(shown()) == sorted(f"traction_{axis}" for axis in axes)
+    data["physics"]["p"]["boundary_conditions"][0]["traction_z"] = "1 MPa"  # left from before
+    assert "traction_z" in shown()

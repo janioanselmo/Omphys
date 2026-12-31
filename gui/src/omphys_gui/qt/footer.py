@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QWidget
 
-from omphys_gui.qt.panels import SEVERITY_MARKS, ProblemRow
+from omphys_gui.qt.panels import SEVERITY_MARKS, ProblemRow, missing_icon
 
 _COUNTED = ("error", "missing", "warning")
 """What is a problem, the worst first; a note is not."""
@@ -45,6 +46,7 @@ class ProblemsFooter(QWidget):
         for button in (self.go_button, self.count_button):
             button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             button.setAutoRaise(False)
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         for widget in (self.message, self.go_button, self.count_button):
@@ -55,8 +57,17 @@ class ProblemsFooter(QWidget):
         """Count the problems and offer the worst of them, the first in the file."""
         counts = {kind: sum(row.severity == kind for row in rows) for kind in _COUNTED}
         self._first = next((r for kind in _COUNTED for r in rows if r.severity == kind), None)
-        signs = [f"{SEVERITY_MARKS[kind]} {count}" for kind, count in counts.items() if count]
-        self.count_button.setText(" ".join((self.tr("Problems:"), *(signs or ["0"]))))
+        signs = [
+            self.tr("{0} missing").format(count)
+            if kind == "missing"
+            else f"{SEVERITY_MARKS[kind]} {count}"
+            for kind, count in counts.items()
+            if count
+        ]
+        between = " \N{MIDDLE DOT} "
+        self.count_button.setText(f"{self.tr('Problems:')} {between.join(signs or ['0'])}")
+        only = counts["missing"] and not counts["error"]
+        self.count_button.setIcon(missing_icon(self.count_button) if only else QIcon())
         self.count_button.setAccessibleName(
             self.tr("Problems: {0} errors, {1} missing, {2} warnings").format(*counts.values())
         )
