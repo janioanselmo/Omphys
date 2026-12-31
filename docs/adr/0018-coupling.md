@@ -827,3 +827,18 @@ Jânio (2026-12-08) accepted every recommendation below, as written. The default
    phase 4 and, until then, give the dish a very low conductivity.
 
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.
+
+### Note (2026-12-31): the expansion coefficient as an expression
+
+`thermal_expansion_coefficient` also takes an expression (ADR 0045), as a thermal conductivity does.
+
+- **Same meaning as a table.** The strain is α(T)(T − T_ref): the secant coefficient from
+  `reference_temperature`, never an integral of a tangent one. Nothing in a model can tell the two apart, so the
+  documentation says it wherever the property is described, with the conversion, and a test holds it (the two
+  differ by 14 % there).
+- **What it may read:** the temperature, the coordinates and the fields of physics other than the solid, as the
+  stiffness of the solid does. A conductivity may also read the time, state variables and global variables. They are
+  refused here until a case asks for them (the shrinkage of a resin that cures would): the balance of energy with inertia and the
+  coupled loop were not verified with them.
+- A table is still in the temperature only; an expression has no ends, so only its `valid_for` gives a warning.
+
