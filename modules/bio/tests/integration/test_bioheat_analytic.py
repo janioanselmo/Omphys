@@ -21,7 +21,9 @@ Transient, with :math:`\beta = h_v / (\rho c_p)`:
 - **lumped** (insulated, uniform start :math:`T_0`):
   :math:`T = T_{eq} + (T_0 - T_{eq}) e^{-\beta t}`, exact in space, so the error
   is the time scheme's: order 1 for backward Euler and 2 for Crank-Nicolson,
-  measured over three steps; and the long-time (steady) limit is :math:`T_{eq}`;
+  measured over three steps; and the long-time (steady) limit is :math:`T_{eq}`. With
+  adaptive steps (ADR 0023) the error at the end falls as the tolerance to the power
+  p/(p + 1), 1/2 and 2/3;
 - **decay of a sine** (faces held at :math:`T_{eq}`):
   :math:`T = T_{eq} + a\, e^{-(\beta + \alpha \pi^2/L^2) t} \sin(\pi x / L)`,
   :math:`\alpha = k/(\rho c_p)`: the substitution :math:`T - T_{eq} = e^{-\beta t} w`
@@ -241,6 +243,47 @@ def test_lumped_decay_and_the_order_of_the_time_scheme(
     print(f"lumped {scheme}: errors {errors} K, rates {rates}")
     assert rates[-1] == pytest.approx(order, abs=0.1)
     assert errors[-1] < (2e-2 if order == 1 else 5e-4)
+
+
+@pytest.mark.parametrize(
+    ("scheme", "tolerances", "order"),
+    [("backward_euler", (1e-5, 1e-6, 1e-7), 1), ("crank_nicolson", (1e-7, 1e-8, 1e-9), 2)],
+)
+def test_lumped_decay_with_adaptive_steps(
+    scheme: str,
+    tolerances: tuple[float, ...],
+    order: int,
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    probe_rows: Callable[[Path], list[dict[str, str]]],
+) -> None:
+    """The error follows the tolerance; exact: the exponential of the perfusion alone.
+
+    The tolerance is of the local error of a step, relative to the 310 K of the field. A step of
+    order p is then ``~ tol^(1/(p + 1))`` and what the steps add up to ``~ tol^(p/(p + 1))``.
+    """
+    exact = T_EQ + (T_0 - T_EQ) * math.exp(-BETA * LUMPED_END)
+    errors, taken = [], []
+    for tolerance in tolerances:
+        name = f"adaptive_{scheme}_{tolerance:g}"
+        step = (
+            f"{{type: transient, span: {{end: {LUMPED_END!r} s, step: {LUMPED_END!r} s}}, "
+            f"scheme: {scheme}, adaptive: {{tolerance: {tolerance}}}}}"
+        )
+        text = _model(name, 0.02, initial=f"{T_0!r} K", step=step, max_size=0.01)
+        report = run(write_model(name, text), shared_dir / name)
+        assert report.ok and report.result is not None, [str(p) for p in report.problems]
+        rows = probe_rows(shared_dir / name / "main_tissue_probes.csv")
+        [(_, value)] = _probe(rows, "middle")
+        errors.append(abs(value - exact))
+        taken.append(report.result.info["time_steps"])
+    rates = [
+        math.log(errors[i] / errors[i + 1]) / math.log(tolerances[i] / tolerances[i + 1])
+        for i in range(2)
+    ]
+    print(f"lumped adaptive {scheme}: errors {errors} K, steps {taken}, exponents {rates}")
+    assert rates[-1] == pytest.approx(order / (order + 1), abs=0.1)
+    assert taken[0] < taken[1] < taken[2]
 
 
 def test_lumped_long_transient_reaches_the_steady_equilibrium(
