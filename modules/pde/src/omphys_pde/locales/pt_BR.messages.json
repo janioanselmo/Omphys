@@ -34,5 +34,15 @@
   "storage (S) does not read the field {0}: its time derivative is zero": "storage (S) não lê o campo {0}: a derivada dele no tempo é zero",
   "dynamics: quasi_static leaves out damping (d_a) too; remove mass (e_a) from the equation instead (ADR 0026)": "dynamics: quasi_static também deixa de fora damping (d_a); em vez disso, tire mass (e_a) da equação (ADR 0026)",
   "no coefficient or condition reads {0}, so the previous solution does not change its modes: leave out prestress: previous (ADR 0051)": "nenhum coeficiente nem condição lê {0}, então a solução anterior não muda os modos: tire prestress: previous (ADR 0051)",
-  "flow": "fluxo"
+  "flow": "fluxo",
+  "a dirichlet condition, or an absorption on a boundary or in the equation": "uma condição dirichlet, ou uma absorção num contorno ou na equação",
+  "mass (e_a) together with storage (S) is not solved yet (ADR 0051)": "massa (e_a) junto com armazenamento (S) ainda não é resolvido (ADR 0051)",
+  "omphys verify needs smooth coefficients": "omphys verify precisa de coeficientes suaves",
+  "by_region makes them jump between regions (ADR 0026)": "com by_region eles saltam entre regiões (ADR 0026)",
+  "the pde formulation needs an equation of the pde module": "a formulação pde precisa de uma equação do módulo pde",
+  "largest cell Péclet number {0} > 1: {1:said}": "maior número de Péclet de célula {0} > 1: {1}",
+  "where it is above 1 the decay rates may be far off, and modes may oscillate that should not": "onde ele passa de 1, as taxas de decaimento podem ter erro grande, e podem oscilar modos que não deveriam",
+  "refine the mesh until the rates stop changing (ADR 0051)": "refine a malha até as taxas pararem de mudar (ADR 0051)",
+  "convection dominates diffusion on the cells and the solution may oscillate (no stabilisation yet, ADR 0026)": "a convecção domina a difusão nas células e a solução pode oscilar (ainda sem estabilização, ADR 0026)",
+  "refine the mesh where the flow is fastest": "refine a malha onde o escoamento é mais rápido"
 }

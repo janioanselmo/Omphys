@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from omphys_gui.model.language import later, tr
+from omphys_gui.model.messages import of_run
 from omphys_gui.model.plots import Curve, Plot, Table, in_brackets
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError
 from omphys_gui.model.shown_units import Measured, ShownUnits, largest
@@ -58,6 +59,11 @@ class SweepPoint:
     parameters: Mapping[str, float]
     results: Mapping[str, float] = field(default_factory=dict)
     problems: tuple[str, ...] = ()
+
+    @property
+    def why(self) -> str:
+        """Why it failed, in the language of the interface."""
+        return "; ".join(map(of_run, self.problems))
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,14 +171,15 @@ def _notes(data: Mapping[str, Any], points: Sequence[SweepPoint]) -> tuple[str, 
     notes = []
     failed = [point for point in points if point.status == FAILED]
     if failed:
-        why = tr("Point {0}: {1}.").format(failed[0].index, "; ".join(failed[0].problems))
+        why = tr("Point {0}: {1}.").format(failed[0].index, failed[0].why)
         count = tr("{0} of {1} points failed.").format(len(failed), len(points))
         notes.append(f"{count} {why}")
     unmatched = data.get("unmatched_results") or ()
     if unmatched:
         names = ", ".join(map(str, unmatched))
         notes.append(tr("No result matches {0} (sweep.results).").format(names))
-    notes.extend(f"{str(note)[:1].upper()}{str(note)[1:]}." for note in data.get("notes") or ())
+    said = map(of_run, data.get("notes") or ())
+    notes.extend(f"{note[:1].upper()}{note[1:]}." for note in said)
     return tuple(notes)
 
 
@@ -254,7 +261,7 @@ def points_table(
             point.status,
             *(point.parameters.get(name) for name, _ in parameters),
             *(point.results.get(name) for name, _ in columns),
-            *(("; ".join(point.problems),) if messages else ()),
+            *((point.why,) if messages else ()),
         )
         for point in points
     )

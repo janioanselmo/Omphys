@@ -75,3 +75,22 @@ The alternative is for the core to give the template and its values apart. It is
 nothing has to be recognised, but it means changing the several hundred places of the core and
 of all the modules that write a message, and the interface of the modules made elsewhere. The
 files of this addendum would be used by it as they are, so it can still be done later.
+
+## Addendum (2026-12-31): the messages of a run
+
+The errors, the warnings and the notes of a run follow the same rule: the engine, the terminal and
+the manifest keep them in English, and the window translates what it shows of them, in the log, in
+the check of the mesh, in the sweeps and in the uncertainty studies.
+
+- A message of a run is often several sentences put together. Each may have its own translation;
+  the whole is shown in English when one of them is not known.
+- New kinds of places: `sets`, `list`, `where` and `point`. `text` takes one sentence only and
+  `file` stops at `; `, so that neither takes an English sentence of the program for its value.
+- Lines of another program, indented below a message, are kept as they came.
+- `scripts/run_messages.py` reads the code of the core and of the modules, puts together an
+  example of each message that a run may show, and gives it to the translator of the window. A
+  test fails for each example that stays in English, whether its translation is missing or its
+  places do not take what the code puts there.
+- What this reading does not follow, such as a text that comes back from a function of a solver,
+  is caught by a second test: a text of four words or more in the folders of the engine must be in
+  a message found, in a translation or in a short list of texts that no user reads in a run.

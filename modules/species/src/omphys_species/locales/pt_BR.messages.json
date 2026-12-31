@@ -4,5 +4,18 @@
   "{0} amount": "quantidade de {0}",
   "{0} total amount": "quantidade total de {0}",
   "advection reads {0} along {1:names} only: {2} not given, taken as zero; give {3}: {{expression: {4}}}, or 0 m/s if that is meant": "a advecção lê {0} só ao longo de {1}: falta {2}, que fica em zero; dê {3}: {{expression: {4}}}, ou 0 m/s se for essa a intenção",
-  "advection reads {0} along {1:names} only: {2:names} not given, taken as zero; give {3}: {{expression: {4}}}, {5}: {{expression: {6}}}, or 0 m/s if that is meant": "a advecção lê {0} só ao longo de {1}: faltam {2}, que ficam em zero; dê {3}: {{expression: {4}}}, {5}: {{expression: {6}}}, ou 0 m/s se for essa a intenção"
+  "advection reads {0} along {1:names} only: {2:names} not given, taken as zero; give {3}: {{expression: {4}}}, {5}: {{expression: {6}}}, or 0 m/s if that is meant": "a advecção lê {0} só ao longo de {1}: faltam {2}, que ficam em zero; dê {3}: {{expression: {4}}}, {5}: {{expression: {6}}}, ou 0 m/s se for essa a intenção",
+  "a concentration or a mass transfer": "uma concentração ou uma transferência de massa",
+  "boundary condition {0} is not supported by the FEniCSx species transport formulation": "a condição de contorno {0} não é aceita pela formulação FEniCSx de transporte de espécies",
+  "the diffusivity depends on the concentration here": "aqui a difusividade depende da concentração",
+  "source {0}: Arrhenius' law needs {1:names}": "fonte {0}: a lei de Arrhenius precisa de {1}",
+  "source {0} is not a nonlinear reaction": "a fonte {0} não é uma reação não linear",
+  "advection, largest cell Péclet number {0} (|u| h / 2D)": "advecção, maior número de Péclet de célula {0} (|u| h / 2D)",
+  "where it is above 1 the decay rates may be far off, and modes may oscillate that should not": "onde ele passa de 1, as taxas de decaimento podem ter erro grande, e podem oscilar modos que não deveriam",
+  "refine the mesh until the rates stop changing (ADR 0051)": "refine a malha até as taxas pararem de mudar (ADR 0051)",
+  "a uniform concentration is kept only to the discretisation error": "uma concentração uniforme só se mantém até o erro de discretização",
+  "SUPG on (streamline_stabilization {0})": "SUPG ligado (streamline_stabilization {0})",
+  "SUPG off": "SUPG desligado",
+  "SUPG off: {0:said}": "SUPG desligado: {0}",
+  "SUPG on (streamline_stabilization {0}): {1:said}": "SUPG ligado (streamline_stabilization {0}): {1}"
 }
