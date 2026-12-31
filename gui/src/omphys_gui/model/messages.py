@@ -1,6 +1,7 @@
-"""The messages of the check in the language of the interface (ADR 0073).
+"""The messages of the check and of a run in the language of the interface (ADR 0073).
 
-The check answers with finished sentences in English, the same that ``omphys validate`` writes.
+The check and the engine answer with finished sentences in English, the same that ``omphys
+validate`` and ``omphys run`` write.
 Each package has beside its other texts a file for each language, ``pt_BR.messages.json``, with
 a translation of each kind of sentence::
 
@@ -10,21 +11,27 @@ The names of the results are there too, in words: ``"electric potential"``.
 
 A message is recognised by the whole sentence and what stands in the places is copied as it is.
 Of two sentences that read it in different ways, the one with more words of its own is right. One
-without a sentence here, or with two as good, stays in English; it is never half translated. A
+without a sentence here, or with two as good, stays in English; it is never half translated.
+A message of several sentences, with ``; `` or ``. `` between them, may have one here for each. A
 place says what may stand in it, so that a part still in English is not taken for a name:
 
 =============  ==================================================================
 ``{0}``        a name: one word, or anything between quotes
 ``{0:names}``  names separated by commas, or that there is none
-``{0:any}``    names separated by commas, the last after *or*
+``{0:sets}``   names separated by commas, in sets separated by ``; ``
+``{0:any}``    names separated by commas, the last after *or* or *and*
 ``{0:order}``  names joined by ``+``, commas and *then*
 ``{0:value}``  a number with its unit, a list, a map or a text between quotes
 ``{0:said}``   a message by itself, which must be recognised too
 ``{0:hint}``   nothing, or ``; `` and a message
 ``{0:all}``    several messages with ``; `` between them
+``{0:list}``   several messages with commas between them, the last after a comma or *and*
+``{0:where}``  nothing, or names between parentheses after a space
 ``{0:pairs}``  names in pairs, ``a -> b``, separated by commas
 ``{0:unit}``   units, or a product of names, separated by commas
 ``{0:path}``   the path of a file
+``{0:text}``   one sentence that another program said, or a list or a value as it is written
+``{0:point}``  the coordinates of a point: ``x = 1 m, y = 2 m``
 ``{0:file}``   what was given as the name of a file, whatever it is
 =============  ==================================================================
 """
@@ -41,6 +48,7 @@ from string import Formatter
 from typing import TYPE_CHECKING
 
 from omphys_gui.model import language
+from omphys_gui.model.units import with_carets
 
 if TYPE_CHECKING:
     from omphys_gui.model.validation import Finding
@@ -53,24 +61,39 @@ _NUMBER = r"[+-]?(?:\d[\d.]*(?:e[+-]?\d+)?|\.\d+|inf|nan)"
 _KINDS = {
     "": _NAME,
     "names": rf"\(none\)|{_NAMED}(?:, {_NAMED})*",
-    "any": rf"{_NAME}(?:, {_NAME})*(?: or {_NAME})?",
+    "any": rf"{_NAME}(?:, {_NAME})*(?: (?:or|and) {_NAME})?",
     "order": rf"{_NAME}(?:(?: \+ |, then |, ){_NAME})*",
+    "sets": rf"{_NAMED}(?:[,;] {_NAMED})*",
     "value": rf"{_QUOTED}|{_NUMBER}(?: ?[^\s;,'\"]+)?|\[[^\n]*\]|\{{[^\n]*\}}|\(\)"
     r"|None|True|False",
     "said": r".+",
     "all": r".+",
+    "list": r".+",
+    "where": rf"(?: \({_NAMED}(?:, {_NAMED})*\))?",
     "pairs": rf"{_NAME} -> {_NAME}(?:, {_NAME} -> {_NAME})*",
     "unit": rf"{_UNIT}(?:, {_UNIT})*",
-    "path": r"[^\n;\"<>|*?]+\.\w+",
-    "file": r"(?:[A-Za-z]:)?[^\n:\"]+",
+    "path": r"(?:(?!: )[^\n;\"<>|*?])+\.\w+",
+    "file": r"(?:[A-Za-z]:)?(?:(?!; )[^\n:\"])+",
+    "text": r"(?:(?!; |\. [A-Z])[^\n])+",
+    "point": rf"{_NAME} = {_NUMBER} m(?:, {_NAME} = {_NUMBER} m)*",
     "hint": r"(?:; .+)?",
 }
-_JOINT = re.compile(rf"({_QUOTED})|(, then | or )")
-_JOINTS = {", then ": language.later(", then "), " or ": language.later(" or ")}
+_JOINT = re.compile(rf"({_QUOTED})|(, then | or | and )")
+_JOINTS = {
+    ", then ": language.later(", then "),
+    " or ": language.later(" or "),
+    " and ": language.later(" and "),
+}
 _NONE = language.later("there are none")
 _POWER = re.compile(r"\\\*\\\*|\\\^")
+_SAYS = re.compile(r"(\s*)(note|warning|error): (.+)")
+_BETWEEN = re.compile(r"(; |\. (?=[A-Z\d]))")
+_SEMICOLON = re.compile(r"(; )")
+_COMMA = re.compile(r"(, | and )")
+_LONGEST = 41
+"""Texts and what is between them in one message; a longer one is not taken apart."""
 _DEEPEST = 6
-"""Messages inside one another; more than this is not a message of the check."""
+"""Messages inside one another; more than this is not a message of the program."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,8 +153,23 @@ class Messages:
         self._words = words
         self.translate = lru_cache(maxsize=8192)(self._translate)
 
-    def _translate(self, message: str, depth: int = 0) -> str | None:
-        """Return a message in the language, or ``None`` if not all of it is known."""
+    def told(self, message: str) -> str | None:
+        """Return a message as the interface shows it: indented as it was.
+
+        What another program wrote, in the indented lines below it, stays as it is.
+        """
+        said = message.strip()
+        text = self.translate(said)
+        if text is None:
+            said, _, _ = said.partition("\n  ")
+            text = self.translate(said)
+        return None if text is None else message.replace(said, text, 1)
+
+    def _translate(self, message: str, depth: int = 0, *, whole: bool = True) -> str | None:
+        """Return a message in the language, or ``None`` if not all of it is known.
+
+        One that is not ``whole`` is a part of a row, which is not split again.
+        """
         if depth > _DEEPEST:
             return None
         found: dict[str, int] = {}
@@ -150,6 +188,8 @@ class Messages:
                 found[text] = max(found.get(text, 0), sentence.weight)
         most = max(found.values(), default=0)
         best = [text for text, weight in found.items() if weight == most]
+        if not best and whole:
+            return self._row(message, depth)
         return best[0] if len(best) == 1 else None
 
     def _part(self, kind: str, text: str, depth: int) -> str | None:
@@ -161,24 +201,52 @@ class Messages:
         if kind == "said":
             return self.translate(text, depth + 1)
         if kind == "all":
-            return self._all(text, depth)
+            return self._all(text, depth, _SEMICOLON)
+        if kind == "list":
+            return self._all(text, depth, _COMMA)
         if kind in ("names", "any", "order"):
             if kind == "names" and text in ("none", "(none)"):
                 return self._words(_NONE)
             return _JOINT.sub(lambda m: m[1] or self._words(_JOINTS[m[2]]), text)
         return text
 
-    def _all(self, text: str, depth: int) -> str | None:
-        """Translate messages in a row; one may have a ``; `` of its own."""
-        pieces = text.split("; ")
+    def _row(self, text: str, depth: int) -> str | None:
+        """Translate a message of several sentences, if each of them is known."""
+        pieces = _BETWEEN.split(text)  # the texts, with what is between them at 1, 3...
+        if not 3 <= len(pieces) <= _LONGEST:
+            return None
         done: dict[int, str] = {0: ""}
-        for end in range(1, len(pieces) + 1):
+        for end in range(1, len(pieces) + 1, 2):
             for start in sorted(done):
-                said = self.translate("; ".join(pieces[start:end]), depth + 1)
+                piece = "".join(pieces[start:end])
+                last = end == len(pieces)
+                said = self.translate(piece, depth + 1, whole=False)
+                if said is None and last and piece.endswith("."):
+                    said = self.translate(piece[:-1], depth + 1, whole=False)
+                    said = f"{said}." if said is not None else None
+                elif said is None and not last and pieces[end].startswith("."):
+                    said = self.translate(f"{piece}.", depth + 1, whole=False)
+                    said = said.removesuffix(".") if said is not None else None
                 if said is not None:
-                    done[end] = f"{done[start]}; {said}" if start else said
+                    done[end + 1] = done[start] + said + "".join(pieces[end : end + 1])
                     break
-        return done.get(len(pieces))
+        return done.get(len(pieces) + 1)
+
+    def _all(self, text: str, depth: int, between: re.Pattern[str]) -> str | None:
+        """Translate messages in a row; one may have what is ``between`` them of its own."""
+        pieces = between.split(text)  # the texts, with what is between them at 1, 3...
+        done: dict[int, str] = {0: ""}
+        for end in range(1, len(pieces) + 1, 2):
+            for start in sorted(done):
+                said = self.translate("".join(pieces[start:end]), depth + 1)
+                if said is not None:
+                    joint = "".join(pieces[end : end + 1])
+                    done[end + 1] = done[start] + said + self._joint(joint)
+                    break
+        return done.get(len(pieces) + 1)
+
+    def _joint(self, text: str) -> str:
+        return self._words(_JOINTS[text]) if text in _JOINTS else text
 
 
 def read(folders: Iterable[str], code: str) -> dict[str, str]:
@@ -234,6 +302,29 @@ def in_language(message: str) -> str:
     return message if code == language.ENGLISH else _told(message, _messages(code))
 
 
+def of_run(message: object) -> str:
+    """Return an error, a warning or a note of a run as the interface shows it.
+
+    What the run writes, in its manifest and in the terminal, stays in English.
+    """
+    return in_language(with_carets(str(message)))
+
+
+def log_line(line: str) -> str:
+    """Return a line that a run wrote, with its note or warning in the language in use.
+
+    Examples
+    --------
+    >>> log_line("    note: physics heat: SUPG off")
+    '    note: physics heat: SUPG off'
+    """
+    match = _SAYS.fullmatch(line)
+    if match is None:
+        return line
+    before, word, message = match.groups()
+    return f"{before}{language.tr(word)}: {of_run(message)}"
+
+
 def field_words(name: str) -> str:
     """Return the name of a result in words, in the language of the interface.
 
@@ -246,9 +337,8 @@ def field_words(name: str) -> str:
 
 
 def _told(message: str, messages: Messages) -> str:
-    said = message.strip()
-    text = messages.translate(said)
-    return message if text is None else message.replace(said, text)  # it stays indented
+    text = messages.told(message)
+    return message if text is None else text
 
 
 def _shown(item: Finding, messages: Messages) -> Finding:

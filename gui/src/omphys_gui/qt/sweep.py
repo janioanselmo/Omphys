@@ -337,7 +337,7 @@ class SweepPanel(QWidget):
     def open_point(self, point: SweepPoint) -> None:
         """Ask for a point's results, or say why it has none."""
         if point.status == FAILED:
-            why = "; ".join(point.problems) or self.tr("the engine did not say why")
+            why = point.why or self.tr("the engine did not say why")
             self.table.note.setText(self.tr("Point {0} failed: {1}").format(point.index, why))
             return
         results = self.results

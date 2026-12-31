@@ -24,7 +24,7 @@ from ruamel.yaml.comments import CommentedMap
 from omphys_gui.model.document import DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.forms import yaml_value
 from omphys_gui.model.language import later, tr
-from omphys_gui.model.messages import in_language, translated
+from omphys_gui.model.messages import in_language, of_run, translated
 from omphys_gui.model.plots import Table, in_brackets
 from omphys_gui.model.results import ResultsError
 from omphys_gui.model.shown_units import SI, Measured, Scale, largest
@@ -520,7 +520,7 @@ def open_indices(path: str | Path) -> StudyResults:
             runs=int(data["runs"]["size"]),
             confidence=float(study["confidence"]),
             results=tuple(_indices(str(n), item) for n, item in data["results"].items()),
-            notes=(*map(str, data["problems"]), *map(str, data["warnings"])),
+            notes=tuple(map(of_run, (*data["problems"], *data["warnings"]))),
         )
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         raise ResultsError(

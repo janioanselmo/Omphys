@@ -3,13 +3,18 @@
 {% block title %}{{ t("Download: Omphys", "Download: Omphys") }}{% endblock %}
 {% block description %}{{ t("Install Omphys on Windows, Linux, macOS, with Docker or from PyPI.", "Instale o Omphys no Windows, no Linux, no macOS, com Docker ou pelo PyPI.") }}{% endblock %}
 {%- set latest = "https://github.com/janioanselmo/Omphys/releases/latest" %}
+{%- set files = "https://github.com/janioanselmo/Omphys/releases/download/v" ~ published ~ "/" %}
+{%- set windows = "Omphys-GUI-" ~ published ~ "-Windows-x86_64.exe" %}
+{%- set linux = "Omphys-" ~ published ~ "-Linux-x86_64.sh" %}
+{%- set mac = "Omphys-" ~ published ~ "-MacOSX-arm64.sh" %}
 {% block main %}
 <section class="head">
   <div class="head-text">
     <h1>Download</h1>
-    <p class="lead">{{ t("Free, for any use. Every file is in the latest release, with its SHA-256.", "Gratuito, para qualquer uso. Todos os arquivos estão na versão mais recente, com o seu SHA-256.") }}</p>
-    <p class="actions"><a class="button" href="{{ latest }}">{{ t("Latest release", "Versão mais recente") }}</a>
-    <a class="button quiet" href="https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md">{{ t("What changed", "O que mudou") }}</a></p>
+    <p class="lead">{{ t("Version {} for Windows and Linux. It is also for macOS, Docker and PyPI, below.", "Versão {} para Windows e Linux. Há também para macOS, Docker e PyPI, abaixo.").format(published) }}</p>
+    <p class="actions"><a class="button" href="{{ files }}{{ windows }}">{{ t("Download for Windows", "Baixar para Windows") }}</a>
+    <a class="button" href="{{ files }}{{ linux }}">{{ t("Download for Linux", "Baixar para Linux") }}</a></p>
+    <p class="other"><a href="{{ latest }}">{{ t("All the files and what changed", "Todos os arquivos e o que mudou") }}</a></p>
   </div>
 </section>
 
@@ -18,8 +23,8 @@
   <article class="system" id="windows">
     <h3>Windows</h3>
     <div>
-      <p>{{ t("Windows 11, or Windows 10 from build 19041, 64 bits. Install the interface, <code>Omphys-GUI-…-Windows-x86_64.exe</code> (362 MB), open it and press <em>Install the engine</em>: the solver comes by itself, 1 GB.", "Windows 11, ou Windows 10 a partir da compilação 19041, 64 bits. Instale a interface, <code>Omphys-GUI-…-Windows-x86_64.exe</code> (362 MB), abra e clique em <em>Instalar o motor</em>: o resolvedor vem sozinho, 1 GB.") }}</p>
-      <p>{{ t("Up to version 1.5.0, or for the solver without the interface, one script installs it. Run it from the download folder:", "Até a versão 1.5.0, ou para ter o resolvedor sem a interface, um script o instala. Rode-o na pasta de downloads:") }}</p>
+      <p>{{ t("Windows 11, or Windows 10 from version 2004, 64 bits. Open the file (about 370 MB), start Omphys and press <em>Install the engine</em>: the solver comes by itself, 1 GB. Windows may ask you to restart once.", "Windows 11, ou Windows 10 a partir da versão 2004, 64 bits. Abra o arquivo (cerca de 370 MB), inicie o Omphys e clique em <em>Instalar o motor</em>: o resolvedor vem sozinho, 1 GB. O Windows pode pedir para reiniciar uma vez.") }}</p>
+      <p>{{ t("For the solver without the interface, use", "Para ter o resolvedor sem a interface, use") }} <a href="{{ files }}Install-Omphys.ps1">{{ t("this script", "este script") }}</a>. {{ t("Run it from the download folder:", "Rode-o na pasta de downloads:") }}</p>
       <pre tabindex="0"><code>powershell -ExecutionPolicy Bypass -File .\Install-Omphys.ps1</code></pre>
       <p><a href="{{ pathto('how-to/use-on-windows') }}">{{ t("Windows guide", "Guia do Windows") }}</a></p>
     </div>
@@ -27,17 +32,18 @@
   <article class="system" id="linux">
     <h3>Linux</h3>
     <div>
-      <p>{{ t("One file with everything, the interface too, for 64-bit x86. No administrator rights and no network while it installs; about 3.3 GB of disk.", "Um arquivo com tudo, inclusive a interface, para x86 de 64 bits. Sem direitos de administrador e sem rede durante a instalação; cerca de 3,3 GB de disco.") }}</p>
-      <pre tabindex="0"><code>bash Omphys-&lt;{{ t("version", "versão") }}&gt;-Linux-x86_64.sh</code></pre>
+      <p>{{ t("One file with everything, the interface too, for 64-bit x86 (about 900 MB). No administrator rights and no network while it installs; about 3.3 GB of disk.", "Um arquivo com tudo, inclusive a interface, para x86 de 64 bits (cerca de 900 MB). Sem direitos de administrador e sem rede durante a instalação; cerca de 3,3 GB de disco.") }}</p>
+      <pre tabindex="0"><code>bash {{ linux }}</code></pre>
       <p><a href="{{ pathto('how-to/install-on-linux') }}">{{ t("Linux guide", "Guia do Linux") }}</a></p>
     </div>
   </article>
   <article class="system" id="macos">
     <h3>macOS</h3>
     <div>
+      <p><a href="{{ files }}{{ mac }}">{{ t("Download for macOS", "Baixar para macOS") }}</a> {{ t("(about 710 MB)", "(cerca de 710 MB)") }}</p>
       <p>{{ t("The same installer for Apple silicon, macOS 14 or later. It is tried on a build server, not yet on a Mac of the project: a report of how it goes on yours helps.", "O mesmo instalador para Apple silicon, macOS 14 ou mais novo. É testado num servidor de compilação, e ainda não num Mac do projeto: um relato de como foi no seu ajuda.") }}</p>
       <pre tabindex="0"><code>xcode-select --install
-bash Omphys-&lt;{{ t("version", "versão") }}&gt;-MacOSX-arm64.sh</code></pre>
+bash {{ mac }}</code></pre>
       <p><a href="{{ pathto('how-to/install-on-linux') }}#macos">{{ t("macOS guide", "Guia do macOS") }}</a></p>
     </div>
   </article>
@@ -63,7 +69,7 @@ bash Omphys-&lt;{{ t("version", "versão") }}&gt;-MacOSX-arm64.sh</code></pre>
   <h2 id="unsigned-title">{{ t("The installers are not signed yet", "Os instaladores ainda não são assinados") }}</h2>
   <p class="intro">{{ t("So Windows may show a warning when you open one. Compare the SHA-256 of the file with the one in the release notes; if they differ, delete the file and tell us.", "Por isso o Windows pode mostrar um aviso ao abrir. Compare o SHA-256 do arquivo com o das notas da versão; se forem diferentes, apague o arquivo e nos avise.") }}</p>
   <pre tabindex="0"><code>Get-FileHash .\Install-Omphys.ps1 -Algorithm SHA256   # Windows
-sha256sum -c --ignore-missing Omphys-&lt;{{ t("version", "versão") }}&gt;-SHA256SUMS.txt   # Linux</code></pre>
+sha256sum -c --ignore-missing Omphys-{{ published }}-SHA256SUMS.txt   # Linux</code></pre>
   <p class="aside"><a href="{{ pathto('code-signing-policy') }}">{{ t("Code signing policy", "Política de assinatura de código") }}</a>, <a href="https://github.com/janioanselmo/Omphys/issues">{{ t("report a problem", "relatar um problema") }}</a></p>
 </section>
 {% endblock %}

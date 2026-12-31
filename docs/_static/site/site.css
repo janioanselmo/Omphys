@@ -211,6 +211,8 @@ figcaption b { color: var(--ink); }
 .head { background: var(--deep); color: #e6efea; padding: clamp(2rem, 4vw, 3.5rem) var(--gutter) clamp(2rem, 4vw, 3.5rem) !important; overflow: hidden; }
 .head h1 { font-size: clamp(1.9rem, 3.4vw, 2.8rem); line-height: 1.1; }
 .head .lead { margin-top: 1rem; max-width: 40rem; }
+.head .other { margin-top: 1.2rem; }
+.head .other a { color: #fff; }
 .head-text { position: relative; z-index: 1; }
 .head-mesh { position: absolute; top: 0; bottom: 0; right: 0; width: 56%; mask-image: linear-gradient(90deg, transparent, #000 45%); }
 .head-mesh img { position: absolute; left: 0; top: 50%; translate: 0 -50%; height: 100%; width: auto; max-width: none; min-height: 100%; }

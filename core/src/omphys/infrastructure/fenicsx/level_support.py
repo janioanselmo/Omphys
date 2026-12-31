@@ -121,7 +121,8 @@ def _parts(context: FenicsxContext) -> tuple[Any, int]:
     mesh = context.mesh
     dim = mesh.topology.dim
     vertices = mesh.topology.connectivity(dim, 0)
-    rows = np.asarray(vertices.array).reshape(vertices.num_nodes, -1)
+    count = vertices.num_nodes  # none, on a process without cells of a sub-mesh
+    rows = np.asarray(vertices.array).reshape(count, len(vertices.array) // count if count else 1)
     labels, count = _connected(rows, mesh.topology.index_map(0), mesh.comm)
     part_of = labels[rows[:, 0]] if len(rows) else np.zeros(0, dtype=np.int64)
     names = np.arange(count)
