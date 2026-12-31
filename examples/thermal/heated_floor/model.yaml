@@ -30,13 +30,15 @@ geometry:
     boundaries: {pipes: pipe.outer, floor: top.ymax}
 mesh: {max_size: 6 mm, geometric_order: 2}
 materials:
-  foam: {regions: insulation, properties: {thermal_conductivity: 0.035 W/(m*K)}}
-  concrete: {regions: screed, properties: {thermal_conductivity: 1.2 W/(m*K)}}
-  ceramic: {regions: tiles, properties: {thermal_conductivity: 1.0 W/(m*K)}}
+  # The density and the heat capacity (typical values) matter only while the floor warms up.
+  foam: {regions: insulation, properties: {thermal_conductivity: 0.035 W/(m*K), density: 25 kg/m^3, heat_capacity: 1400 J/(kg*K)}}
+  concrete: {regions: screed, properties: {thermal_conductivity: 1.2 W/(m*K), density: 2000 kg/m^3, heat_capacity: 1000 J/(kg*K)}}
+  ceramic: {regions: tiles, properties: {thermal_conductivity: 1.0 W/(m*K), density: 2300 kg/m^3, heat_capacity: 840 J/(kg*K)}}
 physics:
   heat:
     type: heat_transfer
     discretization: {degree: 2}
+    initial: {temperature: $T_room}
     boundary_conditions:
       - {type: temperature, boundaries: pipes, temperature: $T_pipe}
       - {type: convection, boundaries: floor, heat_transfer_coefficient: $h, external_temperature: $T_room}
@@ -44,6 +46,9 @@ studies:
   steady:
     steps:
       - {type: stationary}
+  warm_up:                  # the heating is switched on in a cold house
+    steps:
+      - {type: transient, span: {end: 8 h, step: 2 min}, output_every: 2}
 probes:
   over_a_pipe: {point: [$(1.5*spacing), $(concrete + tile)]}
   between_pipes: {point: [$(2*spacing), $(concrete + tile)]}
