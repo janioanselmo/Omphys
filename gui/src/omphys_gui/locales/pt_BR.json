@@ -1936,5 +1936,18 @@
   "The file of the model was not found: this is the copy that the run keeps, without its comments and parameters.": "O arquivo do modelo não foi encontrado: esta é a cópia que a rodada guarda, sem os comentários e os parâmetros.",
   "Frame": "Enquadrar",
   "Frame: see all of it again (F, with the view in use). X, Y and Z look along an axis": "Enquadrar: ver tudo de novo (F, com a vista em uso). X, Y e Z olham ao longo de um eixo",
-  "Look along {0} (key {1})": "Olhar ao longo de {0} (tecla {1})"
+  "Look along {0} (key {1})": "Olhar ao longo de {0} (tecla {1})",
+  "Change the material": "Trocar o material",
+  "Change...": "Trocar...",
+  "Choose another material of the library; the regions stay": "Escolher outro material da biblioteca; as regiões ficam",
+  "In grey, the values of the library. Type over one to change it here.": "Em cinza, os valores da biblioteca. Digite por cima para trocar um aqui.",
+  "This material is not in the library: choose another.": "Este material não está na biblioteca: escolha outro.",
+  "Value that does not serve": "Valor que não serve",
+  "Give a value": "Dar um valor",
+  "Change material...": "Trocar material...",
+  "Only those that serve are listed": "Só aparecem os que servem",
+  "In the library: {0}": "Na biblioteca: {0}",
+  "Material in the place of {0}": "Material no lugar de {0}",
+  "{0} is now {1}": "{0} agora é {1}",
+  ". The values typed over the other one were taken out: Undo has them": ". Os valores digitados por cima do anterior saíram: Desfazer os traz de volta"
 }

@@ -965,6 +965,25 @@ def give_material(document: ModelDocument, library: str, region: str) -> KeyPath
     return _add(document, MATERIALS, library.rsplit("/", 1)[-1], entry)
 
 
+def change_material(document: ModelDocument, path: KeyPath, library: str) -> KeyPath:
+    """Make a material of the model another one of the library; return its place.
+
+    Its regions stay, and the name that the user gave it. What was typed over the values of the
+    other material goes: it was about that one.
+    """
+    old, name = str(document.value((*path, "library")) or ""), str(path[-1])
+    document.set_value((*path, "library"), library)
+    if document.value((*path, "properties")) is not None:
+        document.cut((*path, "properties"))
+    if re.fullmatch(re.escape(old.rsplit("/", 1)[-1]) + r"(_\d+)?", name) is None:
+        return path
+    others = [each for each in _names(document.data, MATERIALS) if each != name]
+    new = unused_name(others, library.rsplit("/", 1)[-1])
+    if new != name:
+        document.rename(path, new)
+    return (*path[:-1], new)
+
+
 def add_physics(document: ModelDocument, kind: str) -> KeyPath:
     """Add a physics, named after its type, on every region.
 

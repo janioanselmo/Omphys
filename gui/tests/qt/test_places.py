@@ -6,6 +6,7 @@ import json
 import shutil
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -16,11 +17,13 @@ from PySide6.QtWidgets import QApplication, QMenu, QToolButton
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.library import LibraryMaterial
 from omphys_gui.model.results import open_results
 from omphys_gui.model.run import EngineSettings
 from omphys_gui.model.run_model_file import model_of
 from omphys_gui.model.steps import Step
 from omphys_gui.qt import main_window
+from omphys_gui.qt.forms import FormWidget, QuantityEditor
 from omphys_gui.qt.icon import icon
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.panels import MISSING_ROLE, SEVERITY_MARKS, FieldLabel
@@ -334,3 +337,128 @@ def test_the_lines_of_the_mesh_are_of_its_step_alone(window: MainWindow) -> None
         shown.clear()
         window.go_to_step(step)
         assert set(shown) == {step is Step.MESH} or (not shown and step is Step.GEOMETRY)
+
+
+# ------------------------------------------------------------------ the material of the library
+STEEL, COPPER = "metals/carbon_steel_aisi_1020", "metals/copper"
+BEAM = f"""\
+schema_version: 1
+name: beam
+geometry:
+  space: 2d
+  regions: [rectangle]
+  boundaries: [wall, tip]
+  source:
+    shapes: {{rectangle: {{primitive: rectangle, size: [1 m, 5 cm]}}}}
+    regions: {{rectangle: rectangle}}
+    boundaries: {{wall: rectangle.xmin, tip: rectangle.xmax}}
+mesh: {{level: normal}}
+materials:
+  beam: {{library: {STEEL}, regions: rectangle}}
+physics:
+  solid:
+    type: solid_mechanics_plane_stress
+    boundary_conditions:
+      - {{type: fixed, boundaries: wall}}
+      - {{type: traction, boundaries: tip, traction_y: -1 MPa}}
+studies: {{study: {{steps: [{{type: stationary}}]}}}}
+"""
+
+
+def _of_steel(window: MainWindow) -> FormWidget:
+    """Return the form of a steel in a plane model that has no temperature."""
+    window.new_model("2d")
+    window.add_shape("rectangle")
+    window.ask_library_material = lambda *_a, **_k: STEEL  # type: ignore[method-assign]
+    offers = window._catalog.physics(window.document.data) if window._catalog else ()
+    solid = next(o for o in offers if o.name == "solid_mechanics_plane_stress")
+    assert window.add_node("physics", solid) and window.add_node("library")
+    assert isinstance(window.form, FormWidget)
+    return window.form
+
+
+def test_a_material_of_the_library_shows_its_values(window: MainWindow, qtbot: QtBot) -> None:
+    form = _of_steel(window)
+    path = ("materials", "carbon_steel_aisi_1020")
+    assert form.head is not None and form.head.name.text() == "Carbon steel AISI 1020"
+    assert form.editor((*path, "library")) is None and form.editor((*path, "name")) is None
+    density = form.editor((*path, "properties", "density"))
+    assert isinstance(density, QuantityEditor)
+    assert density.number.placeholderText() == "7850 kg/m^3" and not density.unit.isVisible()
+    assert "In the library: 7850 kg/m^3" in density.number.accessibleDescription()
+    density.number.setFocus()
+    qtbot.waitUntil(density.unit.isVisible)
+    qtbot.keyClicks(density.number, "7800")
+    density.number.editingFinished.emit()
+    assert window.document.value((*path, "properties", "density")) == "7800 kg/m^3"
+    window.undo()
+    form = window.form  # type: ignore[assignment]
+    density = form.editor((*path, "properties", "density"))
+    assert isinstance(density, QuantityEditor) and not density.number.text()
+
+
+def test_a_value_that_does_not_serve_offers_what_can_be_done(
+    window: MainWindow, qtbot: QtBot, tmp_path: Path
+) -> None:
+    file = tmp_path / "beam.yaml"
+    file.write_text(BEAM, encoding="utf-8")
+    assert window.open_file(file)
+    window.select_path(("materials", "beam"))
+    form = window.form
+    assert isinstance(form, FormWidget) and form.head is not None
+    head = form.head
+    qtbot.waitUntil(head.notice.isVisible, timeout=30_000)
+    assert "changes with the temperature" in head.message.text()
+    qtbot.mouseClick(head.value_button, Qt.MouseButton.LeftButton)
+    focus = QApplication.focusWidget()
+    assert focus is not None and focus.accessibleName() in ("Young's modulus", "Poisson's ratio")
+    asked: list[tuple[str, tuple[LibraryMaterial, ...]]] = []
+
+    def ask(question: str = "", among: Sequence[LibraryMaterial] = ()) -> str:
+        asked.append((question, tuple(among)))
+        return ""
+
+    window.ask_library_material = ask  # type: ignore[method-assign,assignment]
+    needed = str(head._finding.path[-1]) if head._finding is not None else ""
+    qtbot.mouseClick(head.other_button, Qt.MouseButton.LeftButton)
+    ((question, among),) = asked
+    assert "beam" in question and among
+    assert all(needed not in m.varying and needed in dict(_values(m)) for m in among)
+
+
+def _values(material: LibraryMaterial) -> list[tuple[str, str]]:
+    return [(name, value) for name, value, _ in material.properties]
+
+
+def test_changing_the_material_keeps_its_regions_and_its_name(window: MainWindow) -> None:
+    _of_steel(window)
+    path = ("materials", "carbon_steel_aisi_1020")
+    assert isinstance(window.form, FormWidget)
+    window.form.edited.emit((*path, "properties", "density"), "7800 kg/m^3")
+    window.ask_library_material = lambda *_a, **_k: COPPER  # type: ignore[method-assign]
+    form = window.form
+    assert isinstance(form, FormWidget) and form.head is not None
+    form.head.change_button.click()
+    # A name that was made from the library follows it, and what was typed was of the steel.
+    assert window.document.value(("materials",)) == {
+        "copper": {"library": COPPER, "regions": "rectangle"}
+    }
+    assert window.selected_path == ("materials", "copper")
+    window.undo()
+    assert window.document.value((*path, "properties", "density")) == "7800 kg/m^3"
+    window.document.rename(path, "plate")
+    window.refresh()
+    assert window.change_material(("materials", "plate"))
+    assert window.document.value(("materials", "plate", "library")) == COPPER
+    assert not window.change_material(("materials", "plate"))  # the same: nothing to undo
+
+
+def test_a_material_that_the_library_lacks_can_be_changed(window: MainWindow) -> None:
+    _of_steel(window)
+    path = ("materials", "carbon_steel_aisi_1020")
+    window.document.set_value((*path, "library"), "metals/unobtainium")
+    window.refresh()
+    window.select_path(path)
+    form = window.form
+    assert isinstance(form, FormWidget) and form.head is not None
+    assert form.head.name.text() == "metals/unobtainium" and "not in" in form.head.hint.text()

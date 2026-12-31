@@ -232,6 +232,9 @@ class FieldSpec:
         The keys of the model that such a field edits: their problems are shown at it.
     buttons : tuple of EntryButton, optional
         For a ``GROUP`` of entries, the one that adds one; for an entry, the one that removes it.
+    given : str, optional
+        What applies while the field is empty and comes from elsewhere: the value that a material
+        has in the library.
     rename : callable, optional
         For a table of names, what gives a row another name, wherever the model has it.
     """
@@ -261,6 +264,7 @@ class FieldSpec:
     shown: Any = None
     holds: tuple[KeyPath, ...] = ()
     buttons: tuple[EntryButton, ...] = ()
+    given: str = ""
     rename: Callable[[ModelDocument, Any, str], None] | None = field(default=None, compare=False)
 
     def say(self, choice: Any) -> str:

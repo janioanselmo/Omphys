@@ -7,8 +7,8 @@ from collections.abc import Callable, Mapping, Sequence
 from html import escape
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QColor, QPalette
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -52,6 +52,7 @@ from omphys_gui.model.units import (
     starting_unit,
 )
 from omphys_gui.model.validation import Finding, Severity, field_findings, worst
+from omphys_gui.qt.materials import MaterialHead
 from omphys_gui.qt.numbers import tell
 from omphys_gui.qt.panels import (
     SEVERITY_MARKS,
@@ -61,11 +62,14 @@ from omphys_gui.qt.panels import (
     severity_colour,
     with_file_name,
 )
+from omphys_gui.qt.plot import soft_colour
 
 NamesProvider = Callable[[str], tuple[str, ...]]
 """Give the names a ``NAMES`` field may pick (``regions``, ``boundaries``...)."""
 
 PROBLEM_MARK = "✖ "
+
+_WRONG = (Severity.ERROR, Severity.WARNING)
 
 _TABLES = (FieldKind.SWEEP, FieldKind.OUTLINE, FieldKind.SIDES, FieldKind.INTERFACES)
 
@@ -443,6 +447,11 @@ class QuantityEditor(FieldEditor):
         self.number.setAccessibleName(spec.title)
         if spec.default is not None:
             self.number.setPlaceholderText(str(spec.default))
+        if spec.given:
+            self.number.setPlaceholderText(spec.given)
+            self.number.installEventFilter(self)
+            self.number.textChanged.connect(lambda _text: self._show_unit())
+            self._soften()
         self.number.editingFinished.connect(self._finished)
         self.unit = UnitBox(self)
         self.unit.setAccessibleName(self.tr("{0}: unit").format(spec.title))
@@ -464,6 +473,8 @@ class QuantityEditor(FieldEditor):
         self.yaml = YamlEditor(spec, self)
         self.yaml.committed.connect(self._yaml_committed)
         tip = _help(spec)
+        if spec.given:
+            tip = "\n".join(filter(None, (self._given_text(), tip)))
         if spec.dimension not in ("", "dimensionless"):
             tip = f"{tip}\n[{spec.dimension}]".strip()
         if spec.varies_in:
@@ -514,11 +525,49 @@ class QuantityEditor(FieldEditor):
     def _show_mode(self, mode: str) -> None:
         self.mode.setCurrentIndex(max(self.mode.findData(mode), 0))
         self.number.setVisible(mode == self.VALUE)
-        self.unit.setVisible(mode == self.VALUE)
+        self._show_unit()
         self.expression.setVisible(mode == self.EXPRESSION)
         self.yaml.setVisible(mode == self.YAML_TEXT)
         parts = {self.EXPRESSION: self.expression, self.YAML_TEXT: self.yaml.text}
         self.set_main(parts.get(mode, self.number))
+
+    def _show_unit(self) -> None:
+        """Show the unit where there is a number, or one can be typed.
+
+        The value of the library is written with its own: that of the box may be another.
+        """
+        focus = QApplication.focusWidget()
+        here = focus is not None and (focus is self.number or self.unit.isAncestorOf(focus))
+        here = here or focus is self.unit
+        needed = not self.spec.given or bool(self.number.text()) or here
+        self.unit.setVisible(self.current_mode() == self.VALUE and needed)
+
+    def _given_text(self) -> str:
+        return self.tr("In the library: {0}").format(self.spec.given)
+
+    def explain(self, text: str) -> None:  # noqa: D102
+        if self.spec.given and self._value is None and self._given_text() not in text:
+            text = f"{self._given_text()}\n{text}".strip()
+        super().explain(text)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt's name)
+        """Show the unit while the number has the keyboard."""
+        if event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
+            QTimer.singleShot(0, self, self._show_unit)  # once the keyboard is where it goes
+        return super().eventFilter(watched, event)
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt's name)
+        """Write the value of the library in the soft colour of a new theme."""
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange and hasattr(self, "number"):
+            self._soften()
+
+    def _soften(self) -> None:
+        """Write the value of the library softer than one of the model, but to be read."""
+        if self.spec.given:
+            softer = QPalette(self.palette())
+            softer.setColor(QPalette.ColorRole.PlaceholderText, QColor(soft_colour(softer)))
+            self.number.setPalette(softer)
 
     def _mode_changed(self, _index: int) -> None:
         self._show_mode(self.current_mode())
@@ -738,10 +787,19 @@ class FormWidget(QWidget):
         self.banner.setTextFormat(Qt.TextFormat.RichText)
         self.banner.setAccessibleName(self.tr("Problems of this node"))
         self.banner.setVisible(False)
+        self.head: MaterialHead | None = None
+        """What is over the fields of a material of the library: which one it is."""
         layout.addWidget(self.banner)
         self._build(spec.fields, layout)
         layout.addStretch(1)
         self.setAccessibleName(self.tr("Form: {0}").format(spec.title))
+
+    def put_head(self, head: MaterialHead) -> None:
+        """Put over the fields which material it is."""
+        self.head = head
+        layout = self.layout()
+        assert isinstance(layout, QVBoxLayout)
+        layout.insertWidget(0, head)
 
     def editor(self, path: KeyPath) -> FieldEditor | None:
         """Return the editor of the field at ``path``."""
@@ -802,6 +860,9 @@ class FormWidget(QWidget):
         for fold in self.folds:
             fold.refresh(worst([i for path, g in by_field.items() if fold.holds(path) for i in g]))
         self._marked = by_field
+        if self.head is not None:
+            unfit = [i for i in here if i.path[-2:-1] == ("properties",) and i.severity in _WRONG]
+            self.head.warn(next((i for i in unfit if self._values(i.path) is None), None))
         rest = [item for item in here if id(item) not in placed]
         if rest:
             self._show_banner(rest)

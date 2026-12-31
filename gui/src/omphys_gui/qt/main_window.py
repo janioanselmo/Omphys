@@ -106,8 +106,10 @@ from omphys_gui.model.language import later, tr
 from omphys_gui.model.library import (
     LibraryMaterial,
     library_folders,
+    library_material,
     library_materials,
     that_have,
+    with_library,
 )
 from omphys_gui.model.messages import in_language, translated
 from omphys_gui.model.missing import explained, without_material
@@ -150,7 +152,7 @@ from omphys_gui.qt.icon import app_icon, icon, identify_to_windows
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.language import add_language_menu
 from omphys_gui.qt.language import install as install_language
-from omphys_gui.qt.materials import MaterialDialog
+from omphys_gui.qt.materials import MaterialDialog, MaterialHead
 from omphys_gui.qt.mesh_check import MeshCheck
 from omphys_gui.qt.meshing import Meshing
 from omphys_gui.qt.nodes import AddMenus, ModelPanel
@@ -1317,18 +1319,65 @@ class MainWindow(QMainWindow):
             and self._document.data is not None
         ):
             spec = form_at(self._index, self._document.data, node.path, self._report)
+            library = self._document.value((*node.path, "library"))
+            head = None
+            if len(node.path) == 2 and node.path[:1] == nodes.MATERIALS and library:
+                material = library_material(self._document.base_folder, str(library))
+                spec = with_library(spec, material)
+                head = self._material_head(node.path, str(library), material)
             help_text = plain(spec.description, names=False)
             form = FormWidget(
                 spec,
                 lambda path: self._document.value(path),
                 self._names_to_pick,
             )
+            if head is not None:
+                form.put_head(head)
             form.edited.connect(self._form_edited)
             form.mark(self._findings)
         self.settings.show_node(node, value, form, help_text)
         self._show_sweep_size()
         self._show_builder()
         self._highlight_form_names()
+
+    def _material_head(
+        self, path: KeyPath, library: str, material: LibraryMaterial | None
+    ) -> MaterialHead:
+        """Return what says which material of the library one of the model is."""
+        title = material.title if material is not None else library
+        own = self._document.value((*path, "name"))
+        head = MaterialHead(f"{own} ({title})" if own else title, found=material is not None)
+        head.change_requested.connect(lambda needed: self.change_material(path, needed))
+        head.value_requested.connect(self._give_value)
+        return head
+
+    def _give_value(self, path: KeyPath) -> None:
+        """Give the keyboard to a field of the form shown."""
+        widget = self.form.widget_of(path) if self.form is not None else None
+        if widget is not None:
+            self.settings.keep_in_sight(widget)
+
+    def change_material(self, path: KeyPath, needed: str = "") -> bool:
+        """Ask for another material of the library in the place of one, on the same regions.
+
+        ``needed`` is a property that it must have as one value, the same everywhere.
+        """
+        among: tuple[LibraryMaterial, ...] = ()
+        if needed:
+            every = library_materials(self._document.base_folder)
+            among = tuple(m for m in that_have(every, (needed,)) if needed not in m.varying)
+        question = self.tr("Material in the place of {0}").format(path[-1])
+        chosen = self.ask_library_material(question, among)
+        if not chosen or chosen == self._document.value((*path, "library")):
+            return False
+        typed = self._document.value((*path, "properties"))
+        said = self.tr("{0} is now {1}").format(path[-1], chosen)
+        if typed:
+            said += self.tr(". The values typed over the other one were taken out: Undo has them")
+        done = self._build(lambda: nodes.change_material(self._document, path, chosen), said)
+        if done:
+            self.statusBar().showMessage(said)
+        return done
 
     def _names_to_pick(self, picks: str) -> tuple[str, ...]:
         """Return the names a field offers: the model's, the document's or the preview's sides."""
