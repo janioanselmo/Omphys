@@ -110,7 +110,7 @@ the time scheme's order. Its gradient is not available.
 The values are integrated at the nodes and interpolated between them. If the variable is very steep in
 space (an Arrhenius dose, `exp(-Ea/(R_gas*temperature))`) and its elements are of degree 2, the
 interpolant passes below zero between the nodes, and an equation that reads `exp(-dose)`,
-`sqrt(dose)` or a power gets a value that no point ever had. **There is no warning.** Measured in a slab of
+`sqrt(dose)` or a power gets a value that no point ever had. Measured in a slab of
 10 mm on four cells, with heat removed in proportion to `exp(-dose)`:
 
 | Variable | Largest error of the temperature |
@@ -123,6 +123,19 @@ interpolant passes below zero between the nodes, and an equation that reads `exp
 
 So give such a variable `coupling: implicit`, or `degree: 0` or `1`, and compare two meshes. The
 thermal damage of `bioheat` needs none of this ([theory](../theory/bioheat.md)).
+
+The run says so, in its output and in the manifest's notes:
+
+```text
+WARNING: state variable dose (physics heat): it is positive at the nodes of its elements but negative
+between them, down to -17.6 at t = 60 s, when its largest value was 3e+04 (first at t = 5 s). ...
+```
+
+It comes when an expression of the model reads the variable between the nodes, the variable was never
+negative at a node, and the value is below zero by more than 0.1 % of the largest one or, for a variable
+without a unit, by more than 0.01. For a variable with a unit whose values cover many orders of magnitude, a
+smaller dip may matter and is not noted. The warning is about the sign only: without it, still compare two
+meshes. A `maximum` is not looked at.
 
 ## Keep the highest value instead: `maximum`
 
