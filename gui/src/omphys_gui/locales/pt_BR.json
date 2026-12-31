@@ -1919,5 +1919,7 @@
   "Use the shape in a region first": "Use a forma numa região primeiro",
   "{0} on {1}": "{0} em {1}",
   "&Conditions": "&Condições",
-  "Show on the geometry where each condition is": "Mostrar na geometria onde está cada condição"
+  "Show on the geometry where each condition is": "Mostrar na geometria onde está cada condição",
+  "Show the settings": "Mostrar os ajustes",
+  "Fold the settings": "Recolher os ajustes"
 }

@@ -90,7 +90,9 @@ The steps are in the bar under the actions: **Geometry, Materials, Physics, Mesh
 The **tree** on the left shows the sections of the step you are in, with buttons for what goes there.
 *View → Whole model tree* shows them all, and the choice is kept. The **view** of the geometry and of
 the results is in the middle, and the **settings** of what you select, or the whole file in the
-*YAML* tab, are on the right. A click on the view, a result of the search or a problem opens the
+*YAML* tab, are on the right. In the step *Results* they fold into a thin tab while nothing is
+selected, so that the picture has the room: a saved view or a probe opens them, and so does a click on
+the tab. A click on the view, a result of the search or a problem opens the
 step it belongs to.
 
 The **foot** of the window always counts the problems and says the first one, with *Go there*. The

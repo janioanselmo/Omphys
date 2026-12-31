@@ -171,6 +171,7 @@ from omphys_gui.qt.report import ReportMaker
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
 from omphys_gui.qt.saved_views import SavedViews
 from omphys_gui.qt.search import SearchDialog
+from omphys_gui.qt.side import SidePanel
 from omphys_gui.qt.start import StartPage
 from omphys_gui.qt.steps import StepBar
 from omphys_gui.qt.sweep import SweepPanel
@@ -282,6 +283,8 @@ class MainWindow(QMainWindow):
         self._filling = False
         self._step = Step.GEOMETRY
         self._seen: dict[Step, KeyPath] = {}
+        self._side_open: bool | None = None
+        """Whether the user opened or folded the settings in the results, if at all."""
         self._index: SchemaIndex | None = SchemaIndex(schema) if schema is not None else None
         self._catalog = nodes.Catalog(self._index) if self._index is not None else None
         self._loader: SchemaLoader | None = None
@@ -431,7 +434,10 @@ class MainWindow(QMainWindow):
         self._show_sweep_tab(on=False)
         self._show_study_tab(on=False)
         splitter.addWidget(self.view_tabs)
-        splitter.addWidget(self.tabs)
+        self.side = SidePanel(self.tabs, splitter, self)
+        self.side.toggled.connect(self._side_by_hand)
+        self.tabs.currentChanged.connect(lambda _place: self._show_side(by_hand=None))
+        splitter.addWidget(self.side)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
         scroll = QScrollArea(self)  # only where the screen is too low for the controls
@@ -1091,18 +1097,36 @@ class MainWindow(QMainWindow):
         if (seen := self._seen.get(step)) is not None:
             node = find(self._nodes, seen)
         if node is None or not node.path or step_of(node.path) is not step:
-            node = first_node(self._nodes, step)
+            node = self._first_node(step)
         index = self._index_of(node.path) if node is not None else None
         if index is not None:
             self.tree.setCurrentIndex(index)
             self.tree.scrollTo(index)
         else:
             self.tree.setCurrentIndex(QModelIndex())
+        if step is not leaving:
+            self._show_side(by_hand=None)
         if step is Step.RESULTS:
             only_sweep = self.results_view.results is None and self.sweep_panel.results is not None
             self.view_tabs.setCurrentWidget(self.sweep_panel if only_sweep else self.results_view)
         elif leaving is Step.RESULTS:
             self.view_tabs.setCurrentWidget(self.view)
+
+    def _first_node(self, step: Step) -> OutlineNode | None:
+        """Return what to select on arriving at a step; in the results, the picture is enough."""
+        return first_node(self._nodes, step) if step is not Step.RESULTS else None
+
+    def _side_by_hand(self, on: bool) -> None:
+        """Open or fold the settings, as the user asked with the thin tab."""
+        self._show_side(by_hand=on)
+
+    def _show_side(self, *, by_hand: bool | None) -> None:
+        """Fold the settings in the results while nothing is selected, unless asked otherwise."""
+        self._side_open = by_hand
+        results = self._step is Step.RESULTS
+        idle = self._selected is None and self.tabs.currentWidget() is self.settings
+        opened = by_hand if by_hand is not None else not idle
+        self.side.show_state(tab=results, folded=results and not opened)
 
     def _show_step(self, step: Step) -> None:
         """Mark a step in the bar and show its sections, or the whole tree if it was asked for."""
@@ -1185,7 +1209,7 @@ class MainWindow(QMainWindow):
         if selected is not None:
             holder = find(self._nodes, selected)
             if holder is None or (not holder.path and selected):  # its section has gone
-                holder = first_node(self._nodes, self._step)
+                holder = self._first_node(self._step)
             index = self._index_of(holder.path) if holder is not None else None
             if index is not None:
                 self.tree.setCurrentIndex(index)
@@ -1214,7 +1238,8 @@ class MainWindow(QMainWindow):
     def _show_selected(self, *, force: bool = False) -> None:
         if not force and self._shown == self._selected:
             return
-        self._shown = self._selected
+        same, self._shown = self._shown == self._selected, self._selected
+        self._show_side(by_hand=self._side_open if same else None)
         path = self._selected or ()
         in_geometry = _in_geometry(path)
         self.model_panel.enable(

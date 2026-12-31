@@ -9,10 +9,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.run import EngineSettings
+from omphys_gui.model.steps import Step
 from omphys_gui.qt import main_window
 from omphys_gui.qt.main_window import MainWindow
 
@@ -90,3 +93,44 @@ def test_a_failure_does_not_take_the_start_page_away(window: MainWindow, qtbot: 
     assert window.at_start and window.log_dock.isHidden()
     window.leave_start()
     assert window.log_dock.isVisible()
+
+
+# ----------------------------------------------------- the settings in the results
+def test_the_settings_fold_in_the_results_and_a_view_opens_them(window: MainWindow) -> None:
+    text = window.document.text + "output:\n  formats: [xdmf]\n"
+    window.yaml_editor.setPlainText(text)
+    window.refresh()
+    window.go_to_step(Step.PHYSICS)
+    assert window.tabs.isVisible() and not window.side.tab.isVisible()
+    before = window.results_view.width()
+    window.go_to_step(Step.RESULTS)
+    assert window.selected_path is None
+    assert not window.tabs.isVisible() and window.side.tab.isVisible()
+    assert window.side.tab.accessibleName() == "Show the settings"
+    QApplication.processEvents()
+    assert window.results_view.width() > before
+    assert window.side.width() < 40
+    window.select_path(("output",))  # as a click on the tree does
+    assert window.tabs.isVisible() and window.side.tab.accessibleName() == "Fold the settings"
+    window.side.tab.click()
+    assert window.side.folded
+    window.go_to_step(Step.PHYSICS)
+    assert window.tabs.isVisible() and not window.side.tab.isVisible()
+
+
+def test_the_settings_opened_by_hand_stay_until_the_step_is_left(window: MainWindow) -> None:
+    window.go_to_step(Step.RESULTS)
+    window.side.tab.setFocus()
+    QTest.keyClick(window.side.tab, Qt.Key.Key_Space)
+    assert window.tabs.isVisible()
+    window.refresh()
+    assert window.tabs.isVisible()
+    window.go_to_step(Step.MESH)
+    window.go_to_step(Step.RESULTS)
+    assert window.side.folded
+
+
+def test_the_text_of_the_model_stays_open_in_the_results(window: MainWindow) -> None:
+    window.tabs.setCurrentWidget(window.yaml_editor)
+    window.go_to_step(Step.RESULTS)
+    assert window.yaml_editor.isVisible()
