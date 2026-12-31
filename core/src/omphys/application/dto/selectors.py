@@ -194,9 +194,10 @@ def check_selectors(blocks: Mapping[str, Mapping[str, object]], space: Space) ->
 
 def _twice(what: str, name: str, selector: object, taken: dict[object, str]) -> str | None:
     """Say which name of the file is in two regions or boundaries; ``taken`` has those seen."""
+    both = "regions" if what == "regions" else "boundaries"
     for item in selector if isinstance(selector, list) else [selector]:
         if isinstance(item, str) and taken.setdefault(item, name) != name:
-            return f"{item} is in both {what} {taken[item]} and {name}"
+            return f"{item} is in both {both} {taken[item]} and {name}"
     return None
 
 

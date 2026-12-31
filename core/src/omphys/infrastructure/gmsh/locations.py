@@ -14,6 +14,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from omphys.application.dto.keys import in_document, key_message
 from omphys.application.dto.quantities import meters as meters
 from omphys.application.dto.selectors import SOURCE as SOURCE
 from omphys.application.dto.selectors import read_place
@@ -56,6 +57,9 @@ def malformed(error: ValidationError, source: Mapping[str, Any]) -> SimulationEr
     the whole mistake.
     """
     first = error.errors()[0]
+    written = in_document(first["loc"], source)
+    if written and (message := key_message(first, written[-1])):
+        return SimulationError(message, (*SOURCE, *written))
     if place := _misplaced(source, first["loc"]):
         return place
     location = SOURCE
