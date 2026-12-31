@@ -1,0 +1,386 @@
+{
+  "omphys_version": "1.4.0",
+  "provenance": {
+    "core": {
+      "distribution": "omphys",
+      "version": "1.4.0"
+    },
+    "modules": [
+      {
+        "distribution": "omphys-solid",
+        "version": "1.4.0",
+        "provides": [
+          "solid_mechanics_plane_stress"
+        ]
+      }
+    ]
+  },
+  "model": {
+    "name": "cantilever",
+    "file": "/tmp/tmpmu4h1_47/model.yaml",
+    "sha256": "00f8fe511010bf7faeb762ae86de6c88fbd4587331bc73f5a3c852a938c45077",
+    "schema_version": {
+      "read": 1,
+      "used": 1
+    },
+    "content": {
+      "schema_version": 1,
+      "name": "cantilever",
+      "description": "Steel cantilever, 2 m x 100 mm, plane stress, 1 kN/m at the free end.",
+      "geometry": {
+        "space": "2d",
+        "regions": [
+          "beam"
+        ],
+        "boundaries": [
+          "clamped",
+          "tip"
+        ],
+        "source": {
+          "primitive": "rectangle",
+          "size": [
+            "2 m",
+            "100 mm"
+          ],
+          "sides": {
+            "clamped": "xmin",
+            "tip": "xmax"
+          }
+        }
+      },
+      "mesh": {
+        "max_size": "50 mm"
+      },
+      "materials": {
+        "steel": {
+          "regions": "beam",
+          "properties": {
+            "youngs_modulus": "200 GPa",
+            "poissons_ratio": 0.3
+          }
+        }
+      },
+      "physics": {
+        "solid": {
+          "type": "solid_mechanics_plane_stress",
+          "discretization": {
+            "degree": 2
+          },
+          "options": {
+            "stress_field": "discontinuous"
+          },
+          "boundary_conditions": [
+            {
+              "type": "fixed",
+              "boundaries": "clamped"
+            },
+            {
+              "type": "traction",
+              "boundaries": "tip",
+              "traction_y": "-10 kPa"
+            }
+          ]
+        }
+      },
+      "studies": {
+        "steady": {
+          "steps": [
+            {
+              "type": "stationary"
+            }
+          ]
+        }
+      },
+      "probes": {
+        "axis": {
+          "line": {
+            "from": [
+              "3 mm",
+              "7 mm"
+            ],
+            "to": [
+              "1.98 m",
+              "93 mm"
+            ],
+            "points": 14
+          }
+        }
+      },
+      "output": {
+        "formats": [
+          "vtk"
+        ]
+      }
+    }
+  },
+  "started": "2026-12-31T06:33:57.556446+00:00",
+  "finished": "2026-12-31T06:35:25.441011+00:00",
+  "elapsed_s": 87.885,
+  "python": "3.12.16",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "mesh": {
+    "cells": 166,
+    "vertices": 126,
+    "quality": {
+      "threshold": 0.1,
+      "elements": 166,
+      "sicn": {
+        "min": 0.8545637998965714,
+        "mean": 0.9829012864868051,
+        "p1": 0.9004096189592735,
+        "p5": 0.9256220823137307,
+        "p50": 0.9886621595309562
+      },
+      "gamma": {
+        "min": 0.8175153736977142,
+        "mean": 0.9809677136952392,
+        "p1": 0.8783247729489446,
+        "p5": 0.9205235218690466,
+        "p50": 0.9873840425685927
+      },
+      "below_threshold": 0,
+      "inverted": 0,
+      "regions": {
+        "beam": {
+          "elements": 166,
+          "sicn": {
+            "min": 0.8545637998965714,
+            "mean": 0.9829012864868051,
+            "p1": 0.9004096189592735,
+            "p5": 0.9256220823137307,
+            "p50": 0.9886621595309562
+          },
+          "gamma": {
+            "min": 0.8175153736977142,
+            "mean": 0.9809677136952392,
+            "p1": 0.8783247729489446,
+            "p5": 0.9205235218690466,
+            "p50": 0.9873840425685927
+          },
+          "below_threshold": 0,
+          "inverted": 0
+        }
+      },
+      "worst": [
+        {
+          "element": 110,
+          "region": "beam",
+          "sicn": 0.8545637998965714,
+          "gamma": 0.8175153736977142,
+          "centroid": [
+            1.9473758055640165,
+            0.06887238534368546,
+            0.0
+          ]
+        },
+        {
+          "element": 111,
+          "region": "beam",
+          "sicn": 0.8676113361066213,
+          "gamma": 0.8349903041736145,
+          "centroid": [
+            0.052599323753169856,
+            0.06951488856060983,
+            0.0
+          ]
+        },
+        {
+          "element": 168,
+          "region": "beam",
+          "sicn": 0.9180702328030093,
+          "gamma": 0.9016587176741224,
+          "centroid": [
+            1.9736697977712732,
+            0.00963303441344755,
+            0.0
+          ]
+        },
+        {
+          "element": 167,
+          "region": "beam",
+          "sicn": 0.9194340436453299,
+          "gamma": 0.9032314390268302,
+          "centroid": [
+            1.9903364644379398,
+            0.02629970108011423,
+            0.0
+          ]
+        },
+        {
+          "element": 158,
+          "region": "beam",
+          "sicn": 0.9206771998729864,
+          "gamma": 0.9182229422799326,
+          "centroid": [
+            1.9890424722306832,
+            0.0711052952806115,
+            0.0
+          ]
+        }
+      ]
+    }
+  },
+  "physics": {
+    "solid": {
+      "type": "solid_mechanics_plane_stress",
+      "discretization": {
+        "degree": 2
+      },
+      "options": {
+        "material_model": "linear_elastic",
+        "stress_field": "discontinuous",
+        "pressure_direction": "automatic"
+      }
+    }
+  },
+  "engine": {
+    "engine": "fenicsx",
+    "dolfinx": "0.11.0",
+    "petsc": "3.25.6",
+    "processes": 1,
+    "unknowns": 834,
+    "solve_s": 81.781,
+    "elements": [
+      {
+        "physics": "solid",
+        "elements": [
+          {
+            "family": "Lagrange",
+            "degree": 2,
+            "fields": [
+              "displacement"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "fields": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "name": "displacement",
+      "unit": "m",
+      "min": -0.0001601023045996726,
+      "max": 5.996534775844955e-06,
+      "files": [
+        "/tmp/tmpmu4h1_47/results/cantilever/steady_solid.pvd"
+      ]
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "name": "von_mises_stress",
+      "unit": "Pa",
+      "min": 7915.750618976257,
+      "max": 1202135.7325503624,
+      "files": [
+        "/tmp/tmpmu4h1_47/results/cantilever/steady_solid_von_mises_stress.pvd"
+      ]
+    }
+  ],
+  "boundary_quantities": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "name": "reaction_force_x",
+      "boundary": "clamped",
+      "unit": "N/m",
+      "value": 9.607902029529214e-09
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "name": "reaction_force_x",
+      "boundary": "tip",
+      "unit": "N/m",
+      "value": 0.0
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "name": "reaction_force_y",
+      "boundary": "clamped",
+      "unit": "N/m",
+      "value": 1000.0000000317812
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "name": "reaction_force_y",
+      "boundary": "tip",
+      "unit": "N/m",
+      "value": -1000.0000000000002
+    }
+  ],
+  "probes": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "field": "displacement",
+      "probe": "axis",
+      "kind": "line",
+      "unit": "m",
+      "from": [
+        0.003,
+        0.007
+      ],
+      "to": [
+        1.98,
+        0.093
+      ],
+      "components": [
+        "x",
+        "y"
+      ],
+      "points": 14,
+      "min": [
+        -1.1264932298263033e-06,
+        -0.00015770039557893586
+      ],
+      "max": [
+        5.1555946710069856e-06,
+        -1.8524064731652157e-09
+      ],
+      "file": "/tmp/tmpmu4h1_47/results/cantilever/steady_solid_probes.csv"
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "field": "von_mises_stress",
+      "probe": "axis",
+      "kind": "line",
+      "unit": "Pa",
+      "from": [
+        0.003,
+        0.007
+      ],
+      "to": [
+        1.98,
+        0.093
+      ],
+      "points": 14,
+      "min": 13925.194223939252,
+      "max": 897385.4122743282,
+      "file": "/tmp/tmpmu4h1_47/results/cantilever/steady_solid_von_mises_stress_probes.csv"
+    }
+  ],
+  "files": [
+    "/tmp/tmpmu4h1_47/results/cantilever/steady_solid_probes.csv",
+    "/tmp/tmpmu4h1_47/results/cantilever/steady_solid.pvd",
+    "/tmp/tmpmu4h1_47/results/cantilever/steady_solid000000.pvtu",
+    "/tmp/tmpmu4h1_47/results/cantilever/steady_solid_p0_000000.vtu",
+    "/tmp/tmpmu4h1_47/results/cantilever/steady_solid_von_mises_stress.pvd",
+    "/tmp/tmpmu4h1_47/results/cantilever/steady_solid_von_mises_stress000000.pvtu",
+    "/tmp/tmpmu4h1_47/results/cantilever/steady_solid_von_mises_stress_p0_000000.vtu",
+    "/tmp/tmpmu4h1_47/results/cantilever/steady_solid_von_mises_stress_probes.csv"
+  ]
+}

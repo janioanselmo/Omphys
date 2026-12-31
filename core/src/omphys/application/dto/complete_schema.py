@@ -38,6 +38,8 @@ domain, never written by hand:
     the types of physics and of couplings, a list for each one that declares them.
 ``x-omphys-advanced``
     Most models leave the field at its default: a form folds it away (also in the plain schema).
+``x-omphys-symbol``
+    What a drawing shows where a boundary condition is (``fixed``, ``force``...), if it says so.
 ``x-omphys-placement``
     Where a boundary condition may go: ``outer``, ``interface`` or ``any`` (ADR 0020).
 ``x-omphys-needed-by``
@@ -273,6 +275,8 @@ def _condition_schema(condition: BoundaryConditionType) -> JsonSchema:
         "x-omphys-kind": condition.kind.value,
         "x-omphys-placement": condition.placement.value,
     }
+    if condition.symbol:
+        out["x-omphys-symbol"] = condition.symbol
     return _with_synonyms(_declared(out, condition), condition.synonyms)
 
 

@@ -30,6 +30,7 @@ from omphys_gui.view3d.results import (
     automatic_scale,
     colour_limits,
     load_frame,
+    outline,
     plane_position,
     sample_line,
     scan_range,
@@ -58,6 +59,21 @@ def _field(run: str, name: str) -> ResultField:
 def _last(run: str, name: str) -> tuple[Any, ResultField]:
     field = _field(run, name)
     return load_frame(field, field.frames[-1]), field
+
+
+def test_a_field_that_jumps_shows_the_edges_of_the_solid_and_not_of_its_cells() -> None:
+    """Each cell has points of its own then, equal but for their last digit."""
+    import pyvista as pv
+
+    block = pv.ImageData(dimensions=(4, 4, 4), spacing=(0.1, 0.1, 0.1)).to_tetrahedra()
+    apart = block.separate_cells()
+    apart.points = apart.points * (1 + 1e-15 * (np.arange(apart.n_points) % 3)[:, None])
+    assert apart.n_points > block.n_points
+    joined, split = outline(block), outline(apart)
+    assert joined.n_cells == split.n_cells == 12 * 3
+    assert split.length == pytest.approx(joined.length)
+    places = apart.points[split["omphys_point"]]
+    assert places == pytest.approx(split.points, abs=1e-9)
 
 
 def test_heat_values_are_the_manifests() -> None:

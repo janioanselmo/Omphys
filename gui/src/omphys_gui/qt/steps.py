@@ -70,7 +70,7 @@ class StepBar(QToolBar):
     def show_states(self, states: Mapping[Step, StepState]) -> None:
         """Say how far each step is, in its text, its tip and what a screen reader says."""
         for step, state in states.items():
-            sign, words = self._said(state)
+            sign, words = self._said(step, state)
             action = self.step_actions[step]
             name = self._names[step]
             action.setText(f"{name}  {sign}")
@@ -98,9 +98,12 @@ class StepBar(QToolBar):
         painter.end()
         return True
 
-    def _said(self, state: StepState) -> tuple[str, str]:
+    def _said(self, step: Step, state: StepState) -> tuple[str, str]:
         if state.progress is Progress.TO_DO:
             return str(state.to_do), self.tr("to fill in or correct: {0}").format(state.to_do)
+        if step is Step.MESH and state.progress is Progress.DEFAULT:
+            text = self.tr("nothing to do here: the mesh is made by itself when you run")
+            return "\N{CHECK MARK}", text
         return {
             Progress.CHECKING: ("\N{HORIZONTAL ELLIPSIS}", self.tr("being checked")),
             Progress.DEFAULT: ("\N{EN DASH}", self.tr("not filled in, and nothing is asked for")),

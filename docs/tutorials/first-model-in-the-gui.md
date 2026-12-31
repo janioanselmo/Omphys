@@ -19,11 +19,11 @@ mouse, and type the values in forms. You write no YAML.
   [Install and start](../how-to/use-the-gui.md#install-and-start).
 - An empty folder for the model.
 
-Start `omphys-gui`. The first page offers a new model, the examples and the models you opened last.
-Choose **3D**.
+Start `omphys-gui`. The first page offers three questions that make a complete model, a new model, the
+examples and the models you opened last. Here you build the model yourself: choose **3D**.
 
 ```{figure} images/gui-start.png
-:alt: The start page: a new model in 2D, 2D axisymmetric or 3D, a file, and four examples.
+:alt: The start page: the three questions, a new model in 2D, 2D axisymmetric or 3D, a file, and four examples.
 
 The start page.
 ```

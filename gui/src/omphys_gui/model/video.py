@@ -1,4 +1,4 @@
-"""Save the animation of a field as a GIF, an MP4 or numbered PNG pictures (ADR 0036 §7).
+"""Save a picture or the animation of a field: PNG, GIF or MP4 (ADR 0036 §7).
 
 The pictures are drawn in a Python process of their own (:mod:`omphys_gui.view3d.video_job`),
 as VTK draws in one thread and a long export must not stop the window. This module holds what
@@ -21,7 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields
 from itertools import pairwise
 from pathlib import Path
@@ -30,7 +30,8 @@ from typing import Any, Literal
 from omphys_gui.model.language import current, later, tr
 from omphys_runner.process import Cancellation, run_process
 
-VideoFormat = Literal["gif", "png", "mp4"]
+VideoFormat = Literal["picture", "gif", "png", "mp4"]
+Look = Literal["plain", "presentation"]
 
 
 FFMPEG_VARIABLE = "OMPHYS_FFMPEG"
@@ -49,6 +50,15 @@ SIZE_LIMITS = (64, 4096)
 """Smallest and largest width or height of a picture, in pixels."""
 
 
+SIZES = {
+    "usual": (1280, 720),
+    "horizontal": (1920, 1080),
+    "square": (1080, 1080),
+    "vertical": (1080, 1920),
+}
+"""Width and height of a video, in pixels, by what it is for; a picture has twice as many."""
+
+
 class VideoError(Exception):
     """The animation cannot be saved; the message says why."""
 
@@ -65,8 +75,8 @@ class VideoJob:
         The field, by its files' name (:attr:`~omphys_gui.model.results.ResultField.stem`).
     target : str
         The file to write; for ``png`` the folder to make.
-    format : {"gif", "png", "mp4"}
-        ``png`` writes one picture per instant.
+    format : {"picture", "gif", "png", "mp4"}
+        ``picture`` writes the first instant as one PNG; ``png`` one picture per instant.
     frames : tuple of int
         The instants to show, in order, by their place in the field; for a mode shape, the one
         mode that swings.
@@ -97,6 +107,29 @@ class VideoJob:
         for each component (``None`` is the magnitude), so the files are not read twice.
     ffmpeg : str, optional
         The ``ffmpeg`` program, for ``mp4``.
+    look : {"plain", "presentation"}, optional
+        ``plain`` is what the window shows, on white; ``presentation`` has a dark ground, light
+        and shade (:mod:`omphys_gui.view3d.presentation`).
+    swings : int, optional
+        How many times a mode shape swings, in an ``mp4``.
+    swing_pictures : int, optional
+        Pictures in one oscillation of a mode shape: more of them, for the same ``rate``, make
+        it slower and as smooth.
+    label, bar : bool, optional
+        Whether to write the instant or the mode, and to draw the colour bar.
+    text : float, optional
+        Factor on the size of the letters and of the colour bar.
+    head : float, optional
+        The part of the height that is left free at the top, in the presentation look: the body
+        is below it, and a text can be laid over it later.
+    arc : float, optional
+        How far the camera goes around a solid, in degrees, in the presentation look; 0 for a
+        camera that stands still. The point of view is the middle of the arc.
+    arc_pictures : int, optional
+        How many pictures the camera takes for it, where nothing else moves: of one instant. An
+        animation has the pictures of its steps, or of its oscillations.
+    arc_back : bool, optional
+        Whether it comes back, so that the video can start again without a jump.
     """
 
     results: str
@@ -117,6 +150,16 @@ class VideoJob:
     camera: tuple[float, ...] | None = None
     span: tuple[tuple[int | None, float, float], ...] | None = None
     ffmpeg: str = ""
+    look: Look = "plain"
+    swings: int = 1
+    swing_pictures: int = SWING_PICTURES
+    label: bool = True
+    bar: bool = True
+    text: float = 1.0
+    head: float = 0.07
+    arc: float = 0.0
+    arc_pictures: int = 1
+    arc_back: bool = True
 
     def __post_init__(self) -> None:
         """Check what the process could only fail at later."""
@@ -131,6 +174,20 @@ class VideoJob:
             raise VideoError(
                 tr("the size must be from {0} to {1} pixels each way").format(low, high)
             )
+        if not 2 <= self.swing_pictures <= 1000:
+            raise VideoError(
+                tr("an oscillation must have from {0} to {1} pictures").format(2, 1000)
+            )
+        if not 0.25 <= self.text <= 4.0:
+            raise VideoError(tr("the size of the texts must be from {0} to {1}").format(0.25, 4))
+        if not 0.0 <= self.head <= 0.6:
+            raise VideoError(tr("the room at the top must be from {0} to {1}").format(0, 0.6))
+        if not 0.0 <= self.arc <= 360.0 or not 1 <= self.arc_pictures <= 36000:
+            raise VideoError(tr("the camera cannot turn so far or so slowly"))
+        if self.arc and self.look != "presentation":
+            raise VideoError(tr("only the presentation look turns around the body"))
+        if self.swings < 1:
+            raise VideoError(tr("a mode shape must swing at least once"))
         if self.format == "mp4":
             if self.width % 2 or self.height % 2:
                 raise VideoError(tr("the width and the height of an MP4 must be even"))
@@ -193,6 +250,89 @@ def find_ffmpeg(environ: Mapping[str, str] | None = None) -> str:
 def choose_frames(first: int, last: int, every: int) -> tuple[int, ...]:
     """Return the instants from ``first`` to ``last``, both included, one in each ``every``."""
     return tuple(range(first, last + 1, max(every, 1)))
+
+
+def whole_swings(seconds: float, rate: int, pictures: int = SWING_PICTURES) -> int:
+    """Return how many whole swings of a mode shape last nearest to a time, at least one.
+
+    Whole, so that a video that starts again goes on without a jump.
+
+    Examples
+    --------
+    >>> whole_swings(10.0, 24)
+    10
+    >>> whole_swings(0.1, 24), whole_swings(10.0, 24, pictures=96)
+    (1, 2)
+    """
+    return max(round(seconds * rate / pictures), 1)
+
+
+ARC = 30.0
+"""How far the camera goes around a body, in degrees, when it is asked to."""
+
+
+def arc_place(share: float, arc: float, *, back: bool) -> float:
+    """Return where the camera is on its arc, in degrees from its middle, after a share of it.
+
+    It starts and stops slowly.
+
+    Examples
+    --------
+    >>> [round(arc_place(t, 30.0, back=True), 6) for t in (0.0, 0.5, 1.0)]
+    [-15.0, 15.0, -15.0]
+    >>> [round(arc_place(t, 30.0, back=False), 6) for t in (0.0, 1.0)]
+    [-15.0, 15.0]
+    """
+    return -0.5 * arc * math.cos((2.0 if back else 1.0) * math.pi * share)
+
+
+SPEEDS = {"usual": SWING_PICTURES, "half": 2 * SWING_PICTURES, "quarter": 4 * SWING_PICTURES}
+"""Pictures in an oscillation of a mode shape, by how fast it is seen."""
+
+LARGE_TEXT = 2.0
+"""Factor on the letters for a video that is watched on a phone."""
+
+_TIMES: tuple[tuple[float, tuple[tuple[str, int], ...]], ...] = (
+    (172800.0, (("d", 86400), ("h", 3600), ("min", 60))),
+    (7200.0, (("h", 3600), ("min", 60), ("s", 1))),
+    (120.0, (("min", 60), ("s", 1))),
+)
+"""From how long a span, in s, times are said in these units."""
+
+
+def time_texts(times: Sequence[float]) -> tuple[str, ...]:
+    """Return the instants of a field, given in s, as they are said: ``12 min``.
+
+    All in the same units, those that suit the last one and tell all of them. Where they need
+    seconds they are said to the nearest one; as ``t = 0.5 s`` where the span is short, or the
+    instants less than a second apart.
+
+    Examples
+    --------
+    >>> time_texts([0.0, 60.0, 720.0]), time_texts([0.0, 90.0, 180.0])
+    (('0 min', '1 min', '12 min'), ('0 min 00 s', '1 min 30 s', '3 min 00 s'))
+    >>> time_texts([0.0, 3900.0, 7200.0]), time_texts([0.0, 0.5])
+    (('0 h 00 min', '1 h 05 min', '2 h 00 min'), ('t = 0 s', 't = 0.5 s'))
+    """
+    last = max(times, default=0.0)
+    gaps = [abs(b - a) for a, b in pairwise(times) if b != a]
+    nearest = min(gaps, default=last)
+    units = next((units for least, units in _TIMES if last >= least), ())
+    for count in range(1, len(units) + 1):
+        least = units[count - 1][1]
+        slack = 0.5 if least == 1 and nearest >= 1.0 else 0.01 * nearest
+        whole = [least * math.ceil(t / least - 0.5) for t in times]  # 177.5 s is 2 min 57 s
+        if all(abs(t - said) <= slack for t, said in zip(times, whole, strict=True)):
+            return tuple(_said(said, units[:count]) for said in whole)
+    return tuple(f"t = {t:.6g} s" for t in times)
+
+
+def _said(whole: int, units: Sequence[tuple[str, int]]) -> str:
+    words = []
+    for place, (name, size) in enumerate(units):
+        many, whole = divmod(whole, size)
+        words.append(f"{many:02d} {name}" if place else f"{many} {name}")
+    return " ".join(words)
 
 
 def durations(pictures: int, rate: int) -> list[int]:

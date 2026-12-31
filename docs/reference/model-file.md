@@ -9,10 +9,12 @@ each physics reads and the shapes of
 `geometry.source`, so an editor also completes and checks those keys. Omphys keywords
 (`x-omphys-unit`, `x-omphys-dimension`, `x-omphys-varies-in`, `x-omphys-picks`, `x-omphys-advanced`,
 `x-omphys-title`, `x-omphys-titles`, `x-omphys-areas`, `x-omphys-synonyms`,
-`x-omphys-placement`, `x-omphys-needed-by`, `x-omphys-primitives`,
+`x-omphys-placement`, `x-omphys-symbol`, `x-omphys-needed-by`, `x-omphys-primitives`,
 `x-omphys-boundary-flows`, `x-omphys-read-flags`, `x-omphys-flux-forms`, bounds) carry what JSON
 Schema cannot; they are
-generated from the modules (`omphys.application.dto.complete_schema`).
+generated from the modules (`omphys.application.dto.complete_schema`). `x-omphys-symbol`, on a boundary
+condition, is the symbol a drawing of the model shows where it is (`fixed`, `force`, `temperature`...);
+without it, the symbol is that of `x-omphys-kind`.
 
 Physical values are text with a unit (`"5 mm"`, `"25 W/(m^2*K)"`, `"37 degC"`);
 a bare number is dimensionless. A lone `degC` is an absolute temperature.
@@ -1716,13 +1718,14 @@ views:
 | Type | Keys |
 | --- | --- |
 | all but `table` | `field`; optional `physics`, `study`, `step` (from 1), `component` (`x`, `y`, `z`; default: the magnitude), and `time` or `mode` |
-| `picture` | `cut` (`type: clip` or `slice`, `normal`, `position` from 0 to 1 along it), `deformed` (the scale of the displacement), `arrows`, `streamlines`, `equal_values` (how many, 1 to 50), `same_colours` (one range of colours for all the instants), `camera` (`position`, `target`, `up`, from the centre of the geometry, in lengths of its diagonal) |
-| `line` | `along: x` (through the middle), or `from` and `to`; `points` (201), `as_table`, `same_colours` (one range of values for all the instants) |
+| `picture` | `cut` (`type: clip` or `slice`, `normal`, `position` from 0 to 1 along it), `deformed` (the scale of the displacement), `arrows`, `streamlines`, `equal_values` (how many, 1 to 50), `same_colours` (one range of colours for all the instants), `pictures_per_second` (how fast they play at most, 1 to 30; default 10), `camera` (`position`, `target`, `up`, from the centre of the geometry, in lengths of its diagonal) |
+| `line` | `along: x` (through the middle), or `from` and `to`; `points` (201), `as_table`, `same_colours` (one range of values for all the instants), `pictures_per_second` |
 | `probes` | `probe`, a line probe; without it, the point probes over time; `as_table` |
 | `table` | `table`: `boundary_quantities`, `region_quantities`, `modes`, `modal_masses` or `probes` |
 
 A name that the results do not have is not an error of the model: the interface says it when the view is
-opened. Omphys 1.5.0 and older refuse a file with `views`; take the block out for them.
+opened. Omphys 1.5.0 and older refuse a file with `views`; take the block out for them. 1.6.0 refuses
+`pictures_per_second`.
 
 ## Output
 

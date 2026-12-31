@@ -48,7 +48,7 @@ def test_the_line_plot_follows_the_controls(view: ResultsView, qtbot: QtBot) -> 
     ]
     assert page.panel.drawn
     assert page.panel.axes.get_xlabel() == "distance along the line (m)"
-    assert page.panel.axes.get_ylabel() == "displacement magnitude (mm)"
+    assert page.panel.axes.get_ylabel() == "displacement (mm)"
     page.line_box.setCurrentIndex(2)
     view.component_box.setCurrentIndex(2)
     qtbot.waitUntil(
