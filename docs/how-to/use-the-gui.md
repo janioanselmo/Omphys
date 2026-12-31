@@ -639,7 +639,8 @@ it away. Typing the place needs no picture and no mouse, and reaches the inside 
 
 - **The value is interpolated in the element**, between the values that the files hold at the mesh vertices; it is
   not read from the colour. For a field solved with degree 2 or more that is not the whole solution between
-  the vertices, and the text says so: a [probe](../reference/model-file.md#probes) of the model is more exact.
+  the vertices, and the text says so: a [probe](../reference/model-file.md#probes) of the model is more exact. The same holds
+  for the von Mises stress: near a place where it is zero, in a coarse mesh, the two may be far apart.
 - **The place is that of the geometry as built**, also on the deformed shape. On a clip or a slice it is that of the cut;
   with *Streamlines* or *Equal values* in a solid, that of the line or surface under the mouse.
 - **A field that jumps** between elements (a flux, a stress kept cell by cell) has the value of the element that was

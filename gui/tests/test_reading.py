@@ -208,10 +208,23 @@ def test_only_what_comes_from_slopes_grows_at_a_corner() -> None:
 
 
 def test_a_field_that_jumps_is_that_of_the_solver_too() -> None:
-    """Solved with degree 2: the stress is linear in each element, the displacement is not."""
-    for _, read, solved in (pairs := _compared("cantilever_jumps", "von_mises_stress")):
-        assert read == pytest.approx(solved, rel=1e-9)
+    """The solver takes the root of the stress at the place, the file has it at the nodes.
+
+    The components are linear in each element and the root is convex, so between the nodes what is
+    read is never less than the solver's, and never more than the largest of the element.
+    """
+    pairs = _compared("cantilever_jumps", "von_mises_stress")
     assert len(pairs) == 14 and not any(node for node, _, _ in pairs)
+    most = max(solved for _, _, solved in pairs)
+    for _, read, solved in pairs:
+        assert solved * (1 - 1e-9) <= read <= solved + 0.07 * most
+    results = open_results(DATA / "cantilever_jumps")
+    stress = next(f for f in results.fields if f.name == "von_mises_stress")
+    mesh = load_frame(stress, stress.frames[-1])
+    found = read_at(mesh, stress, Spot((0.61, 0.033, 0.0)))
+    assert found is not None
+    text = reading_text(found, stress, None, SI, mesh.bounds, 2)
+    assert "Between nodes, a probe of the model is more exact." in text
     apart = [
         abs(read - solved) / abs(solved)
         for _, read, solved in _compared("cantilever_jumps", "displacement")

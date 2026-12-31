@@ -466,6 +466,9 @@ def reading_text(
             text += " " + tr(
                 "It was solved with degree {0}: between nodes, a probe of the model is more exact."
             ).format(degree)
+        elif grows(field) and len(parts) == 1:
+            # As the von Mises stress: a root of components, which the solver takes at the place.
+            text += " " + tr("Between nodes, a probe of the model is more exact.")
     values = [scalar(own, component) for own in reading.others]
     low, high = (value_text(end(values, default=0.0), field, shown) for end in (min, max))
     here = value_text(reading.scalar(component), field, shown)

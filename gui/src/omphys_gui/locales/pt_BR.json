@@ -1759,6 +1759,7 @@
   "Each element has values of its own: this is the one outlined.": "Cada elemento tem valores próprios: este é o contornado.",
   "In the part shown.": "Na parte mostrada.",
   "Interpolated in the element, between its nodes.": "Interpolado no elemento, entre os nós dele.",
+  "Between nodes, a probe of the model is more exact.": "Entre os nós, uma sonda do modelo é mais exata.",
   "It was solved with degree {0}: between nodes, a probe of the model is more exact.": "Foi resolvido com grau {0}: entre os nós, uma sonda do modelo é mais exata.",
   "Largest and smallest": "Maior e menor",
   "Largest: {0} at {1}": "Maior: {0} em {1}",
