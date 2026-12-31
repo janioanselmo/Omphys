@@ -7,7 +7,9 @@ into what is left to do ("Add at least one physics"), as :attr:`~.validation.Sev
 It decides by the place of a problem, not by its words: the model has nothing there, and the key
 is required or was written empty, to be filled in. A key the schema does not know is a mistake,
 and so is any value. A value of a list that may be one number or two (``0,5``) is told as that,
-whatever the check makes of it. Any other problem stays as the check gave it, and what it said is
+whatever the check makes of it. A property that the material has, but whose value changes with
+something the model does not calculate, is told as that: it is not there in the model, and yet
+nothing lacks. Any other problem stays as the check gave it, and what it said is
 kept in :attr:`~.validation.Finding.detail`. The model is valid only when nothing is left of
 either.
 """
@@ -22,6 +24,8 @@ from typing import Any
 from omphys_gui.model.builder import TWO_WAYS, two_ways
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.language import later, tr
+from omphys_gui.model.library import property_title
+from omphys_gui.model.messages import field_words
 from omphys_gui.model.schema import Schema, SchemaIndex
 from omphys_gui.model.titles import field_title
 from omphys_gui.model.validation import Finding, Severity, by_rank
@@ -39,6 +43,10 @@ _TASKS: Mapping[KeyPath, str] = {
 """What to do about the sections of a model file; for any other key, fill it in."""
 
 _NO_MATERIAL = re.compile(r"region ([\w.-]+) has no material(?: \((?:needs|.*? reads) ([^)]*)\))?")
+
+_VALUE = re.compile(r"\bmaterial [^\s:]+: ")
+"""A problem of the value that a material has; one that lacks it is "in region"."""
+_VARIES = re.compile(r"(?: is tabulated in|\) reads) (\w+), which .*?physics .*?solve")
 
 
 def explained(
@@ -129,6 +137,8 @@ def _explain(
 
     if unclear := _unclear(data, item):
         return (replace(item, message=tr(TWO_WAYS).format(unclear), detail=item.message),)
+    if _of_property(item.path) and _VALUE.search(item.message):
+        return (_with_its_value(item),)  # its file may have it: there is nothing to fill in
     if _empty(_value(data, item.path)) and _wanted(index, data, item.path):
         return (missing(item.path, _task(index, data, item.path)),)
     region = _NO_MATERIAL.search(item.message)
@@ -137,6 +147,22 @@ def _explain(
         return (missing(path, tr('Add a material for the region "{0}"').format(region[1])),)
     lacking = _lacking(index, data, item)
     return tuple(missing(path, _task(index, data, path)) for path in lacking) or (item,)
+
+
+def _of_property(path: KeyPath) -> bool:
+    return path[:1] == ("materials",) and path[2:-1] == ("properties",)
+
+
+def _with_its_value(item: Finding) -> Finding:
+    """Say why the model cannot use the value that a material has, and what can be done."""
+    varies = _VARIES.search(item.message)
+    if varies is None:
+        return item
+    text = tr(
+        'The value of "{0}" in "{1}" changes with the {2}, which no physics of the model '
+        "calculates. Give it one value in this material, or choose another material."
+    ).format(property_title(str(item.path[-1])), item.path[1], field_words(varies[1]))
+    return replace(item, message=text, detail=item.message)
 
 
 def _unclear(data: Any, item: Finding) -> str:
@@ -188,7 +214,7 @@ def _wanted(index: SchemaIndex, data: Any, path: KeyPath) -> bool:
     if key in schema.get("required", ()) or (isinstance(holder, Mapping) and key in holder):
         return True
     # A property that a physics of the model reads: the check says which one is not given.
-    return path[:1] == ("materials",) and parent[2:] == ("properties",)
+    return _of_property(path)
 
 
 def _task(index: SchemaIndex, data: Any, path: KeyPath) -> str:

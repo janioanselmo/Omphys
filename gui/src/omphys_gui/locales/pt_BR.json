@@ -1902,5 +1902,6 @@
   "Your model is complete: just run it. Omphys asks where to save it, makes the mesh and shows the result. The sizes and values are in Parameters.": "Seu modelo está completo: é só rodar. O Omphys pergunta onde salvar, gera a malha e mostra o resultado. As medidas e os valores estão em Parâmetros.",
   "A new model by three questions or by its space, the examples, the last models": "Um modelo novo por três perguntas ou pelo espaço, os exemplos, os últimos modelos",
   "What to calculate, shape and material: ready to run": "O que calcular, forma e material: pronto para rodar",
-  "200 mm long, 30 mm across, wall of 5 mm": "200 mm, diâmetro de 30 mm, parede de 5 mm"
+  "200 mm long, 30 mm across, wall of 5 mm": "200 mm, diâmetro de 30 mm, parede de 5 mm",
+  "The value of \"{0}\" in \"{1}\" changes with the {2}, which no physics of the model calculates. Give it one value in this material, or choose another material.": "O valor de \"{0}\" em \"{1}\" muda com outra grandeza ({2}), que nenhuma física do modelo calcula. Dê um valor fixo neste material ou escolha outro material."
 }
