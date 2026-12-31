@@ -405,7 +405,8 @@ doubling, ADR 0023). A smaller `tolerance` costs more steps: dividing it by
 10 times with backward Euler. `manifest.json` reports the accepted, rejected
 and failed steps and the smallest and largest step (`time_step_min_s`,
 `time_step_max_s`). If a Newton step fails, the step is retried smaller; if
-the step falls below `min_step`, the run stops and says at which time. All
+the step falls below `min_step` (1e-10 of the span if you leave it out), the run
+stops and says at which time and why. All
 keys are in the [model file reference](../reference/model-file.md#time-stepping).
 
 ### Follow a pulse, or a table in time
