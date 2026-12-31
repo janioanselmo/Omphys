@@ -73,11 +73,12 @@ def test_run_with_progress_and_log(window: MainWindow, qtbot: QtBot, tmp_path: P
     outcome = window.last_outcome
     assert outcome is not None and outcome.ok
     command = window.run_popen.seen[0]  # type: ignore[attr-defined]
-    assert command == ["omphys", "run", "model.yaml", "--progress", "jsonl"]
+    folder = "results/muscle_slab_running"
+    assert command == ["omphys", "run", "model.yaml", "-o", folder, "--progress", "jsonl"]
     assert window.progress_bar.value() == 1000
     assert window.run_label.text() == "finished"
     log = window.log.toPlainText()
-    assert "$ omphys run model.yaml --progress jsonl" in log
+    assert f"$ omphys run model.yaml -o {folder} --progress jsonl" in log
     assert "omphys run: solving" in log
     assert "Finished" in log
     assert window.run_progress.done is not None
