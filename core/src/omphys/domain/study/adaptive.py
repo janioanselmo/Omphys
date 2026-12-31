@@ -28,6 +28,7 @@ from bisect import bisect_right
 from dataclasses import dataclass, field, replace
 
 from omphys.domain.shared import InvariantViolationError, Quantity
+from omphys.domain.study.settings import TimeSpan
 
 SAFETY = 0.9
 """Safety factor on the step predicted from the error estimate."""
@@ -49,6 +50,13 @@ INITIAL_FRACTION = 0.01
 
 MIN_FRACTION = 1e-10
 """Default smallest step, as a fraction of the duration of the span."""
+
+MIN_ROUNDED = 8
+"""Smallest step, whatever the settings, in units of the last digit of the latest time.
+
+Below a few of them the end of the step is the instant it starts from, or its halves are not
+halves: the run would divide by zero, or go on without moving.
+"""
 
 _SLIVER = 0.1
 """A step that would leave less than this fraction of itself before an output instant
@@ -95,7 +103,8 @@ class AdaptiveStepping:
         output interval.
     min_step : Quantity, optional
         Smallest step, in s; the run stops if the controller needs a smaller
-        one. By default :data:`MIN_FRACTION` of the duration of the span.
+        one. By default :data:`MIN_FRACTION` of the duration of the span; never less than
+        what the rounding of the time allows (:data:`MIN_ROUNDED`).
         Steps shortened to land on an output instant may be smaller.
     max_step : Quantity, optional
         Largest step, in s; steps never cross an output instant anyway.
@@ -205,6 +214,9 @@ class StepController:
         Output interval (``span.step``), in s; sets the default first step.
     duration : float
         Duration of the span, in s; sets the default smallest step.
+    latest : float, optional
+        Largest absolute time of the span, in s: the digits of the time that a step must not fall
+        below (:data:`MIN_ROUNDED`). By default ``duration``, for a span that starts at 0 s.
 
     Notes
     -----
@@ -214,7 +226,13 @@ class StepController:
     Stop when :attr:`exhausted` is true.
     """
 
-    def __init__(self, settings: AdaptiveStepping, interval: float, duration: float) -> None:
+    def __init__(
+        self,
+        settings: AdaptiveStepping,
+        interval: float,
+        duration: float,
+        latest: float | None = None,
+    ) -> None:
         """Start with the first step of ``settings``."""
         self.tolerance = settings.tolerance
         absolute = settings.absolute_tolerance
@@ -222,7 +240,16 @@ class StepController:
         """Absolute tolerance in SI units of the field (0: relative only)."""
         low = settings.min_step.si_value if settings.min_step is not None else None
         high = settings.max_step.si_value if settings.max_step is not None else None
-        self.min_step = low if low is not None else MIN_FRACTION * duration
+        allowed = low if low is not None else MIN_FRACTION * duration
+        rounded = MIN_ROUNDED * math.ulp(duration if latest is None else latest)
+        self.min_step = max(allowed, rounded)
+        self._limit = (
+            "what the rounding of the time allows"
+            if rounded > allowed
+            else ""
+            if low is not None
+            else f"{MIN_FRACTION:g} of the span by default"
+        )
         self.max_step = high if high is not None else math.inf
         initial = (
             settings.initial_step.si_value
@@ -234,12 +261,41 @@ class StepController:
         self.statistics = StepStatistics()
         self._land_on = settings.land_on
         self._same = SAME_INSTANT * interval
-        self._whole = 0.0  # length of the last step proposed whole, as rounded
+        self._whole = 0.0  # length of the last step proposed, as rounded; 0 if cut or stretched
 
     @property
     def exhausted(self) -> bool:
         """Whether the step has fallen below the smallest allowed."""
         return self.step < self.min_step
+
+    @classmethod
+    def over(cls, settings: AdaptiveStepping, span: TimeSpan) -> StepController:
+        """Return the controller of the steps of ``span``."""
+        latest = max(abs(span.start.si_value), abs(span.end.si_value))
+        return cls(settings, span.step.si_value, span.duration, latest)
+
+    def refusal(self, now: float, *, failure: object = None, error: float = math.nan) -> str:
+        """Say why the run stops at ``now`` (s), once :attr:`exhausted`, and what to do.
+
+        Parameters
+        ----------
+        now : float
+            Instant the last step started from, in s.
+        failure : object, optional
+            What the solver said, if the last solve failed.
+        error : float, optional
+            The error estimate of the last step (:meth:`relative_error`), if it was solved.
+        """
+        limit = f"{self.min_step:g} s" + (f", {self._limit}" if self._limit else "")
+        said = f"adaptive time step fell below min_step ({limit}) at t = {now:g} s"
+        if failure is not None:
+            return f"{said} after a failed solve: {failure}"
+        return (
+            f"{said}: the error estimate {error:.3g} stays above the tolerance "
+            f"{self.tolerance:g}. Look for a value that jumps there, such as initial values that "
+            "do not match the boundary conditions; a field that is near zero needs an "
+            "absolute_tolerance; or give a larger tolerance"
+        )
 
     def propose(self, now: float, target: float) -> float:
         """End, in s, of the next step from ``now`` towards the output instant ``target``.
@@ -254,13 +310,14 @@ class StepController:
             target = self._land_on[following]
         remaining = target - now
         step = self.step
+        self._whole = 0.0
         if remaining <= step * (1 + _SLIVER):
             return target
         if remaining < 2 * step:
             return now + remaining / 2
-        if self._land_on:
-            self._whole = (now + step) - now
-        return now + step
+        new = now + step
+        self._whole = new - now
+        return new
 
     def relative_error(
         self, difference: float, size: float, absolute: float | None = None
@@ -307,7 +364,7 @@ class StepController:
             return False
         self.statistics.accept(taken)
         # A small step late in the span loses digits in now + step; it is not a shortened one, or
-        # the step could never grow again. Only told apart where the steps land on the data.
+        # the step could never grow again.
         shortened = taken < self.step * (1 - 1e-12) and taken != self._whole
         if shortened:  # cut to land on an output instant: only learn if it must shrink
             self.step = min(self.step, ideal)

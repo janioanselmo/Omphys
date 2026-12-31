@@ -21,6 +21,7 @@ from omphys.domain.study.adaptive import (
     GROW,
     INITIAL_FRACTION,
     MIN_FRACTION,
+    MIN_ROUNDED,
     SAFETY,
     SHRINK,
 )
@@ -228,6 +229,71 @@ def test_a_whole_march_hits_every_output_instant() -> None:
     stats = c.statistics
     assert stats.accepted > 4
     assert stats.smallest <= stats.largest <= 0.25
+
+
+def march(c: StepController, span: TimeSpan, rate: float, most: int = 2000) -> int:
+    """March with the error ``(rate dt)^2`` of a step; return the steps taken, at most ``most``."""
+    now, taken = span.times[0], 0
+    for target in span.times[1:]:
+        while now < target and taken < most:
+            new = c.propose(now, target)
+            taken += 1
+            if c.judge(new - now, (rate * (new - now)) ** 2, order=1):
+                now = new
+    return taken
+
+
+@pytest.mark.parametrize("small", [1e-6, 1e-7])
+@pytest.mark.parametrize("start", [0.0, 100.0])
+def test_a_small_step_late_in_the_span_grows_again(start: float, small: float) -> None:
+    """The end of the step is rounded: a step shorter by that only is not a shortened one."""
+    span = TimeSpan(start=Quantity.of(start, "s"), end=Quantity.of(start + 10, "s"), step=q("5 s"))
+    c = StepController.over(AdaptiveStepping(1e-3), span)
+    c.step = small  # as after a failed solve
+    steps = march(c, span, rate=0.01)
+    assert steps < 30
+    assert c.statistics.largest > 1.0
+
+
+@pytest.mark.parametrize("start", [10.0, 1000.0, 12345.678])
+def test_every_step_that_is_not_shortened_may_grow(start: float) -> None:
+    c = StepController(AdaptiveStepping(1e-3), 1.0, 1.0, start + 1)
+    for k in range(200):
+        c.step = before = 1e-7 * (1 + k / 200)
+        now = start + k * 1e-4
+        assert c.judge(c.propose(now, start + 1) - now, 0.0, order=1)
+        assert c.step > 2.9 * before
+
+
+def test_a_shortened_step_of_the_length_of_an_earlier_whole_one_does_not_grow() -> None:
+    c = controller(initial_step="0.25 s")
+    assert c.judge(c.propose(0.0, 1.0), 0.0, order=1)  # whole
+    c.step = 0.4
+    assert c.judge(c.propose(0.5, 0.75) - 0.5, 0.0, order=1)  # cut to 0.25 s
+    assert c.step == 0.4
+
+
+def test_the_smallest_step_moves_the_time_and_so_do_its_halves() -> None:
+    span = TimeSpan(start=q("1e6 s"), end=q("1000001 s"), step=q("0.1 s"))
+    c = StepController.over(AdaptiveStepping(min_step=q("1e-14 s")), span)
+    assert c.min_step == MIN_ROUNDED * math.ulp(1000001.0)
+    c.step = c.min_step
+    now = span.times[0]
+    new = c.propose(now, span.times[1])
+    assert now < now + (new - now) / 2 < new
+    c.fail(new - now)
+    assert c.exhausted
+    assert "the rounding of the time" in c.refusal(now, failure="why")
+
+
+def test_refusal_says_where_the_limit_comes_from() -> None:
+    assert (
+        "min_step (1e-09 s, 1e-10 of the span by default) at t = 2 s after a failed solve: why"
+        in (controller().refusal(2.0, failure="why"))
+    )
+    said = controller(min_step="1 ms").refusal(2.0, error=0.5)
+    assert "min_step (0.001 s) at t = 2 s: the error estimate 0.5 stays above" in said
+    assert "absolute_tolerance" in said
 
 
 # ----------------------------------------------------------------- statistics
