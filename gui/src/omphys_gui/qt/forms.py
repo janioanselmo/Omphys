@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Callable, Mapping, Sequence
+from html import escape
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
@@ -55,7 +56,9 @@ from omphys_gui.qt.numbers import tell
 from omphys_gui.qt.panels import (
     SEVERITY_MARKS,
     CompactBox,
+    FieldLabel,
     UnitBox,
+    severity_colour,
     with_file_name,
 )
 
@@ -724,7 +727,7 @@ class FormWidget(QWidget):
         """The buttons that add an entry to a group, or remove one, by the group's key path."""
         self.folds: list[Fold] = []
         """What is folded away: the advanced fields, the properties that no physics reads."""
-        self._labels: dict[KeyPath, QLabel] = {}
+        self._labels: dict[KeyPath, FieldLabel] = {}
         self._values = values
         self._names = names
         self._marked: dict[KeyPath, tuple[Finding, ...]] = {}
@@ -732,7 +735,7 @@ class FormWidget(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self.banner = QLabel(self)
         self.banner.setWordWrap(True)
-        self.banner.setTextFormat(Qt.TextFormat.PlainText)
+        self.banner.setTextFormat(Qt.TextFormat.RichText)
         self.banner.setAccessibleName(self.tr("Problems of this node"))
         self.banner.setVisible(False)
         layout.addWidget(self.banner)
@@ -750,7 +753,7 @@ class FormWidget(QWidget):
         if editor is not None:
             editor.set_value(self._values(path))
 
-    def label(self, path: KeyPath) -> QLabel | None:
+    def label(self, path: KeyPath) -> FieldLabel | None:
         """Return the label of the field at ``path``."""
         return self._labels.get(path)
 
@@ -791,8 +794,7 @@ class FormWidget(QWidget):
             spec = self.editors[path].spec
             group = by_field.get(path, ())
             severity = worst(group)
-            title = spec.title + (" *" if spec.required else "")
-            label.setText(f"{SEVERITY_MARKS[severity]} {title}" if severity else title)
+            label.show_severity(severity)
             messages = "\n".join(item.help for item in group)
             label.setToolTip("\n".join(text for text in (messages, _help(spec)) if text))
             self.editors[path].explain(messages or plain(spec.description))
@@ -802,8 +804,21 @@ class FormWidget(QWidget):
         self._marked = by_field
         rest = [item for item in here if id(item) not in placed]
         if rest:
-            self.banner.setText("\n".join(f"{SEVERITY_MARKS[i.severity]} {i.said}" for i in rest))
+            self._show_banner(rest)
         self.banner.setVisible(bool(rest))
+
+    def _show_banner(self, findings: Sequence[Finding]) -> None:
+        """List problems, each with its sign; the dot of what is missing has its colour."""
+        colour = severity_colour("missing", self.palette())
+        name = colour.name() if colour is not None else ""
+        dot = f'<span style="color:{name}">{SEVERITY_MARKS["missing"]}</span>'
+        lines = [
+            (dot if item.severity is Severity.MISSING else SEVERITY_MARKS[item.severity])
+            + f" {escape(item.said, quote=False)}"
+            for item in findings
+        ]
+        self.banner.setText("<br>".join(lines))
+        self.banner.setAccessibleDescription("\n".join(item.said for item in findings))
 
     def _by_field(self, findings: Sequence[Finding]) -> dict[KeyPath, tuple[Finding, ...]]:
         """Group findings by field, those of the keys a field holds under other names too."""
@@ -866,7 +881,7 @@ class FormWidget(QWidget):
             editor = self._editor(spec)
             editor.set_value(self._values(spec.path) if spec.shown is None else spec.shown)
             editor.committed.connect(lambda value, path=spec.path: self.edited.emit(path, value))
-            label = QLabel(spec.title + (" *" if spec.required else ""), self)
+            label = FieldLabel(spec.title + (" *" if spec.required else ""), self)
             label.setToolTip(_help(spec))
             editor.set_label(label)
             self.editors[spec.path] = editor

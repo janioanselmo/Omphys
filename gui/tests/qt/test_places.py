@@ -11,13 +11,16 @@ from typing import Any
 import pytest
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMenu
+from PySide6.QtWidgets import QApplication, QMenu, QToolButton
 from pytestqt.qtbot import QtBot
 
+from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.run import EngineSettings
 from omphys_gui.model.steps import Step
 from omphys_gui.qt import main_window
+from omphys_gui.qt.icon import icon
 from omphys_gui.qt.main_window import MainWindow
+from omphys_gui.qt.panels import MISSING_ROLE, SEVERITY_MARKS, FieldLabel
 
 from .test_run import fake_engine
 
@@ -168,3 +171,32 @@ def test_without_a_model_opened_before_there_is_nothing_to_open_again(
     main = MainWindow(load_schema=False, live_validation=False, render_3d=False)
     qtbot.addWidget(main)
     assert not main.recent_menu.menuAction().isEnabled()
+
+
+# ----------------------------------------------------------------- words and signs
+def test_what_is_missing_has_a_dot_and_its_word(window: MainWindow, qtbot: QtBot) -> None:
+    window.set_document(ModelDocument())
+    qtbot.waitUntil(lambda: bool(window.findings), timeout=30_000)
+    item = window.tree_model.item(0)
+    assert item.data(MISSING_ROLE) and not item.text().startswith(tuple(SEVERITY_MARKS.values()))
+    assert "missing" in item.accessibleText()
+    assert window.footer.count_button.text() == "Problems: 3 missing"
+    assert not window.footer.count_button.icon().isNull()
+    label = FieldLabel("Width")
+    qtbot.addWidget(label)
+    narrow = label.sizeHint().width()
+    label.show_severity("missing")
+    assert label.text() == "Width" and label.accessibleName() == "Width, missing"
+    assert label.sizeHint().width() > narrow
+    label.show_severity("error")
+    assert label.text() == "✖ Width" and label.sizeHint().width() > narrow
+
+
+def test_add_has_a_plus_and_opens_the_search(window: MainWindow) -> None:
+    asked = []
+    window.ask_what_to_add = lambda entries: asked.append(entries)  # type: ignore[method-assign]
+    (button,) = (b for b in window.findChildren(QToolButton) if b.toolTip() == "Search (Ctrl+K)")
+    assert button.text() == "Add" or button.defaultAction().iconText() == "Add"
+    assert button.icon().pixmap(16).toImage() == icon("add").pixmap(16).toImage()
+    button.click()
+    assert asked

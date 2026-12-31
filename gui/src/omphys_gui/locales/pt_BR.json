@@ -123,7 +123,6 @@
   "Add a study": "Adicionar um estudo",
   "Add a swept parameter": "Adicionar um parâmetro varrido",
   "Add a value": "Adicionar um valor",
-  "Add a verification": "Adicionar uma verificação",
   "Add an uncertain parameter": "Adicionar um parâmetro incerto",
   "Add at least one physics": "Adicionar pelo menos uma física",
   "Add corner": "Adicionar vértice",
@@ -139,7 +138,6 @@
   "Add the line back to the first corner": "Recoloca a linha até o primeiro vértice",
   "Add to the geometry": "Adicionar à geometria",
   "Add to the model": "Adicionar ao modelo",
-  "Add verification": "Adicionar verificação",
   "Added to {0}: {1}": "Adicionado a {0}: {1}",
   "Added vtk to the model's output.formats, for the results view.": "Acrescentei vtk a output.formats do modelo, para a vista dos resultados.",
   "Advanced": "Avançado",
@@ -981,7 +979,6 @@
   "Values of the field shown": "Valores do campo mostrado",
   "Values of the parameter": "Valores do parâmetro",
   "Values of {0}:": "Valores de {0}:",
-  "Veri&fication": "Ver&ificação",
   "Verification": "Verificação",
   "Wall with and without insulation": "Parede com e sem isolamento",
   "Water (liquid, 1 atm)": "Água (líquida)",
@@ -1924,5 +1921,9 @@
   "Fold the settings": "Recolher os ajustes",
   "This model has no axis {0}: clear this value.": "Este modelo não tem o eixo {0}: apague este valor.",
   "Lowest {0}{2} · Highest {1}{2}": "Menor {0}{2} · Maior {1}{2}",
-  "Open &recent": "Abrir r&ecente"
+  "Open &recent": "Abrir r&ecente",
+  "Compare with an e&xpected value": "Comparar com va&lor esperado",
+  "Compare with an expected value": "Comparar com valor esperado",
+  "Compare the result with a value or a formula that you know": "Comparar o resultado com um valor ou uma fórmula que você conhece",
+  "Expected value": "Valor esperado"
 }

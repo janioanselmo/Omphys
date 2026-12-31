@@ -156,6 +156,7 @@ from omphys_gui.qt.numbers import counted
 from omphys_gui.qt.outline_form import OutlineEditor
 from omphys_gui.qt.panels import (
     BESIDE_ROLE,
+    MISSING_ROLE,
     SEVERITY_MARKS,
     BesideDelegate,
     LogPanel,
@@ -711,12 +712,15 @@ class MainWindow(QMainWindow):
                 item.setToolTip(help_text)
                 item.setAccessibleText(f"{label} {detail}".strip())
                 item.setData(None, Qt.ItemDataRole.ForegroundRole)
+                item.setData(None, MISSING_ROLE)
                 continue
-            item.setText(f"{SEVERITY_MARKS[severity]} {label}")
+            missing = severity is Severity.MISSING  # it is drawn after the text
+            item.setData(missing, MISSING_ROLE)
+            item.setText(label if missing else f"{SEVERITY_MARKS[severity]} {label}")
             word = tr(SEVERITY_WORDS[severity])
             item.setToolTip(f"{help_text}\n{self.tr('{0} here or below').format(word)}")
             item.setAccessibleText(f"{label} {detail}, {word}".strip())
-            colour = severity_colour(severity, self.tree.palette())
+            colour = None if missing else severity_colour(severity, self.tree.palette())
             item.setData(
                 QBrush(colour) if colour is not None else None, Qt.ItemDataRole.ForegroundRole
             )

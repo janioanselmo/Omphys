@@ -44,7 +44,7 @@ What it does now:
 - **checks the model as you edit** (as `omphys validate`, 0.3 s after the last edit, in the
   background): each error, warning and note appears in the **Problems** list with its place
   and line (double-click it to go there), on its node of the tree and on every node above it
-  (✖ error, ○ missing, ⚠ warning, ℹ note), and on its field in the form (sign on the label, the message
+  (✖ error, an amber dot with the word *missing*, ⚠ warning, ℹ note), and on its field in the form (sign on the label, the message
   in its tooltip and accessible description); a problem of the node itself shows on top of
   the form; the status bar sums up (`1 error (0.12 s)`); the markers go when it is fixed.
   What is not there yet is *missing*, not an error, and says what to do (*Add at least one
@@ -246,7 +246,7 @@ give, to regions, materials or a physics, are shown as you wrote them.
   *Acceleration* are turned on; *Formats* and *Region aggregates* start empty, to be filled in;
   *Region integrals* adds one named expression, as many times as you need. With several physics,
   an integral names the selected one.
-- **Verification** starts the block that `omphys verify` reads, with the manufactured solution to
+- **Compare with an expected value** starts the block that `omphys verify` reads, with the manufactured solution to
   write. With several physics it names the selected one, or leaves it to choose. A model has one.
 - **Co-simulation** offers the types of the installed modules when a transient step solves a physics
   that the type can take, and the model has no sweep. It names the study and the step when there

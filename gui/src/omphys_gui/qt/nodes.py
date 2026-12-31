@@ -80,7 +80,7 @@ class AddMenus(QObject):
         self._selected = selected
         self._catalog = catalog
         self.search_action = QAction(self.tr("Searc&h..."), self)
-        self.search_action.setIcon(icon("search"))
+        self.search_action.setIcon(icon("add"))
         self.search_action.setShortcut(QKeySequence("Ctrl+K"))
         self.search_action.setToolTip(self.tr("Find what to add by its name, area or use"))
         self.search_action.triggered.connect(lambda _checked=False: self.search_requested.emit())
@@ -162,7 +162,7 @@ class AddMenus(QObject):
             "global_variables": self.tr("&Global variable"),
             "events": self.tr("Even&t of the run"),
             OUTPUT: self.tr("Output (&results to write)"),
-            VERIFICATION: self.tr("Veri&fication"),
+            VERIFICATION: self.tr("Compare with an e&xpected value"),
             CO_SIMULATION: self.tr("Co-simu&lation"),
             PARAMETERS: self.tr("P&arameter..."),
         }[block]
@@ -425,7 +425,10 @@ class ModelPanel(QWidget):
             STEPS: (self.tr("Step"), self.tr("Add a step of the study")),
             "probes": (self.tr("Add probe"), self.tr("Add a probe")),
             OUTPUT: (self.tr("Add output"), self.tr("Add a result to write")),
-            VERIFICATION: (self.tr("Add verification"), self.tr("Add a verification")),
+            VERIFICATION: (
+                self.tr("Compare with an expected value"),
+                self.tr("Compare the result with a value or a formula that you know"),
+            ),
             MORE: (self.tr("More"), self.tr("Add something less used")),
         }[block]
         button = QToolButton(page)

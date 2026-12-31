@@ -304,7 +304,13 @@ class Catalog:
         if block == VERIFICATION:
             why = there if _written_in(data, block) else tr("needs a physics in the model")
             new = self.parts(data, block)
-            return () if new else ((Offer(block, _line(schema), label=tr("Verification")), why),)
+            return (
+                ()
+                if new
+                else (
+                    (Offer(block, _line(schema), label=tr("Compare with an expected value")), why),
+                )
+            )
         every = tuple(
             Offer(key, _sentence(schema, key), label=_label(rule))
             for key, rule in schema.get("properties", {}).items()
@@ -461,7 +467,11 @@ class Catalog:
         if block == VERIFICATION:
             needs = tuple(schema.get("required", ()))
             new = _part(data, "physics") and not _written_in(data, block)
-            return (Offer(block, _line(schema), needs, label=tr("Verification")),) if new else ()
+            return (
+                (Offer(block, _line(schema), needs, label=tr("Compare with an expected value")),)
+                if new
+                else ()
+            )
         present = _part(data, block)
         return tuple(
             Offer(

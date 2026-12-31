@@ -415,9 +415,11 @@ def test_the_output_and_the_verification_without_yaml(window: MainWindow, qtbot:
     window.model_panel.rename_button.click()
     assert window.selected_path == (*here[:-1], "heat_held")
     texts.append(window.document.text)
-    _add(window, "Verification", "verification")
+    _add(window, "Compare with an expected value", "verification")
     assert window.selected_path == ("verification",)
-    assert [a.isEnabled() for a in _menu(window, "Verification").actions()] == [False]
+    assert [a.isEnabled() for a in _menu(window, "Compare with an expected value").actions()] == [
+        False
+    ]
     texts.append(window.document.text)
     assert window.model_panel.remove_button.isEnabled()
     window.model_panel.remove_button.click()
