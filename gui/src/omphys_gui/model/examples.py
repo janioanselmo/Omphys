@@ -37,6 +37,7 @@ EXAMPLES = {
     "consecutive_reactions": "species/consecutive_reactions",
     "muscle_slab": "bio/muscle_slab",
     "electroporation_needles": "bio/electroporation_needles",
+    "electroporation_tumor": "bio/electroporation_tumor",
 }
 """The name of each example and its folder in ``examples``.
 

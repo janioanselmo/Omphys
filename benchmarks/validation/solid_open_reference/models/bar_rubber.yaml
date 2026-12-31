@@ -1,0 +1,43 @@
+# Square bar glued to two rigid plates; one turns by 90 degrees and moves away (3D).
+# Written by solids.py, which has the data. See README.md.
+schema_version: 1
+name: bar_rubber
+geometry:
+  space: 3d
+  regions: [body]
+  boundaries: [still, turned]
+  source:
+    shapes:
+      b: {primitive: box, size: [10 mm, 10 mm, 40 mm], origin: [-5 mm, -5 mm, 0 mm]}
+    regions: {body: b}
+    boundaries:
+      still: [b.zmin]
+      turned: [b.zmax]
+mesh:
+  max_size: 2.5 mm
+materials:
+  material:
+    regions: body
+    properties: {youngs_modulus: 3 MPa, poissons_ratio: 0.4999}
+physics:
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    options: {material_model: incompressible_neo_hookean, formulation: mixed}
+    boundary_conditions:
+      - {type: fixed, boundaries: still}
+      - {type: prescribed_displacement, boundaries: turned,
+         displacement_x: {expression: "x*(cos(1.5707963267948966*t/1[s]) - 1) - y*sin(1.5707963267948966*t/1[s])"},
+         displacement_y: {expression: "x*sin(1.5707963267948966*t/1[s]) + y*(cos(1.5707963267948966*t/1[s]) - 1)"},
+         displacement_z: {expression: "10[mm]*t/1[s]"}}
+studies:
+  main:
+    steps:
+      - {type: transient, span: {end: 1.0 s, step: 0.05 s}, output_every: 20}
+probes:
+  axis: {point: [0 mm, 0 mm, 10 mm]}
+  inside: {point: [2.5 mm, 1 mm, 20 mm]}
+  side: {point: [5 mm, 0 mm, 15 mm]}
+  edge: {point: [5 mm, 5 mm, 20 mm]}
+  above: {point: [3 mm, -2 mm, 28 mm]}
+output: {formats: []}

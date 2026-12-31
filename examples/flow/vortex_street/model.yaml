@@ -1,0 +1,53 @@
+# A vortex street: a fluid that flows past a round post swings from side to side behind it.
+# Run it with:  omphys run examples/flow/vortex_street/model.yaml
+# The channel, the fluid and the speed are those of a published benchmark (README.md), Reynolds number 100.
+schema_version: 1
+name: vortex_street
+description: Flow past a cylinder at Reynolds number 100, whose wake sheds vortices, one side after the other.
+parameters:
+  near: 10 mm               # cell size at the cylinder
+  wake: 20 mm              # behind it
+  far: 40 mm                # and elsewhere
+geometry:
+  space: 2d
+  regions: [fluid]
+  boundaries: [inlet, outlet, walls, cylinder]
+  source:
+    shapes:
+      channel: {primitive: rectangle, size: [2.2 m, 0.41 m]}
+      body: {primitive: disk, radius: 0.05 m, center: [0.2 m, 0.2 m]}
+    regions:
+      fluid: {difference: [channel, body]}
+    boundaries:
+      inlet: [channel.xmin]
+      outlet: [channel.xmax]
+      walls: [channel.ymin, channel.ymax]
+      cylinder: [body.outer]
+mesh:
+  max_size: $far
+  geometric_order: 2
+  refinements:
+    near: {boundaries: cylinder, size: $near, transition: 0.15 m}
+    wake: {box: [[0.2 m, 0.1 m], [0.8 m, 0.3 m]], size: $wake, transition: 0.3 m}
+materials:
+  fluid:
+    regions: fluid
+    properties: {density: 1 kg/m^3, dynamic_viscosity: 1.0e-3 Pa*s}
+physics:
+  flow:
+    type: laminar_flow
+    boundary_conditions:
+      - type: inlet_velocity
+        boundaries: inlet
+        velocity_x: {expression: "4*1.5[m/s]*y*(0.41[m]-y)/0.41[m]^2"}
+      - {type: outlet, boundaries: outlet}
+      - {type: wall, boundaries: [walls, cylinder]}
+    initial: {velocity: 0 m/s}
+probes:
+  front: {point: [0.15 m, 0.2 m]}
+  back: {point: [0.25 m, 0.2 m]}
+studies:
+  shedding:
+    steps:
+      - {type: transient, scheme: bdf2, span: {end: 6 s, step: 0.02 s}, output_every: 2}
+output: {formats: [xdmf, vtk], boundary_series: true}

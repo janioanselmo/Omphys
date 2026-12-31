@@ -1137,7 +1137,8 @@ class PictureViewDoc(_FieldViewDoc):
     ``arrows`` draws a vector field's arrows, ``streamlines`` the lines that follow it, and
     ``equal_values`` where the field has each of that many values, evenly spread: surfaces in a
     solid, lines in a flat geometry or in a slice. ``same_colours`` keeps one range of colours
-    over all the instants. Without a ``camera`` it is seen as when results are opened.
+    over all the instants, and ``pictures_per_second`` is how fast they play, at most. Without a
+    ``camera`` it is seen as when results are opened.
     """
 
     type: Literal["picture"]
@@ -1147,6 +1148,7 @@ class PictureViewDoc(_FieldViewDoc):
     streamlines: bool = False
     equal_values: int | None = Field(default=None, ge=1, le=50, strict=True)
     same_colours: bool = False
+    pictures_per_second: int = Field(default=10, ge=1, le=30, strict=True)
     camera: CameraDoc | None = None
 
 
@@ -1154,7 +1156,8 @@ class LineViewDoc(_FieldViewDoc):
     """A field plotted over a straight line.
 
     The line goes ``along`` an axis through the middle of the geometry, or ``from`` a point
-    ``to`` another. ``as_table`` shows its values as a table.
+    ``to`` another. ``as_table`` shows its values as a table; ``same_colours`` keeps one range
+    of values over all the instants, and ``pictures_per_second`` is how fast they play, at most.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
@@ -1165,6 +1168,8 @@ class LineViewDoc(_FieldViewDoc):
     end: list[QuantityText] | None = Field(default=None, alias="to")
     points: int = Field(default=201, ge=2, strict=True)
     as_table: bool = False
+    same_colours: bool = False
+    pictures_per_second: int = Field(default=10, ge=1, le=30, strict=True)
 
     @model_validator(mode="after")
     def _one_line(self) -> LineViewDoc:

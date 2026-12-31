@@ -275,7 +275,7 @@ def test_the_names_are_those_the_language_of_omphys_finds() -> None:
         texts += [
             value
             for where, parent, value in names._strings(ModelDocument.open(path).data, (), None)
-            if names._is_expression(where, parent, value)
+            if names._is_expression(where, parent, value) and not names._is_reference(value)
         ]
     assert len(texts) > 20
     for text in texts:

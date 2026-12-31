@@ -1,0 +1,44 @@
+# Short pipe pressed from outside, its ends kept round: the pressure follows the wall.
+# Written by solids.py, which has the data. See README.md.
+schema_version: 1
+name: shell_fluid
+geometry:
+  space: 3d
+  regions: [body]
+  boundaries: [cut_x, cut_y, middle, end, outside]
+  source:
+    shapes:
+      outer: {primitive: cylinder, radius: 102 mm, height: 100 mm}
+      inner: {primitive: cylinder, radius: 98 mm, height: 100 mm}
+      eighth: {primitive: box, size: [204 mm, 204 mm, 100 mm]}
+    regions: {body: {intersection: [{difference: [outer, inner]}, eighth]}}
+    boundaries:
+      cut_x: [eighth.xmin]
+      cut_y: [eighth.ymin]
+      middle: [eighth.zmin]
+      end: [eighth.zmax]
+      outside: [outer.outer]
+mesh:
+  max_size: 10 mm
+  geometric_order: 2
+materials:
+  material:
+    regions: body
+    properties: {youngs_modulus: 210000 MPa, poissons_ratio: 0.3, density: 7850 kg/m^3}
+physics:
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    options: {pressure_direction: follows_surface}
+    boundary_conditions:
+      - {type: prescribed_displacement, boundaries: cut_x, displacement_x: 0 m}
+      - {type: prescribed_displacement, boundaries: cut_y, displacement_y: 0 m}
+      - {type: prescribed_displacement, boundaries: middle, displacement_z: 0 m}
+      - {type: prescribed_displacement, boundaries: end, displacement_x: 0 m, displacement_y: 0 m}
+      - {type: pressure, boundaries: outside, pressure: 1 MPa}
+studies:
+  main:
+    steps:
+      - {type: stationary}
+      - {type: buckling, modes: 2}
+output: {formats: []}

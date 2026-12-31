@@ -30,11 +30,11 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 | --- | --- | --- |
 | [Heat](#heat-omphys-heat) | Strong | Agrees with exact solutions and with two other programs; no experiment |
 | [Electric](#electric-omphys-electric) | Strong | Agrees with exact solutions and with another program; no experiment |
-| [Solid](#solid-omphys-solid) | Strong for small strains, fair for the rest | Large strains, buckling and motion have exact solutions only |
+| [Solid](#solid-omphys-solid) | Strong | Agrees with exact solutions and with another program, also in buckling, large strains and motion; no experiment |
 | [Species](#species-omphys-species) | Fair | The only other program compared is of the same family |
 | [Your own equation](#your-own-equation-omphys-pde) | Strong | You must verify the equation that you write |
-| [Flow](#flow-omphys-flow) | Strong in 2D, fair in 3D | Laminar only |
-| [Tissue](#tissue-omphys-bio) | Weak | The equation is right; the comparison with an experiment misses by 20 % |
+| [Flow](#flow-omphys-flow) | Strong | Agrees with published values and, in 3D, with another program; laminar only; no experiment |
+| [Tissue](#tissue-omphys-bio) | Weak | The equations are right, also against another program; the comparison with an experiment misses by 20 % |
 | [Chemistry](#chemistry-omphys-chemistry) | Fair | Agrees with Cantera; diluted species only; preview |
 | [Battery](#battery-omphys-battery) | Fair | Compared with real cells: too warm at the end of the discharge; preview |
 | [Couplings](#couplings-omphys-multiphysics) | Fair | Exact solutions, and private comparisons of Joule heating |
@@ -84,7 +84,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 
 ## Solid (`omphys-solid`)
 
-**Evidence: strong for small strains, fair for large strains, buckling and motion.** Theory and all the tests:
+**Evidence: strong.** Theory and all the tests:
 [solid mechanics](../theory/solid-mechanics.md).
 
 | Case | Compared with | Difference | Proof |
@@ -92,10 +92,16 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 | Plane strain and 3D | Manufactured | orders 1.98 and 2.97, 1.93 and 2.92 | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_mms.py) |
 | Beam with a load at its end, 8 elements (degree 1) and 2 elements (degree 2) through the height | Exact (Euler–Bernoulli) | 2.1 % too stiff; 0.06 % too soft | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_analytic.py) |
 | Thick cylinder under pressure, stress at the bore | Exact (Lamé) | 1.1 % (degree 1), 0.021 % (degree 2); 0.79 % in 3D with flat facets | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_analytic.py) |
-| Plate with a hole, cells of 0.25 mm | Program (NGSolve) | reaction 1.8·10⁻⁵; largest stress 0.051 %, stress at the side of the hole 0.20 %. With 1 mm: 0.74 % and 1.5 % | By hand: [plate](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/plate_hole_reference/README.md) |
+| Plate with a hole, cells of 0.25 mm | Program (NGSolve) | reaction 1.8·10⁻⁵; largest stress 0.051 %, stress at the side of the hole 0.20 %. With 1 mm: 0.75 % and 1.5 % | By hand: [plate](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/plate_hole_reference/README.md) |
 | Frequencies of a beam, 3D, length 20 times the height | Exact (Euler–Bernoulli) | +0.11 % (first), −1.0 % (second, where that theory leaves out the shear) | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_modes.py) |
 | Rubber stretched 1.5 times | Exact | limit 10⁻⁸ | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_incompressible.py) |
 | Buckling of a square plate, side 50 times the thickness | Exact (thin plate) | −2.8 %; −5.5 % at 25 times; −0.06 % extrapolated to a thin plate | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_plate_buckling.py) |
+| Buckling of a pressed plate with a hole and of a narrow beam, 3D, cells as large as the thickness | Program (NGSolve) | load factors 0.51 % and 0.52 %; frequencies of the plate 0.23 %. With cells of 4 times the thickness: 11 % and 3 % | By hand: [solids](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md) |
+| Thin pipe under a fluid from outside, wall of 1/25, 1/50 and 1/100 of the radius | Exact (thin wall) | −0.19 %, −0.048 %, −0.012 % | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_following_pressure.py) |
+| The pipe of 1/25; a short one in 3D with its ends kept round, cells of 7 mm | Program (NGSolve) | 2·10⁻⁶ with cells of 1 mm; 0.25 % (0.65 % with 10 mm) | By hand: [solids](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md) |
+| Rubber tube blown up, bore +88 %, cells of a twentieth of the wall | Exact | displacement 5·10⁻⁷, stress 0.03 %, pressure 0.07 % | By hand: [solids](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md) |
+| Large strains: Cook's membrane, 1 mm; a bar twisted by 90° in 3D, 1.5 mm; Poisson's ratio 0.3 and 0.4999 | Program (NGSolve) | membrane: displacement 7·10⁻⁵, stress 0.04 %; bar: displacement 0.14 %, force 0.11 %, stress 0.34 %, but 3.0 % on an edge | By hand: [solids](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md) |
+| Motion: a struck membrane with damping, and a rubber beam that swings by 70 % of its length, steps of 0.125 ms and 0.5 ms | Program (NGSolve) | 0.32 % and 0.23 % of the largest displacement; with steps twice as long, 1.4 % and 1.0 % | By hand: [solids](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md) |
 
 **Limits**
 
@@ -104,7 +110,14 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 - *Weak:* degree 1 in bending (above); the stress at a sharp inner corner has no limit and depends on the mesh.
 - *Weak:* a nearly incompressible solid in motion (`formulation: mixed` with inertia): when a support moves or the body heats, the
   pressure of the first steps is off by up to 19 % and the reaction force by up to 4 %. The validation and the run warn.
-- *Not verified:* against an experiment; large strains, buckling and motion against another program; 3D against another program.
+- *Weak:* `pressure_direction: fixed` in a `buckling` step under a fluid, which was the only one up to version 1.6.0: a thin pipe
+  pressed from outside buckles at three quarters of the load that the step gives. The validation and the run warn. The default
+  there is now `follows_surface`, which gives the right one.
+- *Weak:* natural frequencies with `prestress: previous` under a fluid keep the direction of the pressure unless
+  `follows_surface` is given. The validation and the run warn.
+- *Refused:* `follows_surface`, also as the default, with a pressure that varies, or on a surface with a free edge.
+- *Weak:* thin 3D parts: the critical load and the frequencies converge slowly with cells larger than the thickness (above).
+- *Not verified:* against an experiment; what happens past the critical load.
 
 ## Species (`omphys-species`)
 
@@ -148,7 +161,7 @@ FESTIM and Omphys use the same library of finite elements, so their agreement sa
 
 ## Flow (`omphys-flow`)
 
-**Evidence: strong in 2D, fair in 3D.** Theory and all the tests:
+**Evidence: strong.** Theory and all the tests:
 [laminar flow](../theory/laminar-flow.md).
 
 | Case | Compared with | Difference | Proof |
@@ -158,9 +171,11 @@ FESTIM and Omphys use the same library of finite elements, so their agreement sa
 | Cylinder in a channel, steady, Re 20, cells of 3 mm | Published (FeatFlow) | drag 0.001 %, lift equal in its four digits, pressure difference 0.15 % | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/flow/tests/integration/test_flow_cylinder.py) |
 | Cylinder that sheds vortices, Re 100, degree 3, steps of 1.25 ms | Published (FeatFlow) | drag 0.005 %, lift 0.003 %, frequency 0.03 %; with steps of 10 ms the lift is 2.7 % low | By hand: [cylinder](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/cylinder_vortex_shedding/README.md) |
 | Air heated on one side, square, Ra 10³ to 10⁶, heat flow | Published (de Vahl Davis, 1983) | up to 0.3 %; largest velocities, up to 0.63 %. The paper gives 0.1 to 1 % as its own error | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/flow/tests/integration/test_flow_coupled.py) |
-| The same in a cube, Ra 10³ to 10⁵ | Published (Lo, Young and Murugesan, 2005) | +0.09 %, −0.05 %, −0.10 %; largest velocities, up to 1.4 % | By hand: [cube](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/heated_cube/README.md) |
+| The same in a cube, Ra 10³ to 10⁵ | Published (Lo, Young and Murugesan, 2005) | +0.09 %, +0.02 %, +0.02 %; largest velocities, up to 1.4 % | By hand: [cube](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/heated_cube/README.md) |
+| Cylinder across a square duct, 3D, Re 20, cells of 7 mm at the cylinder | Program (NGSolve) and published (Braack and Richter, 2006, second hand) | drag 0.003 %, velocities 0.08 %, pressure difference 0.9 %, lift 2.7 %. With 20 mm: 0.06 %, 4 %, 7 % and **the wrong sign of the lift** | By hand: [3D flows](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/flow_3d_open_reference/README.md); 20 mm: [test](https://github.com/janioanselmo/Omphys/blob/main/modules/flow/tests/integration/test_flow_3d_open_reference.py) |
+| The cube again, Ra 10³, 10⁴ and 10⁵, finest mesh, heat flow | Program (NGSolve) | −0.012 %, −0.10 %, −0.14 %; largest velocities, up to 0.28 % | By hand: [3D flows](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/flow_3d_open_reference/README.md); a coarse mesh at Ra 10⁴: [test](https://github.com/janioanselmo/Omphys/blob/main/modules/flow/tests/integration/test_flow_3d_open_reference.py) |
 
-At Ra 10³ the 0.09 % of the cube does not fall with the mesh, and the cause was not found.
+At Ra 10³ the 0.09 % of the cube does not fall with the mesh: NGSolve gives the value of Omphys, so the difference is in the published one.
 
 **Limits**
 
@@ -169,10 +184,11 @@ At Ra 10³ the 0.09 % of the cube does not fall with the mesh, and the cause was
   Reynolds number first.
 - *Weak:* a coarse mesh oscillates, or the run stops, at high Reynolds numbers; there is no stabilisation. Curved walls that let the fluid slip need
   `mesh.geometric_order: 2`: with straight cells the velocity there was 4 to 12 % low.
-- *Weak:* large 3D models coupled with heat or species. Their solver is direct; the largest case here, the cube with 82 392
-  unknowns, took 1.5 GB and 6 minutes. A flow on its own can use the
-  [iterative solver](model-file.md#iterative-solver-of-a-flow), for low and moderate Reynolds numbers.
-- *Not verified:* against an experiment; 3D past an obstacle.
+- *Weak:* large 3D models. The default solver is direct: the cube with 82 392 unknowns took 1.5 GB and 6 minutes. The
+  [iterative solver](model-file.md#iterative-solver-of-a-flow) takes less memory (273 666 unknowns in 1.7 GB and 45 minutes), for low and
+  moderate Reynolds and Rayleigh numbers.
+- *Weak:* the pressure at one point of a wall and a small force beside a large one, such as this lift, need much finer cells than the drag.
+- *Not verified:* against an experiment; unsteady flow past an obstacle in 3D.
 
 ## Tissue (`omphys-bio`)
 
@@ -185,13 +201,15 @@ At Ra 10³ the 0.09 % of the cube does not fall with the mesh, and the cause was
 | Perfused slab, degree 2 | Exact | 10⁻⁹ K | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/bio/tests/integration/test_bioheat_analytic.py) |
 | Thermal damage in a ramp from 37 to 57 °C, steps of 60, 30 and 15 s | Exact | 16 %, 4.0 %, 1.0 % | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/bio/tests/integration/test_bioheat_damage.py) |
 | Current between needles in banana, 200, 350 and 500 V | **Measured** (Andrade and others, 2023) | **−7 %, −21 %, −20 %**; the last two are outside the interval of the measurements | [example](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/electroporation_needles/README.md) |
-| Ablation of liver with a needle | Only its own balance | the power given is the power that heats, limit 10⁻⁶ | [example](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/rf_ablation/README.md) |
+| Ablation of liver with a needle, 22 V, 120 s, degree 2, refined at the tip | Program (NGSolve) | impedance and power 7·10⁻⁶; highest temperature 0.002 K; lesion 2·10⁻⁴. On the coarsest of three meshes: 3·10⁻⁴, 0.010 K and 2·10⁻³ | By hand: [ablation](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/rf_ablation_reference/README.md) |
+| The same as the example ships, degree 2, 1 mm and 0.2 mm on the tip, steps of 5 s | Program (NGSolve) | current 0.13 %, highest temperature −0.11 K, lesion about 0.5 %. With degree 1, no refinement and backward Euler, as it was up to 1.6: 3.6 %, −2.2 K and **+9.2 %** | [example](https://github.com/janioanselmo/Omphys/blob/main/examples/bio/rf_ablation/README.md) |
 
 The cause of the 20 % was not found. No value was adjusted.
 
 **Limits**
 
-- **Not for decisions about a patient.** No lesion was compared with an experiment or with another program.
+- **Not for decisions about a patient.** The lesion of one ablation agrees with another program; none was shown to agree with an experiment. With
+  the data printed in a published study, both programs give larger lesions than that study computed and measured ([details](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/rf_ablation_reference/README.md#published-ablations)).
 - *Absent:* water that boils (keep the tissue below 100 °C), pores that close after a pulse, the difference between the pulses of a train.
 - *Weak:* the damage is very steep in the temperature, so its error is much larger than that of the temperature: halve the step.
 - *Weak:* the damage constants hold in a limited range that their sources mostly do not state. Those of liver give a lesion after about an hour
@@ -244,6 +262,7 @@ ends 4 to 6 % too soon. No value was adjusted to the discharges.
 | Wire heated by its current, 3D | Exact | 0.17 %, that of the flat facets of its round side | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/multiphysics/tests/integration/test_joule_analytic.py) |
 | Two electrodes in salt water, 3D, 20 s | Program (private) | power 0.01 %; warming 0.01 and 0.14 % at the end, up to 0.56 % before it | By hand: [electrodes](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/petri_electrodes_reference/README.md) |
 | Thermal stress in a thick cylinder, radial displacement | Exact (Timoshenko and Goodier) | 1.3·10⁻⁶ | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/multiphysics/tests/integration/test_thermal_expansion.py) |
+| Two steels joined in a hot pipe, properties that follow the temperature, cells of 0.5 mm | Program (NGSolve) | displacement 1.4·10⁻⁷, von Mises stress 0.04 % away from the joint. With 2 mm: 7·10⁻⁶ and 0.42 %. In 3D, a pad on a plate, 1.5 mm: 0.15 % and 1.5 % | By hand: [thermal stress](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/thermal_stress_reference/README.md) |
 | Thermal expansion, plane strain | Manufactured | orders 1.96 and 3.09 | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/multiphysics/tests/integration/test_thermal_expansion.py) |
 
 **Limits**
@@ -251,7 +270,7 @@ ends 4 to 6 % too soon. No value was adjusted to the discharges.
 - *Refused or absent:* a solid that heats itself as it deforms; a flow and a solid that push each other.
 - *Weak:* a strong coupling may not converge with the default strategy: the run stops. Try the monolithic
   strategy ([how to choose](../how-to/choose-a-coupling-strategy.md)); contacts are refused in it.
-- *Not verified:* against an experiment; thermal stress against another program.
+- *Not verified:* against an experiment.
 
 ## High frequency (`omphys-rf`)
 

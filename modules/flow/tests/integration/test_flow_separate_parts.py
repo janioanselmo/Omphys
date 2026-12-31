@@ -195,8 +195,8 @@ def test_convection_on_both_sides_of_a_wall(solve: Solve, monkeypatch: pytest.Mo
 
     attach, norms = fields.attach_constant, []
 
-    def noting(*args: Any) -> Any:
-        kernel, vectors = attach(*args)
+    def noting(*args: Any, **named: Any) -> Any:
+        kernel, vectors = attach(*args, **named)
         norms.append([vector.norm() for vector in vectors])
         return kernel, vectors
 

@@ -21,6 +21,7 @@ symmetry plane between the insulated vertical sides; velocity P2, pressure P1, t
 python run_study.py                                                          # Ra 1e3 and 1e4
 python run_study.py --rayleigh 1e5 --meshes 8:16 8:24 10:30
 python run_study.py --transient --rayleigh 1e4 --meshes 6:8                  # from rest
+python run_study.py --strategies iterative --rayleigh 1e5 --meshes 14:36     # ADR 0080
 ```
 
 It runs by hand, not in the CI. A mesh `10:16` has cells of $L/10$ inside and $L/16$ at the
@@ -46,7 +47,9 @@ wherever both ran.
 
 **At 10³ the difference does not vanish with the mesh.** Velocity and temperature of third degree
 give 1.0710 as well, on the half (cells of $L/6$) and on the whole cube ($L/5$), so 1.071 is the
-solution of these equations here, and the reference is 0.1 % below it. The cause was not found. The
+solution of these equations here, and the reference is 0.1 % below it. NGSolve gives 1.07109
+on meshes and elements of its own ([`flow_3d_open_reference`](../flow_3d_open_reference/README.md),
+2026-12-30), so the difference is in the published value; why was not found. The
 other published values that the paper lists for this case go from 1.070 to 1.085.
 
 The heat that enters and the heat that leaves differ by 0.09 % (6:8) and by 0.003 % (10:16) at 10⁴:
@@ -64,6 +67,23 @@ method gives velocities up to 2.4 % from the finite differences it compares with
 | 10⁴ | 16.72 | 16.56 | +1.0 % | 18.61 | 18.81 | -1.0 % |
 | 10⁵ | 37.88 | 38.40 | -1.4 % | 65.59 | 65.20 | +0.6 % |
 
+## Without a factorisation
+
+`coupling_strategy: monolithic` with `solver: {linear_solver: iterative}` (ADR 0080), 30/12/2026, one
+process, on a machine shared with other work. Both solvers give the same ten digits wherever both ran.
+
+| Ra | Mesh | Unknowns | Nusselt number | Reference | Direct | Iterative | Iterations per system (most) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 10⁴ | 10:16 | 32 519 | 2.0530 | 2.054 (-0.05 %) | 113 s, 0.67 GB | 160 s, 0.38 GB | 34 (40) |
+| 10⁴ | 14:22 | 75 189 | 2.0545 | 2.054 (+0.02 %) | 466 s, 1.56 GB | 223 s, 0.59 GB | 34 (40) |
+| 10⁵ | 8:16 | 25 655 | 4.3078 | 4.335 (-0.63 %) | 66 s, 0.53 GB | 150 s, 0.36 GB | 61 (82) |
+| 10⁵ | 10:30 | 82 392 | 4.3305 | 4.335 (-0.10 %) | 400 s, 1.51 GB | 541 s, 0.66 GB | 56 (71) |
+| 10⁵ | 14:36 | 152 247 | 4.3345 | 4.335 (-0.01 %) | does not fit in 6 GB | 909 s, 1.04 GB | 57 (72) |
+| 10⁵ | 18:44 | 273 666 | 4.3359 | 4.335 (+0.02 %) | not run | 2696 s, 1.71 GB | 57 (72) |
+
+At 10⁶ on the mesh 10:30 the iterative solver gives up in the steady step, with a message and no
+result; the direct one gives 8.581, 1.0 % below the reference (620 s, 1.51 GB).
+
 ## From rest
 
 The same cube at 10⁴ on the mesh 6:8, from rest at the mean temperature: BDF2, 15 steps of 0.02 to
@@ -78,4 +98,5 @@ end with the stationary solution of the same mesh.
 | stationary | 2.0361 |
 
 149 sweeps in 356 s for the segregated loop, 53 Newton iterations in 147 s for the monolithic
-group; 0.3 GB each.
+group; 0.3 GB each. With the iterative solver (30/12/2026) the group gives the same digits: 59
+iterations of Newton's method in 168 s, with 19 linear iterations each on average.

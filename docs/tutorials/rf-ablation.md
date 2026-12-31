@@ -69,6 +69,16 @@ the perfusion falls as e^(−Ω). The `joule_heating` coupling feeds σ|∇V|² 
 the bioheat equation; because σ reads the temperature, the two physics form a
 coupled group, solved to a fixed point at each of the 24 steps of 5 s.
 
+The current crowds at the two ends of the bare tip, so the mesh is finer there, and both physics take
+`discretization: {degree: 2}` and the study `scheme: crank_nicolson`:
+
+```yaml
+mesh:
+  max_size: 1 mm
+  refinements:
+    at_the_tip: {boundaries: active_tip, size: 0.2 mm}
+```
+
 ## 4. Run and check
 
 ```bash
@@ -76,15 +86,15 @@ omphys run examples/bio/rf_ablation/model.yaml
 ```
 
 The liver comes from the material library of Omphys (`data/materials/bio`). It
-takes about 40 s. In `examples/bio/rf_ablation/results/rf_ablation/manifest.json`:
+takes about 25 s. In `examples/bio/rf_ablation/results/rf_ablation/manifest.json`:
 
-- `boundary_quantities`: the current through `active_tip`, −0.13510 A (leaving
+- `boundary_quantities`: the current through `active_tip`, −0.13061 A (leaving
   the electrode), comes back through `side`, `bottom` and `top`; their sum
   equals it to six digits;
-- the coupling's `joule_power`, 2.9722 W, equals U I = 22 V × 0.13510 A: the
+- the coupling's `joule_power`, 2.8735 W, equals U I = 22 V × 0.13061 A: the
   power the generator delivers is the heat the tissue receives;
-- `fields`: the temperature peaks at 87.2 °C, at the end of the needle;
-- `region_quantities`: `lesion_volume`, 0.738 cm³, the volume where Ω ≥ 1.
+- `fields`: the temperature peaks at 89.3 °C, at the end of the needle;
+- `region_quantities`: `lesion_volume`, 0.676 cm³, the volume where Ω ≥ 1.
 
 The manifest also warns that the liver's thermal values are given at 37 °C
 only: the library has no temperature-dependent thermal data for liver yet.
@@ -93,7 +103,9 @@ threshold Ω at 1 to see the lesion, elongated along the bare tip.
 
 ## What next
 
-- Refine the mesh (`max_size: 0.25 mm`) and see the lesion converge.
+- Take the `refinements` and both `discretization` lines out and use `scheme: backward_euler`: the model
+  runs in 7 s, but its lesion is 9 % larger than the converged one, 0.676 cm³. Always refine once to know
+  ([comparison with another program](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/rf_ablation_reference/README.md)).
 - Raise the voltage until the tissue reaches 100 °C: above it the tissue
   boils and σ drops, which this model does not describe.
 - Compare `perfusion_damage: none` and `stasis`: the lesion grows when the

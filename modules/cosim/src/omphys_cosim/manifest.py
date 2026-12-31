@@ -4,9 +4,9 @@ from omphys.domain.modules.manifest import ModuleKind, ModuleManifest
 
 MANIFEST = ModuleManifest(
     name="cosim",
-    version="1.5.0",
+    version="1.6.0",
     kind=ModuleKind.COUPLING,
-    core_compatibility=">=1.5,<2",
+    core_compatibility=">=1.6,<2",
     summary="Co-simulation with other programs through preCICE",
     locales="omphys_cosim:locales",
 )

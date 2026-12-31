@@ -16,9 +16,13 @@ builds itself, solve one quick configuration again and check it
   system may change a few tetrahedra: the output says so, and ``PETRI_OTHER_MESH_TOLERANCE``
   applies.
 - ``--tool ngsolve``: ``capacitor_fringing_reference`` and ``plate_hole_reference`` (plane
-  stress and plane strain), an order 8 run of NGSolve, and ``waveguide_iris_reference`` and
+  stress and plane strain), an order 8 run of NGSolve, ``rf_ablation_reference``, an order 4 run
+  of 30 time steps, and ``waveguide_iris_reference`` and
   ``waveguide_capacitive_iris_reference``, an order 3 run (relative 1e-7); and Omphys's
-  finest mesh, with one tolerance per kind of quantity (``NGSOLVE_CASES``).
+  finest mesh, with one tolerance per kind of quantity (``NGSOLVE_CASES``). Also the three plane
+  cases of ``thermal_stress_reference``, at order 8 (not its 3D case), and the coarse run of twelve
+  cases of ``solid_open_reference`` (``SOLID_CASES``: not its 3D bars nor one of the slow motions)
+  and of the four 3D flows of ``flow_3d_open_reference`` (``FLOW_CASES``).
 
 Usage (from the repository root)::
 
@@ -37,6 +41,7 @@ import argparse
 import importlib.util
 import sys
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -80,6 +85,20 @@ NGSOLVE_CASES: dict[str, tuple[str, str, dict[str, float]]] = {
             **{f"vm_{p}": 5e-4 for p in ("ligament", "near_hole", "middle", "free_corner")},
         },
     ),
+    # Measured on 2026-12-30: the time steps of 4 s, in the first instants, are the larger error.
+    "rf_ablation_reference": (
+        "p4_l4_h2_n30",
+        "fine_cn1",
+        {
+            "current@": 8e-4,
+            "impedance@": 8e-4,
+            "power@": 3e-4,
+            "T_": 4e-4,
+            "D_": 7e-2,
+            "lesion_volume@120": 1e-3,
+            "lesion_widest@120": 1e-3,
+        },
+    ),
     # Measured on 2026-12-28; NGSolve's own error, 1.1e-4 in S, is small beside them.
     "waveguide_iris_reference": (
         "p3_l2_h8",
@@ -97,6 +116,33 @@ NGSOLVE_CASES: dict[str, tuple[str, str, dict[str, float]]] = {
             **{f"s{ij}_{what}_lossy": 2e-4 for ij in (11, 21) for what in ("modulus", "phase")},
         },
     ),
+    # Measured on 2026-12-30: 2.5e-7, 4.0e-7 and 1.0e-3 (a point 5 mm from the joint).
+    "thermal_stress_reference": ("p8_l6_h2.5", "h0.5", {"T_": 1e-6, "u": 1.5e-6, "vm_": 3e-3}),
+}
+# ``solid_open_reference``: the Omphys run each case is checked against and the largest difference
+# allowed, about three times that measured on 2026-12-30, relative to the scales of its
+# ``compare.py`` (a component of a displacement may cross zero).
+SOLID_CASES: dict[str, tuple[str, float]] = {
+    "ring": ("h1", 6e-06),
+    "ring_fluid": ("h1", 6e-06),
+    "shell_fluid": ("h7", 8e-3),
+    "plate": ("h2", 0.02),
+    "tube": ("h0.5", 0.003),
+    "cylinder": ("h0.5", 0.0003),
+    "cook": ("h1", 0.002),
+    "cook_rubber": ("h1", 0.003),
+    "membrane": ("h250", 6e-05),
+    "pulse": ("h1_dt", 0.004),
+    "knock": ("h500_dt2", 0.012),
+    "swing": ("h2.5_dt2", 0.02),
+}
+# ``flow_3d_open_reference``, in the same way, by kind of quantity: measured on 2026-12-30 with the
+# coarse run of NGSolve, whose own error is the larger one in the duct.
+FLOW_CASES: dict[str, tuple[str, dict[str, float]]] = {
+    "duct": ("h7", {"drag": 7e-3, "lift": 0.3, "pressure_drop": 0.1, "u": 0.02}),
+    "cube_1e3": ("n10", {"nusselt": 3e-4, "largest_ux": 2e-3, "largest_uz": 6e-3, "T": 5e-4}),
+    "cube_1e4": ("n10", {"nusselt": 2e-3, "largest_ux": 5e-3, "largest_uz": 3e-3, "T": 2e-3}),
+    "cube_1e5": ("n10", {"nusselt": 1e-2, "largest_ux": 5e-3, "largest_uz": 5e-3, "T": 7e-3}),
 }
 
 
@@ -198,6 +244,36 @@ def check_ngsolve(tools: ModuleType) -> bool:
     return good
 
 
+def check_first_runs(
+    tools: ModuleType,
+    name: str,
+    cases: Mapping[str, tuple[str, float | dict[str, float]]],
+) -> bool:
+    """Rerun the first NGSolve run of the cases of a folder; return whether every check passed."""
+    folder = HERE / name / "reference_open"
+    solver = load(folder / "solve_ngsolve.py", f"{name}_solve")
+    compare = load(folder / "compare.py", f"{name}_compare")
+    committed = tools.read_json(folder / "results_ngsolve.json")["runs"]
+    omphys = tools.read_json(folder / "results_omphys.json")["runs"]
+    good = True
+    for case, (omphys_run, tolerance) in cases.items():
+        first, configuration = next(iter(solver.CASES[case].items()))
+        fresh = compare.flat(solver.solve(*configuration, case))
+        print(f"{name}: NGSolve {first}, {case}", flush=True)
+        for against, run, limit in (
+            ("vs committed NGSolve", committed[case][first], SELF_TOLERANCE),
+            ("vs Omphys, finest", omphys[case][omphys_run], tolerance),
+        ):
+            for kind, gap in compare.largest(fresh, compare.flat(run)).items():
+                most = limit[kind] if isinstance(limit, dict) else limit
+                ok = abs(gap) <= most
+                good &= ok
+                print(
+                    f"  {'ok  ' if ok else 'FAIL'} {against:<22} {kind:<13} {gap:+.1e} ({most:g})"
+                )
+    return good
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the checks of one tool; return the exit status."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -206,6 +282,9 @@ def main(argv: list[str] | None = None) -> int:
     tools = load(HERE / "open_reference_tools.py", "open_reference_tools")
     checks = {"skfem": check_skfem, "petri": check_petri, "ngsolve": check_ngsolve}
     good = checks[args.tool](tools)
+    if args.tool == "ngsolve":
+        good &= check_first_runs(tools, "solid_open_reference", SOLID_CASES)
+        good &= check_first_runs(tools, "flow_3d_open_reference", FLOW_CASES)
     print("all checks passed" if good else "some checks FAILED")
     return 0 if good else 1
 

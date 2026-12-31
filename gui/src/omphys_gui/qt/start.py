@@ -40,7 +40,7 @@ class Card(QPushButton):
         picture = QLabel(self)
         picture.setPixmap(icon(drawing).pixmap(QSize(side, side), self.devicePixelRatio()))
         self._picture, self._drawing, self._side = picture, drawing, side
-        name = QLabel(title, self)
+        self._name = name = QLabel(title, self)
         name.setFont(bold(name.font(), 1.0))
         text = QLabel(about, self)
         layout = QVBoxLayout(self)
@@ -60,6 +60,11 @@ class Card(QPushButton):
     def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
         """Return the same: no word is cut."""
         return self.sizeHint()
+
+    def rename(self, title: str) -> None:
+        """Give it another title."""
+        self._name.setText(title)
+        self.setAccessibleName(title)
 
     def draw_again(self) -> None:
         """Draw the icon in the colours of the theme of now."""
@@ -116,6 +121,8 @@ class StartPage(QScrollArea):
         Open a model file of the list, a :class:`~pathlib.Path`.
     gallery_requested()
         Show all the examples.
+    guide_requested()
+        Show the three questions that make a model.
     back_requested()
         Go back to the model being edited.
     """
@@ -125,6 +132,7 @@ class StartPage(QScrollArea):
     example_requested = Signal(str)
     recent_requested = Signal(object)
     gallery_requested = Signal()
+    guide_requested = Signal()
     back_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -162,6 +170,15 @@ class StartPage(QScrollArea):
         top.addWidget(self.back_button, 0, Qt.AlignmentFlag.AlignVCenter)
         self._layout.addLayout(top)
 
+        self._layout.addSpacing(GAP)
+        self.guided = Card(
+            "help",
+            self.tr("New here? Start with three questions"),
+            self.tr("What to calculate, shape and material: ready to run"),
+            body,
+        )
+        self.guided.clicked.connect(lambda _checked=False: self.guide_requested.emit())
+        self._layout.addWidget(self.guided)
         self.cards: dict[str, Card] = {}
         starts = (
             ("2d", "plane", self.tr("2D"), self.tr("A section drawn from shapes")),
@@ -254,7 +271,12 @@ class StartPage(QScrollArea):
             self.recent_buttons.append(button)
         self.recent_title.setVisible(bool(models))
         previous: QWidget = self.back_button
-        for control in (*self.cards.values(), self.gallery_button, *self.recent_buttons):
+        for control in (
+            self.guided,
+            *self.cards.values(),
+            self.gallery_button,
+            *self.recent_buttons,
+        ):
             QWidget.setTabOrder(previous, control)
             previous = control
 
@@ -262,23 +284,7 @@ class StartPage(QScrollArea):
         self.recent_requested.emit(file)
 
     def _arrange(self) -> None:
-        """Put four cards in a row, or two or one where four would be cut, in the middle."""
-        widest = max(card.sizeHint().width() for card in self.cards.values())
-        # The room with a scroll bar, there or not: the bar comes and goes with the rows of cards,
-        # and the rows with the bar, without end.
-        bar = self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
-        room = self.width() - bar - 2 * SIDE
-        columns = next((n for n in (4, 2) if n * widest + (n - 1) * GAP <= room), 1)
-        if columns == self._columns:
-            return
-        self._columns = columns
-        for grid, cards in self._grids:
-            for place, card in enumerate(cards):
-                grid.removeWidget(card)
-                grid.addWidget(card, place // columns, place % columns)
-            for column in range(4):
-                grid.setColumnMinimumWidth(column, widest if column < columns else 0)
-                grid.setColumnStretch(column, int(column < columns))
+        self._columns = arrange(self, self._grids, self._columns)
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt's name)
         """Arrange the cards in the new width."""
@@ -287,8 +293,50 @@ class StartPage(QScrollArea):
 
     def draw_again(self) -> None:
         """Draw the icons in the colours of the theme of now."""
-        for card in self.cards.values():
+        for card in (self.guided, *self.cards.values()):
             card.draw_again()
+
+
+def arrange(page: QScrollArea, grids: Sequence[tuple[QGridLayout, list[Card]]], now: int) -> int:
+    """Put four cards in a row, or two or one where four would be cut, in the middle.
+
+    Parameters
+    ----------
+    page : QScrollArea
+        What the cards are in.
+    grids : sequence of tuple
+        The layouts, each with its cards.
+    now : int
+        How many are in a row; nothing moves where that is still right.
+
+    Returns
+    -------
+    int
+        How many are in a row.
+    """
+    widest = max(card.sizeHint().width() for _, cards in grids for card in cards)
+    # The room with a scroll bar, there or not: the bar comes and goes with the rows of cards,
+    # and the rows with the bar, without end.
+    bar = page.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
+    room = page.width() - bar - 2 * SIDE
+    columns = next((n for n in (4, 2) if n * widest + (n - 1) * GAP <= room), 1)
+    if columns == now:
+        return now
+    for grid, cards in grids:
+        while (item := grid.takeAt(0)) is not None:
+            held = item.widget()
+            if held is not None and held not in cards:
+                held.deleteLater()
+        for place, card in enumerate(cards):
+            grid.addWidget(card, place // columns, place % columns)
+        # As wide as a card, so that the rows stay in line. A widget: Qt takes away the gap beside
+        # a column that has only a spacer.
+        for empty in range(len(cards), columns):
+            grid.addWidget(QWidget(page.widget()), 0, empty)
+        for column in range(4):
+            grid.setColumnMinimumWidth(column, widest if column < columns else 0)
+            grid.setColumnStretch(column, int(column < columns))
+    return columns
 
 
 def bold(font: QFont, times: float) -> QFont:

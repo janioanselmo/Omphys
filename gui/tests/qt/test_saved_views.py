@@ -7,8 +7,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import TypeAdapter
 from pytestqt.qtbot import QtBot
 
+from omphys.application.dto.schema import ViewDoc
 from omphys_gui.model import views
 from omphys_gui.model.graphics import check_graphics
 from omphys_gui.model.results import open_results
@@ -16,13 +18,24 @@ from omphys_gui.model.run import EngineSettings
 from omphys_gui.model.steps import Step
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.saved_views import ViewPanel
+from omphys_gui.view3d import results_views
 from omphys_gui.view3d.results import Display, ResultsScene, load_frame
-from omphys_gui.view3d.results_views import captured, show
+from omphys_gui.view3d.results_views import show
 from omphys_gui.view3d.results_widget import ResultsView
 
 from .test_results_view import _engine_that_solved, wait
 
 DATA = Path(__file__).resolve().parents[1] / "data"
+MODEL_VIEW: TypeAdapter[Any] = TypeAdapter(ViewDoc)
+
+
+def captured(view: ResultsView) -> dict[str, Any] | None:
+    """Return what the window would save: whatever it is, the model file must take it."""
+    kept = results_views.captured(view)
+    if kept is not None:
+        MODEL_VIEW.validate_python(kept)
+    return kept
+
 
 VIEWS = """
 views:
@@ -131,6 +144,62 @@ def test_instants_components_and_colours(view: ResultsView, qtbot: QtBot) -> Non
     assert now is not None and (now["mode"], now["component"]) == (2, "y")
 
 
+def test_the_animation_comes_back(view: ResultsView, qtbot: QtBot) -> None:
+    view.open(DATA / "ramped_wall")
+    wait(qtbot, view)
+    old = captured(view)
+    assert old is not None and "pictures_per_second" not in old  # as before, where it is 10
+    view.speed_box.setValue(25)
+    view.fixed_box.setChecked(True)
+    kept = captured(view)
+    assert kept == {**old, "same_colours": True, "pictures_per_second": 25}
+    assert "Animation: 25 per second" in views.described(kept)
+    show(view, old)
+    wait(qtbot, view)
+    assert view.speed_box.value() == 10 and not view.fixed_box.isChecked()
+    assert captured(view) == old
+    show(view, kept)
+    wait(qtbot, view)
+    assert not view.playing  # it opens still, at its instant
+    assert captured(view) == kept
+    view.open(DATA / "heated_plate")  # a single instant: there is nothing to play
+    wait(qtbot, view)
+    view.speed_box.setValue(7)
+    show(view, {"type": "picture", "field": "temperature"})
+    wait(qtbot, view)
+    now = captured(view)
+    assert view.speed_box.value() == 7
+    assert now is not None and "pictures_per_second" not in now
+
+
+def test_a_view_saved_while_it_plays_keeps_the_same_colours(
+    view: ResultsView, qtbot: QtBot
+) -> None:
+    view.open(DATA / "ramped_wall")
+    wait(qtbot, view)
+    view.play_button.setChecked(True)
+    qtbot.waitUntil(lambda: captured(view) is not None, timeout=60_000)
+    now = captured(view)
+    view.play_button.setChecked(False)
+    assert now is not None and now["same_colours"]
+
+
+def test_a_cut_written_by_hand_is_drawn_exactly_there(view: ResultsView, qtbot: QtBot) -> None:
+    kept = {
+        "type": "picture",
+        "field": "temperature",
+        "physics": "heat",
+        "cut": {"type": "slice", "normal": "y", "position": 0.3333},
+    }
+    view.open(DATA / "heated_plate")
+    show(view, kept)
+    wait(qtbot, view)
+    assert view.display.section.fraction == 0.3333 and view.position_slider.value() == 33
+    assert captured(view) == kept
+    view.position_slider.setValue(40)
+    assert view.display.section.fraction == 0.4
+
+
 def test_a_line_and_its_table_come_back(view: ResultsView, qtbot: QtBot) -> None:
     line = view.line_page
     view.open(DATA / "heated_plate")
@@ -154,6 +223,23 @@ def test_a_line_and_its_table_come_back(view: ResultsView, qtbot: QtBot) -> None
     qtbot.waitUntil(lambda: line.panel.plot is not None and len(line.panel.plot.x) == 201)
     assert line.panel.plot is not None and line.panel.plot.x[-1] == pytest.approx(50.0)  # mm
     assert not line.panel.drawn  # the table
+
+
+def test_a_line_keeps_one_range_for_all_instants(view: ResultsView, qtbot: QtBot) -> None:
+    view.open(DATA / "ramped_wall")
+    wait(qtbot, view)
+    view.fixed_box.setChecked(True)
+    view.pages.setCurrentWidget(view.line_page)
+    wait(qtbot, view)
+    kept = captured(view)
+    assert kept is not None and (kept["type"], kept["same_colours"]) == ("line", True)
+    view.fixed_box.setChecked(False)
+    wait(qtbot, view)
+    now = captured(view)
+    assert now is not None and "same_colours" not in now
+    show(view, kept)
+    wait(qtbot, view)
+    assert view.fixed_box.isChecked() and captured(view) == kept
 
 
 def test_probes_and_tables_come_back(view: ResultsView, qtbot: QtBot) -> None:

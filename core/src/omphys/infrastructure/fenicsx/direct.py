@@ -52,6 +52,7 @@ __all__ = [
     "block_scales",
     "direct_solves",
     "note_failure",
+    "note_nonsymmetric",
     "out_of_memory",
     "retry_with_more_memory",
     "set_up_eigensolver",
@@ -88,7 +89,7 @@ _NO_MEMORY = -13
 
 @dataclass(slots=True)
 class DirectSolves:
-    """What the direct solvers of a run met.
+    """What the linear solvers of a run met.
 
     Attributes
     ----------
@@ -100,6 +101,8 @@ class DirectSolves:
         Factorisations that worked once the blocks of the matrix were brought to the same size.
     delayed : int
         Factorisations that worked as they were, but better so scaled: with fewer delayed pivots.
+    nonsymmetric : int
+        Systems that the iterative solver solved with GMRES, for a matrix that is not symmetric.
     failure : str
         Why the last factorisation, or the last system of another solver
         (:func:`note_failure`), failed; empty if it did not.
@@ -109,6 +112,7 @@ class DirectSolves:
     margin: int = 0
     scaled: int = 0
     delayed: int = 0
+    nonsymmetric: int = 0
     failure: str = ""
 
     def notes(self) -> list[str]:
@@ -132,6 +136,11 @@ class DirectSolves:
                 f"estimated and were repeated, with a margin of up to {self.margin} % "
                 "(ICNTL(14)); the pivoting and the tolerances did not change"
             )
+        if self.nonsymmetric:
+            lines.append(
+                f"iterative solver: {self.nonsymmetric} linear system(s) had a matrix that is not "
+                "symmetric and were solved with GMRES instead of conjugate gradients"
+            )
         return lines
 
 
@@ -139,12 +148,12 @@ _RUN: ContextVar[DirectSolves | None] = ContextVar("omphys_direct_solves", defau
 
 
 def direct_solves(solve: Callable[[], SolveResult]) -> SolveResult:
-    """Return ``solve()`` with a note of the factorisations repeated, if any.
+    """Return ``solve()`` with the notes of its linear solvers, if any.
 
     Raises
     ------
     SimulationError
-        That of ``solve``, with the reason of the direct solver if it was the last to fail.
+        That of ``solve``, with the reason of the linear solver if it was the last to fail.
     """
     met = DirectSolves()
     token = _RUN.set(met)
@@ -167,6 +176,13 @@ def note_failure(reason: str) -> None:
     met = _RUN.get()
     if met is not None:
         met.failure = reason
+
+
+def note_nonsymmetric() -> None:
+    """Count a system that the iterative solver takes with GMRES (:mod:`~.krylov`)."""
+    met = _RUN.get()
+    if met is not None:
+        met.nonsymmetric += 1
 
 
 def out_of_memory(solver: Any) -> bool:

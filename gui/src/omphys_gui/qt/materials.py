@@ -36,15 +36,24 @@ class MaterialDialog(QDialog):
     ----------
     materials : sequence of LibraryMaterial
         What there is.
+    question : str, optional
+        What the material is for, said on top.
     """
 
     def __init__(
-        self, materials: Sequence[LibraryMaterial], parent: QWidget | None = None
+        self,
+        materials: Sequence[LibraryMaterial],
+        parent: QWidget | None = None,
+        question: str = "",
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(self.tr("Material of the library"))
         self._all = in_groups(materials)
         self._materials = {material.id: material for material in materials}
+        self.question = QLabel(question, self)
+        self.question.setTextFormat(Qt.TextFormat.PlainText)
+        self.question.setWordWrap(True)
+        self.question.setVisible(bool(question))
         self.line = QLineEdit(self)
         self.line.setAccessibleName(self.tr("Search a material"))
         self.line.setPlaceholderText(self.tr("Search: copper, glass, insulation..."))
@@ -70,6 +79,7 @@ class MaterialDialog(QDialog):
         splitter.addWidget(self.details)
         splitter.setSizes([340, 440])
         layout = QVBoxLayout(self)
+        layout.addWidget(self.question)
         layout.addWidget(self.line)
         layout.addWidget(self.count)
         layout.addWidget(splitter, 1)

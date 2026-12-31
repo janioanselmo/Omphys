@@ -1,0 +1,41 @@
+# Rubber beam struck at its free end: it swings by more than half of its length.
+# Written by solids.py, which has the data. See README.md.
+schema_version: 1
+name: swing_rubber
+geometry:
+  space: 2d
+  regions: [body]
+  boundaries: [clamped, end]
+  source:
+    shapes:
+      b: {primitive: rectangle, size: [100 mm, 10 mm]}
+    regions: {body: b}
+    boundaries:
+      clamped: [b.xmin]
+      end: [b.xmax]
+mesh:
+  max_size: 2.5 mm
+  refinements:
+    corner1: {box: [[-0.5 mm, -0.5 mm], [0.5 mm, 0.5 mm]], size: 0.5 mm}
+    corner2: {box: [[-0.5 mm, 9.5 mm], [0.5 mm, 10.5 mm]], size: 0.5 mm}
+materials:
+  material:
+    regions: body
+    properties: {youngs_modulus: 3 MPa, poissons_ratio: 0.4999, density: 1100 kg/m^3}
+physics:
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    options: {material_model: incompressible_neo_hookean, formulation: mixed}
+    dynamics: dynamic
+    boundary_conditions:
+      - {type: fixed, boundaries: clamped}
+      - {type: traction, boundaries: end, traction_y: {expression: "if(t < 0.06[s], 0.006[MPa]*sin(pi*t/0.06[s])^2, 0[MPa])"}}
+studies:
+  main:
+    steps:
+      - {type: transient, span: {end: 0.2 s, step: 0.002 s}, output_every: 20}
+probes:
+  tip: {point: [100 mm, 5 mm]}
+  middle: {point: [50 mm, 5 mm]}
+output: {formats: []}

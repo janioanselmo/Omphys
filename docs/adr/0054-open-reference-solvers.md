@@ -210,3 +210,32 @@ scikit-fem P2. On Linux the wheel (4.15.2) gives the meshes of the committed run
 agreement on the same mesh (relative 2e-7); if another version changes the mesh, the output says so and the
 tolerance is 2e-4, a few times what a changed mesh was measured to move. As in decision 5, the
 Omphys side stays the committed JSON.
+
+## Note (2026-12-30): radiofrequency ablation (`STABLE_COMPARISONS`)
+
+`rf_ablation_reference` compares `examples/bio/rf_ablation` with NGSolve: coupled, nonlinear and
+transient, with a lesion. NGSolve solves the two fields together at order 3 to 6, so it shares neither
+the coupling, nor the time scheme, nor the meshes with Omphys. Parts with an exact answer come first, in both
+programs. No discrepancy on meshes refined at the tip. The weekly job solves one small run (order 4,
+30 steps) again. On the way it found a defect, corrected in #738: `perfusion_damage: exponential` with degree 2
+on a coarse mesh (note of the same day in ADR 0038).
+
+## Note (2026-12-30): solids that buckle, stretch and move (`STABLE_COMPARISONS`)
+
+`solid_open_reference` has fourteen small cases in one folder: linear buckling, natural frequencies, large strains
+(compressible and nearly incompressible) and motion in time, each with an exact or published part and a
+part with NGSolve alone. NGSolve differentiates an energy, keeps a pressure that jumps between cells, finds the
+eigenvalues with a Krylov method of the script and marches with a Runge–Kutta method of order 4, so it shares
+neither weak forms, nor elements, nor schemes with Omphys. No discrepancy. The weekly job solves the first run of ten
+cases again. On the way it showed that a `pressure` in a linear `buckling` step keeps its direction, which
+nothing said: 4 instead of 3 E I / R³ for a pipe pressed from outside (#744). ADR 0081
+adds the other kind of pressure, and two pipes under it to these cases.
+
+## Note (2026-12-30): laminar flow in three dimensions (`STABLE_COMPARISONS`)
+
+`flow_3d_open_reference` compares two steady flows with published values and with NGSolve: a cylinder across a square
+duct at Re 20 (DFG 3D-1Z) and air in a cube heated on one side, Ra 10³ to 10⁵. NGSolve uses a few hundred
+hexahedra of order up to 5, and solves flow and temperature together by GMRES with one factorisation of the equations
+without convection, so it shares neither elements, nor meshes, nor solver with Omphys. No discrepancy. It settled an
+open question of `heated_cube`: at Ra 10³ the 0.09 % is in the published value. The weekly job solves the first run
+of the four cases again. The published values of the duct were read at second hand, and the README says so.

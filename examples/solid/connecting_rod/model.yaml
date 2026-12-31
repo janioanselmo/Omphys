@@ -1,0 +1,45 @@
+# A steel connecting rod pulled by its pin: how much it stretches, and where it works hardest.
+# Run it with:  omphys run examples/solid/connecting_rod/model.yaml
+schema_version: 1
+name: connecting_rod
+description: Steel rod, 140 mm between the holes, held at the large one and pulled with 20 kN at the small one.
+parameters:
+  D: 140 mm          # between the centres
+  thick: 20 mm           # thickness of the whole rod
+  w: 18 mm           # width of the shank
+  big: 24 mm         # radius of the large hole
+  small: 11 mm       # and of the small one
+  pull: 20 kN
+geometry:
+  space: 3d
+  regions: [rod]
+  boundaries: [crank, pin]
+  source:
+    shapes:
+      large_end: {primitive: cylinder, radius: 36 mm, height: $thick}
+      small_end: {primitive: cylinder, radius: 19 mm, height: $thick, origin: [$D, 0 mm, 0 mm]}
+      shank: {primitive: box, size: [$D, $w, $thick], origin: [0 mm, $(-w/2), 0 mm]}
+      large_hole: {primitive: cylinder, radius: $big, height: $thick}
+      small_hole: {primitive: cylinder, radius: $small, height: $thick, origin: [$D, 0 mm, 0 mm]}
+    regions:
+      rod: {difference: [{union: [large_end, small_end, shank]}, large_hole, small_hole]}
+    boundaries: {crank: large_hole.outer, pin: small_hole.outer}
+mesh: {max_size: 5 mm, geometric_order: 2}
+materials:
+  steel:
+    regions: rod
+    properties: {youngs_modulus: 200 GPa, poissons_ratio: 0.3}
+physics:
+  solid:
+    type: solid_mechanics
+    discretization: {degree: 2}
+    boundary_conditions:
+      - {type: fixed, boundaries: crank}
+      - {type: traction, boundaries: pin, traction_x: $(pull/(2*3.141592653589793*small*thick))}
+studies:
+  steady:
+    steps:
+      - {type: stationary}
+probes:
+  mid_shank: {point: [78 mm, 0 mm, 10 mm]}
+output: {formats: [xdmf, vtk]}

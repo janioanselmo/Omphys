@@ -8,8 +8,7 @@ coupling heat transfer and solid mechanics with `thermal_expansion` (module
 ## 1. Give the material its expansion coefficient
 
 Next to the elastic and thermal properties, the coefficient of linear thermal
-expansion α in 1/K (a constant, or a table in `temperature` for a secant
-coefficient about the reference temperature):
+expansion α in 1/K, a constant:
 
 ```yaml
 materials:
@@ -21,6 +20,33 @@ materials:
       thermal_conductivity: 50 W/(m*K)
       thermal_expansion_coefficient: 12e-6 1/K
 ```
+
+An α that changes with the temperature is a table or an expression:
+
+```yaml
+      thermal_expansion_coefficient:
+        table: {temperature: [20 degC, 300 degC, 600 degC], value: [11.9e-6 1/K, 13.6e-6 1/K, 14.9e-6 1/K]}
+```
+
+```yaml
+      thermal_expansion_coefficient:
+        expression: "11.9e-6[1/K]*(1 + 5.1e-4[1/K]*(temperature - 293.15[K]))"
+```
+
+**Both are the secant (mean) coefficient from the `reference_temperature` of the coupling.** The strain is
+α(T)·(T − T_ref): α multiplies the whole temperature difference, and is not integrated. Most
+handbooks give this mean coefficient, usually from 20 °C. Two cases need a conversion first, and nothing in
+the run can tell that it is missing:
+
+- The data are the *tangent* (instantaneous) coefficient α_t, the slope of the strain at each temperature. Use its
+  mean, α(T) = ∫α_t dT / (T − T_ref), from T_ref to T. For α_t = a + b(T − T_ref) that is
+  a + b(T − T_ref)/2: half the slope.
+- The mean coefficient ᾱ of the data starts at another temperature T₀, where the part is not free of strain. Use
+  α(T) = [ᾱ(T)(T − T₀) − ᾱ(T_ref)(T_ref − T₀)] / (T − T_ref) as a table, exact to first order in the strain.
+
+The expression may also read the position (`x`, `y`, `z`, `r`) and the fields of other physics, such as a moisture
+`concentration`. The displacement, the time, state variables and global variables are refused. Its range is not known to the run:
+give `valid_for: {temperature: [20 degC, 300 degC]}` beside it, and the run warns when the temperature leaves it.
 
 A stiffness that falls with the temperature is a table (or an expression) too, and needs nothing
 else in the model:

@@ -278,6 +278,48 @@ def test_many_delayed_pivots(solve: Solve, monkeypatch: pytest.MonkeyPatch) -> N
         assert [d * unit / size for d in differences] == pytest.approx([0.0, 0.0], abs=1e-9)
 
 
+@pytest.mark.parametrize(
+    ("size", "cells"),
+    [(1000.0, 9.5), (300.0, 11.5), (300.0, 13.0), (300.0, 16.0), (3000.0, 20.0)],
+)
+def test_the_level_of_the_pressure_is_not_round_off(
+    solve: Solve, monkeypatch: pytest.MonkeyPatch, size: float, cells: float
+) -> None:
+    """The linear systems of a closed group are solved to round-off, on every mesh.
+
+    The cavity is closed, so its pressure is known up to a constant and one number on the
+    diagonal holds it. Where that was a one, 1e7 to 1e8 times below the entries it is added to,
+    those of 300 m left up to 1e-2 of the load in the first equations of the velocity, and any of
+    them took 28 to 31 linear solves in some runs with two processes. That of 3 km took 8 to 11
+    with the right number, while the solver shifted the pressure away from the zero that holds it.
+    """
+    from mpi4py import MPI
+
+    solves, _ = _counted(monkeypatch)
+    left: list[float] = []
+    after = direct._Retry.after
+
+    def size_of(vector: Any, rows: int) -> float:
+        own = vector.getArray(readonly=True)[:rows]
+        return float(MPI.COMM_WORLD.allreduce(float(own @ own)) ** 0.5)
+
+    def measured(self: Any, solver: Any, b: Any, x: Any) -> None:
+        after(self, solver, b, x)
+        if len(self._sizes) == 3 and not left:  # the first: the others start at round-off
+            matrix = solver.getOperators()[0] if self._scaled is None else self._scaled.given
+            rest = b.duplicate()
+            matrix.mult(x, rest)
+            rest.aypx(-1.0, b)
+            left.append(size_of(rest, self._sizes[0]) / size_of(b, self._sizes[0]))
+
+    monkeypatch.setattr(direct._Retry, "after", measured)
+    text = _wide(size).replace(f"max_size: {size / 10!r} m", f"max_size: {size / cells!r} m")
+    solve("closed", text)
+    print(f"closed group, {size:g} m, {cells} cells: {solves.count(3)} solves, {left}")
+    assert solves.count(3) <= 5
+    assert left[0] < 1e-7
+
+
 def test_an_ordinary_group_is_not_scaled(solve: Solve, monkeypatch: pytest.MonkeyPatch) -> None:
     """A size and a viscosity as usual: no scaling, and the same bits as without the criterion."""
     import numpy as np

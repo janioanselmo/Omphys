@@ -160,6 +160,25 @@ the mesh, and grow with the Reynolds number: in the cavity with 16 cells per sid
 100, 46 at 200 and 128 at 400. A mesh too coarse for the convection makes it give up: the steady
 channel at Re 1000 with 12 cells across did. It stops then, and gives no result.
 
+**In a monolithic group** with heat or species (ADR 0080), as in natural convection, the
+preconditioner has one block more for each other field. They are solved first, by a multigrid cycle
+each, then the pressure as above, and last the velocity with the buoyancy that they give it. What the
+velocity carries is left to GMRES. In half a heated cube, one process, 30/12/2026:
+
+| Ra | Unknowns | Nusselt number (published) | Direct, memory | Iterative, memory | Iterations per system |
+| --- | --- | --- | --- | --- | --- |
+| 10⁴ | 32 519 | 2.0530 (2.054) | 0.67 GB | 0.38 GB | 34 |
+| 10⁴ | 75 189 | 2.0545 (2.054) | 1.56 GB | 0.59 GB | 34 |
+| 10⁵ | 25 655 | 4.3078 (4.335) | 0.53 GB | 0.36 GB | 61 |
+| 10⁵ | 82 392 | 4.3305 (4.335) | 1.51 GB | 0.66 GB | 56 |
+| 10⁵ | 152 247 | 4.3345 (4.335) | does not fit in 6 GB | 1.04 GB | 57 |
+| 10⁵ | 273 666 | 4.3359 (4.335) | not run | 1.71 GB | 57 |
+
+The iterations grow with the Rayleigh number and hardly with the mesh. The gain is in memory; in time
+the direct solver was faster up to 33 000 unknowns, and near 80 000 it depended on the case. At a
+Rayleigh number of 10⁶ in a steady step the iterative solver gave up, and said so; the direct one
+solved it on the mesh of 82 392 unknowns.
+
 ## Transient steps
 
 A transient step adds $\int_\Omega \rho \, \partial_t \mathbf{u} \cdot \mathbf{v} \, dx$,
@@ -638,7 +657,9 @@ channels and the pipe is conserved to $10^{-8}$ or better.
   recurrence of the scheme to $10^{-8}$; the same fluid with a heat capacity that rises with the
   temperature stores the heat given to it, with `bdf2`, to $10^{-8}$.
 
-No automatic test has a coupled group in three dimensions; `benchmarks/validation/heated_cube`, run by hand, has.
+In three dimensions `test_flow_3d_open_reference.py` compares the monolithic group in a heated cube, and a flow past a
+cylinder in a square duct, with NGSolve on coarse meshes; the finer ones are run by hand
+([README](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/flow_3d_open_reference/README.md)).
 
 **With periodic sides** (`test_flow_periodic.py`):
 
@@ -670,7 +691,7 @@ No automatic test has a coupled group in three dimensions; `benchmarks/validatio
 
 ## Not yet
 
-The iterative solver in a step with other coupled physics or with periodic sides, eigenvalue
+The iterative solver in the segregated loop or with periodic sides, eigenvalue
 studies and state variables: each is refused with a message.
 
 ## References

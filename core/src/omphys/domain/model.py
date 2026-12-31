@@ -108,6 +108,7 @@ from omphys.domain.study import (
     TimeScheme,
     Transient,
 )
+from omphys.domain.time_data import time_findings
 
 TIME_ERROR_NOTE = (
     "in a transient step the target is the error of the mesh, integrated over the time; the error "
@@ -553,11 +554,17 @@ class SimulationModel:
         couplings' rules (:attr:`CouplingInterface.rules`) get the coupling's. Last come
         those of the rules that look at the whole model
         (:attr:`PhysicsInterface.model_rules` and :attr:`CouplingInterface.model_rules`),
-        whose paths start at the root of the file.
+        whose paths start at the root of the file, and what the time steps do not follow in the
+        data that change in time (:func:`~omphys.domain.time_data.time_findings`).
         Errors make the model invalid (they are raised on construction); warnings and notes
         are for the validation report.
         """
-        return self._setup_findings() + self._model_findings() + self._mesh_findings()
+        return (
+            self._setup_findings()
+            + self._model_findings()
+            + self._mesh_findings()
+            + time_findings(self)
+        )
 
     def _mesh_findings(self) -> tuple[Finding, ...]:
         """Say what the target of an adaptive mesh leaves out in a transient step (ADR 0071)."""
@@ -1519,18 +1526,34 @@ class SimulationModel:
 
     # ------------------------------------------------------------ checks
 
-    def _iterative_refusals(self, setup: PhysicsSetup, step: Step) -> list[Located]:
-        """Say what the iterative solver of a physics with several fields does not take (ADR 0077).
+    def takes_iterative(self, setup: PhysicsSetup, step: Step) -> bool:
+        """Whether the iterative solver takes a physics with several fields in a step of the model.
 
-        Periodic sides, and other physics of the step that read its fields or whose fields it
-        reads: it solves the physics on its own.
+        The step may ask for another one: this is what it could ask for (ADR 0077, ADR 0080).
+        ``False`` for a physics with one field.
         """
+        return (
+            setup.interface.iterative_fields
+            and not isinstance(step, EigenStep)
+            and not self._beyond_iterative(setup, step)
+        )
+
+    def _iterative_refusals(self, setup: PhysicsSetup, step: Step) -> list[Located]:
+        """Refuse the iterative solver where a step asks for it and it is not available."""
         if (
             not setup.interface.iterative_fields
             or isinstance(step, EigenStep)
             or step.solver.linear_solver is not LinearSolver.ITERATIVE
         ):
             return []
+        return self._beyond_iterative(setup, step)
+
+    def _beyond_iterative(self, setup: PhysicsSetup, step: Step) -> list[Located]:
+        """Say what the iterative solver of a physics with several fields does not take (ADR 0077).
+
+        Periodic sides, and other physics of the step that read its fields or whose fields it
+        reads, unless one monolithic group solves them all and each has one scalar field.
+        """
         said = f"physics {setup.label}: linear_solver iterative"
         where: ProblemPath = ("solver", "linear_solver")
         found: list[Located] = []
@@ -1551,16 +1574,41 @@ class SimulationModel:
         }
         if step.physics:
             others &= set(map(str, step.physics))
-        if others:
+        group = {str(label) for label in self._monolithic_group(setup.label, step)}
+        if apart := sorted(others - group):
             found.append(
                 (
-                    f"{said} solves it on its own only, and the same step solves "
-                    f"{', '.join(sorted(others))}, which it reads or is read by; use direct, or, "
-                    "if it reads none of them, give it a step of its own before theirs (ADR 0077)",
+                    f"{said} solves it on its own, or in one group with coupling_strategy: "
+                    f"monolithic, and the same step solves {', '.join(apart)} apart, which it "
+                    "reads or is read by; use direct, or, if it reads none of them, give it a "
+                    "step of its own before theirs (ADR 0077, ADR 0080)",
+                    where,
+                )
+            )
+        partners = [self.physics_setup(label) for label in sorted(group - {str(setup.label)})]
+        if unlike := [
+            str(p.label)
+            for p in partners
+            if p.several_fields or p.solves_vector or p.mixed or p.breaking_conditions
+        ]:
+            found.append(
+                (
+                    f"{said} takes only physics with one scalar, continuous field in its "
+                    f"coupled group, not {', '.join(unlike)}; use direct (ADR 0080)",
                     where,
                 )
             )
         return found
+
+    def _monolithic_group(self, label: Identifier, step: Step) -> tuple[Identifier, ...]:
+        """Return the coupled group that one Newton's method solves a physics in; empty without."""
+        study = next((s for s in self.studies if step in s.steps), None)
+        if study is None:
+            return ()
+        plan = self.solve_plan(study, step)
+        if plan.strategy is not CouplingStrategy.MONOLITHIC:
+            return ()
+        return next((group for group in plan.coupled if label in group), ())
 
     def _several_fields_data(self, setup: PhysicsSetup) -> list[Located]:
         """Refuse the events and state variables of a physics with several fields."""

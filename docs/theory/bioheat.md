@@ -170,7 +170,9 @@ Integration tests in `modules/bio/tests/integration/`, each run serially and wit
 | `test_bioheat_perfusion_damage.py` (11/12/2026) | insulated slab, uniform source $Q = 10 h_{v,0}$ from the undamaged equilibrium $T_a + 10$ K, `exponential`, 300 s, steps 20/10/5/2.5 s, against the coupled ODE $\rho c_p \dot T = Q - h_{v,0} e^{-\Omega}(T - T_a)$, $\dot\Omega = k(T)$ (RK4, 30 000 steps) | $T$ = 327.4649 K, $\Omega$ = 2.8899; backward Euler order 0.93, 0.97, 0.98 in $T$ and 1.00 in $\Omega$; Crank-Nicolson 1.83, 1.91, 1.95 in $T$ and 1.88, 1.93, 1.96 in $\Omega$ (errors at 2.5 s: 6.4e-4 K, 5.3e-4) |
 | | one backward Euler step of 300 s from the equilibrium, $\Omega^* = \Delta t\,k(T_{eq})$ = 1.4042 | perfusion fraction from the step's balance 0.245559177459738 vs $e^{-\Omega^*}$ = 0.245559177459734 |
 | | `stasis`, $\Omega_c$ = 1 and `stasis_damage: 2`, steps of 10 s | perfusion stops in the step ending at 220 s and 430 s; then $T$ rises at $Q/(\rho c_p)$, to 1e-8 K; below $\Omega_c$ the equilibrium holds to 1e-9 K |
-| `test_bio_rf_ablation_example.py` (11/12/2026) | `examples/bio/rf_ablation`: liver around a needle, 22 V for 120 s, $\sigma(T)$, damage with `exponential` perfusion | current out of the tip = current into the grounded faces, and `joule_power` = $U I$ = 2.9722 W, both to 1e-6; peak 87.2 °C; lesion 0.738 cm³ |
+| `test_bioheat_damage_degree_two.py` (30/12/2026) | slab of 10 mm on four cells of degree 2, damage from 1e-4 to 1e4 | lesion within 0.08 mm of the exact one (before, up to 1.4 mm); temperature with `exponential` feedback within 0.02 K rms of a mesh of 160 cells, 0.03 K with a layer without damage; order 2.95 to 3.11 where the damage is smooth |
+| `test_bio_rf_ablation_example.py` (30/12/2026) | `examples/bio/rf_ablation`: liver around a needle, 22 V for 120 s, $\sigma(T)$, damage with `exponential` perfusion | current out of the tip = current into the grounded faces, and `joule_power` = $U I$ = 2.8735 W, both to 1e-6; peak 89.3 °C; lesion 0.676 cm³ |
+| [`rf_ablation_reference`](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/rf_ablation_reference/README.md) (30/12/2026, by hand) | the same ablation against NGSolve, P2 refined at the tip, three meshes, Crank-Nicolson and backward Euler | finest mesh: current 7e-6, peak 2.3 mK, lesion 2e-4; the example as it was up to 1.6 (degree 1): +3.6 %, −2.2 K, +9.2 % |
 | `test_bioheat_sar.py` | uniform SAR 4 W/kg, slab 20 mm, surface at 34 °C (P2) | max error 1.8e-9 K against the closed form with $T_{eq} = T_a + (Q_{met} + \rho\,SAR)/h_v$ |
 | | SAR in $x$ and in $T$ against `heat_source` with $\rho\,SAR$ | identical temperatures (difference 0 K) |
 | | Joule heating, 10 V over 20 mm, $\sigma$ = 0.2 S/m | derived SAR = $\sigma (V_0/L)^2/\rho$ = 45.8716 W/kg to 1e-9; $\int \rho\,SAR$ = `joule_power` |
@@ -287,6 +289,24 @@ term (so the jump of `stasis` does not trouble Newton), and a rejected adaptive
 attempt leaves $\Omega^n$, $k(T^n)$ and $t_n$ untouched. With `stasis`, the
 perfusion stops in the step at whose end the predicted damage reaches
 $\Omega_c$. A stationary step has no damage history: there $f = f(0) = 1$.
+
+*Between the nodes.* $\Omega$ is integrated at the nodes, and it changes by many orders of magnitude
+within a few cells: $\ln k$ follows $-E_a/(RT)$, hundreds of units. A quadratic interpolant of
+such nodal values is negative in a coarse cell, and $e^{-\Omega}$ is then above 1, without a limit: a false,
+strong cooling. So with elements of degree 2 or more the forms and the lesion volume interpolate
+the logarithm of the nodal values, of the damage and of its rate:
+
+$$
+\Omega(x) = \exp\Bigl(\sum_i \varphi_i(x) \ln \Omega_i\Bigr) > 0 .
+$$
+
+It has the same nodal values, is positive everywhere, and is accurate where $\Omega$ is steep, because
+$\ln \Omega$ is about as smooth as $T$; where $\Omega$ is smooth it keeps the order of the elements. Regions
+without damage parameters take nothing from the nodes they share. Degree 1 stays between its nodal values and
+is interpolated as it is. **Versions 1.0.0 to 1.5.0** interpolated $\Omega$ itself in every degree: their
+results with `perfusion_damage` and degree 2 or more can be wrong on a coarse mesh, with no warning
+(measured with 1.0.0 and 1.5.0 in the example `rf_ablation` with degree 2 on its 1 mm mesh: peak 5 K too low, lesion 12 %
+too small), and so is their lesion volume. Degree 1, the default, is not affected.
 
 With `mesh.adaptive` the estimated error is that of the temperature; the one carried by the
 accumulated damage is not in it (ADR 0071). The rate of the damage is so steep in the temperature

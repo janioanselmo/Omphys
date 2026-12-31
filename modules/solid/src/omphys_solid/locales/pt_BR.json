@@ -81,5 +81,10 @@
   "Unknowns: displacement only, or mixed displacement and pressure (Taylor-Hood P2-P1, discretization degree 2) for nearly incompressible and incompressible materials (poissons_ratio up to 0.5), with linear_elastic or incompressible_neo_hookean.": "Incógnitas: só o deslocamento, ou deslocamento e pressão, na formulação mista (Taylor-Hood P2-P1, grau 2 em discretization), para materiais quase incompressíveis e incompressíveis (poissons_ratio até 0.5), com linear_elastic ou incompressible_neo_hookean.",
   "Weight rho g, with the material's density; components left out are zero.": "Peso rho g, com a densidade do material; as componentes omitidas são zero.",
   "Young's modulus": "Módulo de Young",
-  "Young's modulus E.": "Módulo de Young E."
+  "Young's modulus E.": "Módulo de Young E.",
+  "Direction of a pressure": "Direção de uma pressão",
+  "Automatic": "Automática",
+  "Fixed direction": "Direção fixa",
+  "Follows the surface": "Acompanha a superfície",
+  "What a pressure does as the surface turns, in buckling steps and in modes with prestress: previous: fixed keeps its direction (a dead load), follows_surface turns with the surface, as the pressure of a fluid, and automatic is follows_surface in buckling steps and fixed in the modes. For linear_elastic; the pressure on a hyperelastic solid always follows the surface.": "O que uma pressão faz quando a superfície gira, nas etapas de flambagem (buckling) e nos modos com prestress: previous: fixed mantém a direção (carga morta), follows_surface gira com a superfície, como a pressão de um fluido, e automatic é follows_surface nas etapas de flambagem e fixed nos modos. Para linear_elastic; a pressão sobre um sólido hiperelástico sempre acompanha a superfície."
 }

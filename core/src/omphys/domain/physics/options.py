@@ -66,6 +66,9 @@ class PhysicsOption:
         What a person reads for ``name``; made from it when empty.
     choice_titles : tuple of (str, str), optional
         The same for some of the choices, each with its title.
+    only_with : tuple of (str, str), optional
+        Another option of the physics and the choice of it under which this one counts. With
+        another choice the default says nothing about the model, and the manifest leaves it out.
 
     Raises
     ------
@@ -85,6 +88,7 @@ class PhysicsOption:
     mixed: tuple[str, ...] = ()
     title: str = ""
     choice_titles: tuple[tuple[str, str], ...] = ()
+    only_with: tuple[str, str] | None = None
 
     def __post_init__(self) -> None:
         """Check the choices and the default."""

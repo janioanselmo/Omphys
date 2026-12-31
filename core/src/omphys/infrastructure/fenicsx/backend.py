@@ -38,6 +38,7 @@ from omphys.domain.study import (
     StepStatistics,
     Transient,
 )
+from omphys.domain.time_data import time_findings, with_stops
 from omphys.infrastructure.engine import engine_missing, single_threaded
 from omphys.infrastructure.fenicsx import progress as events
 from omphys.infrastructure.fenicsx.adaptive import Estimator, TimeEstimate, solve_adaptively
@@ -82,7 +83,7 @@ from omphys.infrastructure.fenicsx.cosimulation import (
 )
 from omphys.infrastructure.fenicsx.coupled import solve_cluster
 from omphys.infrastructure.fenicsx.derived import DerivedOutput, write_derived_fields
-from omphys.infrastructure.fenicsx.direct import direct_solves, retry_with_more_memory
+from omphys.infrastructure.fenicsx.direct import direct_solves
 from omphys.infrastructure.fenicsx.eigen import ModeResult, solve_modes
 from omphys.infrastructure.fenicsx.elements import ElementRecord
 from omphys.infrastructure.fenicsx.events import EventRunner, GlobalValues, event_rows
@@ -94,6 +95,7 @@ from omphys.infrastructure.fenicsx.fields import (
     solve_fields,
 )
 from omphys.infrastructure.fenicsx.free_level import free_constants_of, free_level
+from omphys.infrastructure.fenicsx.krylov import prepare_linear_solver
 from omphys.infrastructure.fenicsx.matrices import MatrixReport, matrix_entry, write_matrix
 from omphys.infrastructure.fenicsx.mixed import FieldView, carry
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace, near_nullspace
@@ -413,7 +415,7 @@ class FenicsxSolverBackend:
         )
         output_dir.mkdir(parents=True, exist_ok=True)
         files: list[Path] = []
-        notes: list[str] = []
+        notes: list[str] = [finding.message for finding in time_findings(model)]
         subdomains = _Subdomains(model, mesh, points, notes)
         elements = ElementRecord()
         fields: list[FieldSummary] = []
@@ -487,6 +489,7 @@ class FenicsxSolverBackend:
                         continue
                     crossing = subdomains.crosses(labels)
                     coupled = model.solved_coupled(labels)
+                    marched = with_stops(model, step, labels)
                     meshed = subdomains.mesh_of(labels[0])
                     sampled_on = subdomains.points_of(labels[0])
                     exchanging = (
@@ -518,7 +521,7 @@ class FenicsxSolverBackend:
                                     str(s.label): subdomains.mesh_of(str(s.label))
                                     for s in model.physics
                                 },
-                                step,
+                                marched,
                                 cluster,
                                 plan.settings,
                                 plan.strategy.value,
@@ -622,7 +625,7 @@ class FenicsxSolverBackend:
                                 model,
                                 meshed,
                                 setup,
-                                step,
+                                marched,
                                 output_dir,
                                 stem,
                                 states,
@@ -688,7 +691,7 @@ class FenicsxSolverBackend:
                             model,
                             meshed,
                             setup,
-                            step,
+                            marched,
                             output_dir,
                             stem,
                             states,
@@ -2473,7 +2476,7 @@ def _solve_blocks(
         entity_maps=entity_maps,
         kind="mpi",
     )
-    retry_with_more_memory(problem.solver)
+    prepare_linear_solver(problem.solver)
     solutions = problem.solve()
     reason = problem.solver.getConvergedReason()
     if reason < 0:
@@ -2621,7 +2624,7 @@ def _solve_linear(
         problem = constrained_linear_problem(forms, periodic, options, prefix)
     if nearly_null is not None:
         nearly_null.configure(problem)
-    retry_with_more_memory(problem.solver)
+    prepare_linear_solver(problem.solver)
     solution = problem.solve()
     uh = solution[0] if isinstance(solution, tuple) else solution
     reason = problem.solver.getConvergedReason()

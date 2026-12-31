@@ -70,7 +70,7 @@ def test_vectors_sections_and_warp(view: ResultsView, qtbot: QtBot) -> None:
     view.open(DATA / "cantilever")
     wait(qtbot, view)
     assert not view.component_box.isHidden()
-    assert "displacement magnitude (mm)" in view.status.text()
+    assert "displacement (mm)" in view.status.text()
     view.component_box.setCurrentIndex(2)
     assert "displacement y (mm)" in view.status.text()
     assert "-0.160102 to" in view.status.text()
@@ -389,7 +389,7 @@ def test_the_view_draws_in_the_window(qtbot: QtBot) -> None:
     wait(qtbot, view)
     if view.scene is None:
         pytest.skip(view.canvas.placeholder.text())
-    assert view.scene.title == "displacement magnitude (mm)"
+    assert view.scene.title == "displacement (mm)"
     view.warp_box.setChecked(True)
     wait(qtbot, view)
     view.arrows_box.setChecked(True)

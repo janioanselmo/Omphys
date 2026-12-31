@@ -313,6 +313,18 @@
     ],
     "default": "continuous",
     "description": "Elements of the written stresses (von_mises_stress, cauchy_stress_<ij>): continuous Lagrange of the displacement's degree (smooth), or discontinuous Lagrange of one degree less (cell by cell), which keeps the stress jumps between materials."
+   },
+   {
+    "key": "pressure_direction",
+    "property": "PressureDirection",
+    "place": "option",
+    "choices": [
+     "automatic",
+     "fixed",
+     "follows_surface"
+    ],
+    "default": "automatic",
+    "description": "What a pressure does as the surface turns, in buckling steps and in modes with prestress: previous: fixed keeps its direction (a dead load), follows_surface turns with the surface, as the pressure of a fluid, and automatic is follows_surface in buckling steps and fixed in the modes. For linear_elastic; the pressure on a hyperelastic solid always follows the surface."
    }
   ]
  }

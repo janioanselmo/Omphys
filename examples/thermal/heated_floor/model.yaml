@@ -1,0 +1,55 @@
+# A floor heated by warm water in pipes: is the floor evenly warm, and how much heat does it give?
+# Run it with:  omphys run examples/thermal/heated_floor/model.yaml
+schema_version: 1
+name: heated_floor
+description: Section of a concrete floor with a pipe of warm water every 150 mm, tiles on top and insulation below.
+parameters:
+  spacing: 150 mm           # from one pipe to the next
+  concrete: 65 mm           # thickness of the concrete
+  tile: 10 mm
+  foam: 30 mm               # insulation under it
+  d: 16 mm                  # pipe, outside
+  cover: 45 mm              # concrete over the centre of the pipe
+  T_pipe: 35 degC           # outside of the pipe
+  T_room: 20 degC
+  h: 10.8 W/(m^2*K)         # floor to room, air and radiation together (EN 1264)
+geometry:
+  space: 2d
+  regions: [insulation, screed, tiles]
+  boundaries: [pipes, floor]
+  source:
+    shapes:
+      below: {primitive: rectangle, size: [$(4*spacing), $foam], origin: [0 mm, $(-foam)]}
+      slab: {primitive: rectangle, size: [$(4*spacing), $concrete]}
+      top: {primitive: rectangle, size: [$(4*spacing), $tile], origin: [0 mm, $concrete]}
+      pipe: {primitive: disk, radius: $(d/2), center: [$(spacing/2), $(concrete - cover)], repeat: {count: 4, step: [$spacing, 0 mm]}}
+    regions:
+      insulation: below
+      screed: {difference: [slab, pipe]}
+      tiles: top
+    boundaries: {pipes: pipe.outer, floor: top.ymax}
+mesh: {max_size: 6 mm, geometric_order: 2}
+materials:
+  # The density and the heat capacity (typical values) matter only while the floor warms up.
+  foam: {regions: insulation, properties: {thermal_conductivity: 0.035 W/(m*K), density: 25 kg/m^3, heat_capacity: 1400 J/(kg*K)}}
+  concrete: {regions: screed, properties: {thermal_conductivity: 1.2 W/(m*K), density: 2000 kg/m^3, heat_capacity: 1000 J/(kg*K)}}
+  ceramic: {regions: tiles, properties: {thermal_conductivity: 1.0 W/(m*K), density: 2300 kg/m^3, heat_capacity: 840 J/(kg*K)}}
+physics:
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    initial: {temperature: $T_room}
+    boundary_conditions:
+      - {type: temperature, boundaries: pipes, temperature: $T_pipe}
+      - {type: convection, boundaries: floor, heat_transfer_coefficient: $h, external_temperature: $T_room}
+studies:
+  steady:
+    steps:
+      - {type: stationary}
+  warm_up:                  # the heating is switched on in a cold house
+    steps:
+      - {type: transient, span: {end: 8 h, step: 2 min}, output_every: 2}
+probes:
+  over_a_pipe: {point: [$(1.5*spacing), $(concrete + tile)]}
+  between_pipes: {point: [$(2*spacing), $(concrete + tile)]}
+output: {formats: [xdmf, vtk]}

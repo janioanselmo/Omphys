@@ -18,7 +18,7 @@ The [desktop interface](use-the-gui.md) does run natively, and installs the solv
    and open Omphys again: press *Continue*, and it goes on from there, without a new download.
 5. When the bar says *Ready*, models run.
 
-The button is there from the version after 1.5.0 on. It needs Windows 11, or Windows 10 version 2004 (build 19041) or later, a 64-bit
+The button is there from version 1.6.0 on. It needs Windows 11, or Windows 10 version 2004 (build 19041) or later, a 64-bit
 Intel or AMD processor, 6 GB free on the disk, and downloads 1 GB (measured in version 1.5.0). If something is
 missing, it says so before the download.
 
@@ -188,7 +188,8 @@ modules), without a network connection. It is a
 - **Uninstall:** *Settings → Apps → Installed apps → Omphys GUI \<version\>*. It deletes the **whole folder**
   of the program: do not keep models in it. It leaves the settings of the interface
   (`HKEY_CURRENT_USER\Software\Omphys`), the small folders that Gmsh and matplotlib make in your profile
-  (`%APPDATA%\fltk.org`, `%LOCALAPPDATA%\matplotlib`), the engine and its `engine.json`
+  (`%APPDATA%\fltk.org`, `%LOCALAPPDATA%\matplotlib`), the copies of models not saved after a crash
+  (`%LOCALAPPDATA%\Omphys\unsaved`), the engine and its `engine.json`
   (`Install-Omphys.ps1 -Uninstall` removes the last two).
 - **Licences:** `share\omphys\licences.md` in the program's folder, also attached to the release, lists every
   package with its licence and where its source is; Gmsh is under the GPL and Qt under the LGPL, and their

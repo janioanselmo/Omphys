@@ -12,7 +12,10 @@ against what must hold whatever the mesh:
   the two-point table is the line sigma_0 (1 + alpha (T - T_0)) and no water boils;
 - **a lesion:** the damage reaches Omega >= 1 around the tip and the lesion
   volume lies between half the volume heated above 60 °C beside the tip and a
-  tenth of the liver (README.md gives the values of the run).
+  tenth of the liver.
+
+The peak temperature and the lesion are also held to those of an independent program with its mesh
+and time step converged (``benchmarks/validation/rf_ablation_reference``).
 """
 
 from __future__ import annotations
@@ -30,6 +33,8 @@ pytestmark = pytest.mark.integration
 ROOT = Path(__file__).parents[4]
 EXAMPLE = ROOT / "examples" / "bio" / "rf_ablation"
 VOLTAGE = 22.0  # V, model.yaml
+CONVERGED_PEAK = 89.434  # degC, results_ngsolve.json
+CONVERGED_LESION = 675.71e-9  # m^3
 
 
 def test_rf_ablation_example(
@@ -66,7 +71,7 @@ def test_rf_ablation_example(
     t_max = fields["temperature"]["max"] - 273.15
     print(f"max temperature {t_max:.2f} degC, max damage {fields['thermal_damage']['max']:.4g}")
     assert fields["temperature"]["min"] == pytest.approx(310.15, abs=1e-6)
-    assert 60.0 < t_max < 100.0
+    assert t_max == pytest.approx(CONVERGED_PEAK, abs=0.25)  # 0.11 K below it
     assert fields["thermal_damage"]["max"] > 1.0
 
     [lesion] = [
@@ -85,3 +90,4 @@ def test_rf_ablation_example(
     liver = 3.14159 * (0.02**2 * 0.04 - 0.00075**2 * 0.025)
     print(f"lesion {lesion * 1e6:.4f} cm^3; 60 degC at r = {hot * 1e3:.2f} mm")
     assert 0.5 * core < lesion < 0.1 * liver
+    assert lesion == pytest.approx(CONVERGED_LESION, rel=0.01)  # within 0.5 % on two meshes

@@ -190,6 +190,7 @@ HEAT_TRANSFER = PhysicsInterface(
             description="Fixed temperature, on outer boundaries or interfaces.",
             placement=Placement.ANY,
             synonyms=("prescribed", "isothermal"),
+            symbol="temperature",
         ),
         BoundaryConditionType(
             Identifier("heat_flux"),
@@ -205,6 +206,7 @@ HEAT_TRANSFER = PhysicsInterface(
             description="Prescribed heat flux. Boundaries without a condition are insulated.",
             placement=Placement.OUTER,
             synonyms=("heating", "insulated", "adiabatic"),
+            symbol="heat",
         ),
         BoundaryConditionType(
             Identifier("convection"),
@@ -306,6 +308,7 @@ HEAT_TRANSFER = PhysicsInterface(
             ),
             placement=Placement.INTERFACE,
             synonyms=("heater", "friction"),
+            symbol="heat",
         ),
         BoundaryConditionType(
             Identifier("thermal_contact"),

@@ -26,9 +26,10 @@ formulation documents it), integrated with the measure the solid publishes under
 ``solid.eigenstrain.measure`` (the quadrature of its nonlinear forms).
 
 alpha is zero outside the coupling's regions; in each region it is the
-material's constant, or its table in the temperature (a secant coefficient
-about :math:`T_{ref}`), linearly interpolated and held constant outside the
-table; the run says when the temperature leaves it, or the ``valid_for`` range of the constant.
+material's constant, its table in the temperature, linearly interpolated and held
+constant outside the table, or its expression. All three are the secant coefficient about
+:math:`T_{ref}`, which multiplies :math:`T - T_{ref}` as it stands. The run says when the
+temperature leaves the table, or the ``valid_for`` range of a constant or an expression.
 
 The integrand is evaluated cell by cell, so either field may jump on an interface (ADR
 0020): each side of a ``thermal_contact`` strains with its own temperature. A solid whose
@@ -43,8 +44,12 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.coupling import CouplingSetup
-from omphys.domain.materials import ConstantModel, Property, TabulatedModel
-from omphys.domain.shared import Identifier
+from omphys.domain.materials import (
+    ConstantModel,
+    ExpressionModel,
+    Property,
+    TabulatedModel,
+)
 from omphys.infrastructure.fenicsx.coupling import (
     CoupledGroup,
     CouplingEnergy,
@@ -64,7 +69,7 @@ PLANE_STRESS = "solid_mechanics_plane_stress"
 
 
 def _limits(alpha: Property) -> tuple[float, float] | None:
-    """Temperatures, in K, for which alpha is given: its table, or the range of a constant."""
+    """Temperatures, in K, for which alpha is given: its table, or else its ``valid_for``."""
     if isinstance(alpha.model, TabulatedModel):
         points = [point.si_value for point in alpha.model.points]
         return min(points), max(points)
@@ -81,16 +86,14 @@ class ThermalExpansionFenicsx:
     """The temperature and the displacement may jump on interfaces (module docstring)."""
 
     @staticmethod
-    def expansion_coefficient(
-        group: CoupledGroup, regions: tuple[Identifier, ...], temperature: Any
-    ) -> Any:
-        """Return alpha (1/K) as a UFL expression: per region, zero outside ``regions``.
+    def expansion_coefficient(group: CoupledGroup, setup: CouplingSetup, temperature: Any) -> Any:
+        """Return alpha (1/K) as a UFL expression: per region, zero outside the coupling's.
 
         Raises
         ------
         SimulationError
-            If a region's material gives alpha as an expression, or tabulated in a
-            variable other than the temperature.
+            If a region's material gives an alpha that the coupling does not take
+            (:func:`~omphys_multiphysics.domain.thermal_expansion.expansion_refusal`).
         """
         from dolfinx import fem
 
@@ -98,7 +101,7 @@ class ThermalExpansionFenicsx:
         space = fem.functionspace(context.mesh, ("DG", 0))
         constant = fem.Function(space, name=EXPANSION)
         expression: Any = constant
-        for region in regions:
+        for region in context.model.coupling_regions(setup):
             material = context.model.material_of(region)
             if material is None:  # pragma: no cover - the model checks this
                 msg = f"region {region} has no material"
@@ -108,8 +111,12 @@ class ThermalExpansionFenicsx:
             if isinstance(model, ConstantModel):
                 constant.x.array[cells] = model.value.si_value
                 continue
-            if refusal := expansion_refusal(material):  # the validation says it too
-                raise SimulationError(refusal)
+            if refusal := expansion_refusal(context.model, setup, region):
+                raise SimulationError(refusal)  # the validation says it too
+            if isinstance(model, ExpressionModel):
+                value = context.value(model.expression, {"temperature": temperature})
+                expression = expression + context.in_cells(cells, value)
+                continue
             assert isinstance(model, TabulatedModel)
             indicator = fem.Function(space)
             indicator.x.array[cells] = 1.0
@@ -124,8 +131,7 @@ class ThermalExpansionFenicsx:
 
         solid = group["solid"]
         temperature = group["heat"].u
-        regions = solid.context.model.coupling_regions(setup)
-        alpha = self.expansion_coefficient(group, regions, temperature)
+        alpha = self.expansion_coefficient(group, setup, temperature)
         reference = solid.context.value(setup.parameters.value("reference_temperature"))
         return alpha * (temperature - reference) * ufl.Identity(3)
 
@@ -152,7 +158,7 @@ class ThermalExpansionFenicsx:
         return [CouplingTerm("solid", -integrand * dx)]
 
     def tables(self, group: CoupledGroup, setup: CouplingSetup) -> list[CouplingTable]:
-        """Return the table, or the range of the constant, of each material's alpha in T."""
+        """Return the table, or the ``valid_for`` range, of each material's alpha in T."""
         model = group["solid"].context.model
         found: dict[str, CouplingTable] = {}
         for region in model.coupling_regions(setup):
