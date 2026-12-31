@@ -205,7 +205,9 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
    engine script on Windows with the `engine-assets` artifact of the *Engine image* workflow:
    `.\Install-Omphys.ps1 -WslFile .\Omphys-dev-<sha>.wsl -WhatIf`, then without `-WhatIf` on a machine where
    replacing its Omphys engine is fine (or with `-KeepOld`).
-7. Afterwards: the Zenodo DOI appears on the Zenodo record a few minutes later. Add its
+7. Afterwards: put the version in `PUBLISHED` (`docs/_ext/official_site.py`), which the buttons of the
+   [download page](https://janioanselmo.github.io/Omphys/download.html) use, by a pull request of its own: before
+   the release is out, they would lead to files that do not exist. The Zenodo DOI appears on the Zenodo record a few minutes later. Add its
    badge to the README and `doi:` to `CITATION.cff` (the concept DOI, which always points to
    the latest version), and check `pip install omphys-heat` in a clean environment and
    `docker run --rm ghcr.io/janioanselmo/omphys:X.Y.Z omphys modules`. Fill the conda-forge
