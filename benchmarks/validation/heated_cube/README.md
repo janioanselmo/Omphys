@@ -46,7 +46,9 @@ wherever both ran.
 
 **At 10³ the difference does not vanish with the mesh.** Velocity and temperature of third degree
 give 1.0710 as well, on the half (cells of $L/6$) and on the whole cube ($L/5$), so 1.071 is the
-solution of these equations here, and the reference is 0.1 % below it. The cause was not found. The
+solution of these equations here, and the reference is 0.1 % below it. NGSolve gives 1.07109
+on meshes and elements of its own ([`flow_3d_open_reference`](../flow_3d_open_reference/README.md),
+2026-12-30), so the difference is in the published value; why was not found. The
 other published values that the paper lists for this case go from 1.070 to 1.085.
 
 The heat that enters and the heat that leaves differ by 0.09 % (6:8) and by 0.003 % (10:16) at 10⁴:

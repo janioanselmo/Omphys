@@ -1,0 +1,58 @@
+# Laminar flow past a cylinder in a square duct at Re 20, steady: case 3D-1Z of Schaefer and
+# Turek (1996), see README.md. Half of the duct, up to the plane of symmetry z = 0.205 m.
+# Written by flows.py.
+schema_version: 1
+name: flow_3d_duct
+geometry:
+  space: 3d
+  regions: [fluid]
+  boundaries: [inlet, outlet, walls, cylinder, middle]
+  source:
+    shapes:
+      channel: {primitive: box, size: [2.5 m, 0.41 m, 0.205 m]}
+      body:
+        primitive: cylinder
+        radius: 0.05 m
+        height: 0.205 m
+        axis: z
+        origin: [0.5 m, 0.2 m, 0 m]
+    regions:
+      fluid: {difference: [channel, body]}
+    boundaries:
+      inlet: channel.xmin
+      outlet: channel.xmax
+      walls: [channel.ymin, channel.ymax, channel.zmin]
+      cylinder: body.outer
+      middle: channel.zmax
+mesh:
+  max_size: 0.1 m
+  geometric_order: 2
+  refinements:
+    near: {boundaries: cylinder, size: 0.02 m, transition: 0.15 m}
+    wake: {box: [[0.4 m, 0.1 m, 0 m], [0.9 m, 0.3 m, 0.205 m]], size: 0.05 m,
+           transition: 0.3 m}
+materials:
+  fluid:
+    regions: fluid
+    properties: {density: 1 kg/m^3, dynamic_viscosity: 0.001 Pa*s}
+physics:
+  flow:
+    type: laminar_flow
+    boundary_conditions:
+      - type: inlet_velocity
+        boundaries: inlet
+        velocity_x:
+          expression: "16*0.45[m/s]*y*z*(0.41[m]-y)*(0.41[m]-z)/0.41[m]^4"
+      - {type: outlet, boundaries: outlet}
+      - {type: symmetry, boundaries: middle}
+      - {type: wall, boundaries: [walls, cylinder]}
+probes:
+  front: {point: [0.45 m, 0.2 m, 0.205 m]}
+  back: {point: [0.55 m, 0.2 m, 0.205 m]}
+  above: {point: [0.5 m, 0.33 m, 0.205 m]}
+  wake: {point: [0.7 m, 0.2 m, 0.205 m]}
+  side: {point: [0.65 m, 0.3 m, 0.1 m]}
+  far: {point: [1.5 m, 0.205 m, 0.205 m]}
+studies:
+  steady: {steps: [{type: stationary, solver: {linear_solver: direct}}]}
+output: {formats: []}

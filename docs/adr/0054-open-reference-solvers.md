@@ -229,3 +229,12 @@ eigenvalues with a Krylov method of the script and marches with a Runge–Kutta 
 neither weak forms, nor elements, nor schemes with Omphys. No discrepancy. The weekly job solves the first run of ten
 cases again. On the way it showed that a `pressure` in a linear `buckling` step keeps its direction, which
 nothing said: 4 instead of 3 E I / R³ for a pipe pressed from outside (#744).
+
+## Note (2026-12-30): laminar flow in three dimensions (`STABLE_COMPARISONS`)
+
+`flow_3d_open_reference` compares two steady flows with published values and with NGSolve: a cylinder across a square
+duct at Re 20 (DFG 3D-1Z) and air in a cube heated on one side, Ra 10³ to 10⁵. NGSolve uses a few hundred
+hexahedra of order up to 5, and solves flow and temperature together by GMRES with one factorisation of the equations
+without convection, so it shares neither elements, nor meshes, nor solver with Omphys. No discrepancy. It settled an
+open question of `heated_cube`: at Ra 10³ the 0.09 % is in the published value. The weekly job solves the first run
+of the four cases again. The published values of the duct were read at second hand, and the README says so.
