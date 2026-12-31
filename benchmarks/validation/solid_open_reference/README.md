@@ -8,12 +8,14 @@
 
 ## Problem
 
-Fourteen models, in [`models/`](models/). The data are written once, in [`solids.py`](solids.py): NGSolve
+Sixteen models, in [`models/`](models/). The data are written once, in [`solids.py`](solids.py): NGSolve
 and the exact answers import them, and the models are written from them (a test checks that).
 
 | Model | What it is | Compared with |
 | --- | --- | --- |
 | `ring` | A long pipe, radius 100 mm and wall 4 mm, pressed from outside: linear buckling (plane strain) | published, NGSolve |
+| `ring_fluid` | The same pipe, the pressure follows the wall | published, NGSolve |
+| `shell_fluid` | A short pipe of the same wall, 200 mm long, whose ends stay round; the pressure follows the wall (3D) | published, NGSolve |
 | `beam` | A steel strip clamped at one end, 200 x 20 x 2 mm, loaded at the other along its height: it buckles sideways and turns (3D) | published, NGSolve |
 | `plate` | A square steel plate, 100 x 100 x 2 mm, with a hole of 40 mm, pressed: load factors, natural frequencies without the load and under it (3D) | NGSolve |
 | `tube` | A rubber tube, 10 to 20 mm, blown up by a pressure that follows it: the bore grows by 88 %. Incompressible | exact |
@@ -64,6 +66,8 @@ Buckling and frequencies (load factors; frequencies; frequencies under the load)
 | Model | NGSolve, its own | Omphys, coarse to fine |
 | --- | --- | --- |
 | `ring`, cells of 4, 2, 1 mm | 1.5e-6 | 8.0e-4, 4.0e-5, 1.9e-6 |
+| `ring_fluid`, the same | 1.5e-6 | 8.0e-4, 4.0e-5, 1.9e-6 |
+| `shell_fluid`, 20, 10, 7 mm | 4.8e-5 | 9.0e-2, 6.5e-3, 2.5e-3 |
 | `beam`, 8, 4, 2 mm, and 2 mm with 0.5 mm at the clamp | 1.8e-4 | 2.9e-2, 1.2e-2, 5.2e-3, 2.7e-3 |
 | `plate`, 8, 4, 2, 1.4 mm: factors | 2.2e-3 | 1.1e-1, 1.9e-2, 5.1e-3, 3.8e-3 |
 | the same: frequencies | 7.4e-4 | 3.0e-2, 6.5e-3, 2.2e-3, 1.3e-3 |
@@ -124,10 +128,16 @@ Motion (`dt`, `dt2`: a half and a quarter of the step on the same mesh):
 
 ### A pressure in a linear buckling step
 
-`buckling` keeps the direction of the pressure. A fluid's follows the wall, and buckles a thin pipe at three
-quarters of that load. For the pipe of this case Omphys gives a factor of 4.721, as NGSolve
-does with the load kept in direction (4.721); with the pressure of a fluid NGSolve gives 3.685
-(published, 3.692). Do not take the factor of Omphys as the limit of a wall under a fluid.
+`pressure_direction` (ADR 0081) says what the pressure does as the wall turns. The factors on the finest meshes:
+
+| Pipe | Pressure | Omphys | NGSolve | Published |
+| --- | --- | --- | --- | --- |
+| long (`ring`) | `fixed` | 4.7213 | 4.7213 | 4.923 |
+| long (`ring_fluid`) | `follows_surface` | 3.6851 | 3.6851 | 3.692 |
+| short, ends kept round (`shell_fluid`) | `follows_surface` | 34.76 | 34.68 | 33.51 |
+
+In the short pipe the choice hardly matters: with cells of 10 mm `fixed` gives 0.5 % more. It buckles in more waves, and the ends
+hold it. The published value of the short pipe is von Mises's formula for a thin wall; the wall here is 1/25 of the radius.
 
 ## What this does not show
 

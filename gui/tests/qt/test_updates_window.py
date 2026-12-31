@@ -16,7 +16,7 @@ pytest.importorskip("cryptography")
 
 from omphys_gui.model import language
 from omphys_gui.model.run import EngineSettings
-from omphys_gui.qt import app, main_window, old_versions, updates
+from omphys_gui.qt import app, main_window, old_versions, recovery, updates
 from omphys_gui.qt import language as qt_language
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.old_versions import Actions, OldVersionsDialog, offer_at_start
@@ -148,6 +148,13 @@ def test_the_program_starts_them_in_this_order(monkeypatch: pytest.MonkeyPatch) 
         def show(self) -> None:
             done.append("window")
 
+    class Copies:
+        def __init__(self, window: object, _folder: object) -> None:
+            assert isinstance(window, Window)
+
+        def start(self) -> None:
+            done.append("models not saved")
+
     class Program:
         exec = staticmethod(lambda: 0)
 
@@ -157,9 +164,11 @@ def test_the_program_starts_them_in_this_order(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr(main_window, "MainWindow", Window)
     monkeypatch.setattr(main_window, "application", Program)
+    monkeypatch.setattr(recovery, "Recovery", Copies)
     monkeypatch.setattr(old_versions, "offer_at_start", offer)
     assert app.main([]) == 0
-    assert done == ["page", "window", "update left", "engine", "older versions", "notice"]
+    first = ["page", "window", "models not saved"]
+    assert done == [*first, "update left", "engine", "older versions", "notice"]
 
 
 # ------------------------------------------------------------------ the menu, the keyboard

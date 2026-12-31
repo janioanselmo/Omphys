@@ -9,6 +9,8 @@
  },
  "yardstick": {
   "ring": "p6_h20",
+  "ring_fluid": "p6_h20",
+  "shell_fluid": "p5_h30",
   "beam": "p5",
   "plate": "p5_l1_h10",
   "tube": "p8_h5",
@@ -41,6 +43,42 @@
     "values": {
      "factor_1": 4.721261387247666,
      "factor_following": 3.6850904754483453
+    }
+   }
+  },
+  "ring_fluid": {
+   "p4_h20": {
+    "elements": 26,
+    "unknowns": 530,
+    "elapsed_s": 0.2,
+    "values": {
+     "factor_1": 3.685095908021376
+    }
+   },
+   "p6_h20": {
+    "elements": 26,
+    "unknowns": 1106,
+    "elapsed_s": 0.2,
+    "values": {
+     "factor_1": 3.6850904755023453
+    }
+   }
+  },
+  "shell_fluid": {
+   "p4_h30": {
+    "elements": 359,
+    "unknowns": 15423,
+    "elapsed_s": 6.3,
+    "values": {
+     "factor_1": 34.67715028317012
+    }
+   },
+   "p5_h30": {
+    "elements": 359,
+    "unknowns": 28503,
+    "elapsed_s": 20.3,
+    "values": {
+     "factor_1": 34.67549444528233
     }
    }
   },

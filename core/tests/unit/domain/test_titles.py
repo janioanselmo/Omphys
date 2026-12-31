@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from omphys.domain.physics import ParameterSpec, PhysicsOption, SourceType
+from omphys.domain.physics import (
+    BoundaryConditionKind,
+    BoundaryConditionType,
+    ParameterSpec,
+    PhysicsOption,
+    SourceType,
+)
 from omphys.domain.shared import Identifier, InvariantViolationError
 from omphys.domain.shared.titles import check_area, check_title, choice_title, title_from
 
@@ -77,3 +83,12 @@ def test_a_synonym_adds_a_word(words: tuple[str, ...], why: str) -> None:
     )
     with pytest.raises(InvariantViolationError, match="not a word of the title"):
         SourceType(name, (), title="Voltage (V)", synonyms=("voltage",))
+
+
+def test_a_symbol_is_a_lowercase_name() -> None:
+    name = Identifier("clamp")
+    kind = BoundaryConditionKind.DIRICHLET
+    assert BoundaryConditionType(name, kind, (), symbol="fixed").symbol == "fixed"
+    for symbol in ("Fixed", "a support", "2d"):
+        with pytest.raises(InvariantViolationError, match="a symbol is a lowercase name"):
+            BoundaryConditionType(name, kind, (), symbol=symbol)

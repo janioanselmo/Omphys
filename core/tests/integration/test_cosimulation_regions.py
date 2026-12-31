@@ -314,10 +314,10 @@ def _run(
     last: list[Any] = []
     plain = backend.FieldOutput.write
 
-    def write(self: Any, function: Any, time: float = 0.0) -> None:
+    def write(self: Any, function: Any, time: float = 0.0, *combination: Any) -> None:
         if function.name == "temperature":
             last[:] = [function.x.array.copy()]
-        plain(self, function, time)
+        plain(self, function, time, *combination)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(backend.FieldOutput, "write", write)
@@ -609,7 +609,7 @@ def _mms_error(folder: Path, cell: StandInCell, size: float, degree: int, step: 
     errors: list[float] = []
     plain = backend.FieldOutput.write
 
-    def write(self: Any, function: Any, time: float = 0.0) -> None:
+    def write(self: Any, function: Any, time: float = 0.0, *combination: Any) -> None:
         if function.name == "temperature" and time > 99.0:
             domain = function.function_space.mesh
             r, z = ufl.SpatialCoordinate(domain)
@@ -620,7 +620,7 @@ def _mms_error(folder: Path, cell: StandInCell, size: float, degree: int, step: 
             form = fem.form((function - exact) ** 2 * 2 * ufl.pi * r * dx)
             total = domain.comm.allreduce(fem.assemble_scalar(form), op=MPI.SUM)
             errors[:] = [float(np.sqrt(total))]
-        plain(self, function, time)
+        plain(self, function, time, *combination)
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(backend.FieldOutput, "write", write)

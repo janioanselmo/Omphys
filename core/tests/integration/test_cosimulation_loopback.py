@@ -306,13 +306,13 @@ def _solve(model: SimulationModel, mesh: Any, out: Path, monkeypatch: pytest.Mon
     values: list[Any] = []
     plain = backend.FieldOutput.write
 
-    def write(self: Any, function: Any, time: float = 0.0) -> None:
+    def write(self: Any, function: Any, time: float = 0.0, *combination: Any) -> None:
         if function.name in RECORDED:
             space = function.function_space
             owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
             times.append(time)
             values.append(function.x.array[:owned].copy())
-        plain(self, function, time)
+        plain(self, function, time, *combination)
 
     with monkeypatch.context() as patch:
         patch.setattr(backend.FieldOutput, "write", write)

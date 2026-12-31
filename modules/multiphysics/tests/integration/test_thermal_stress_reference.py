@@ -49,3 +49,41 @@ def test_two_steels(
             assert found[key] == pytest.approx(reference[key], rel=tolerance), key
             compared += 1
     assert compared >= 13
+
+
+def test_stress_near_zero_in_the_strip(
+    write_model: Callable[[str, str], Path],
+    shared_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The stress passes through zero near 3 mm above the cool face (ADR 0079).
+
+    With the von Mises stress projected as a root, one probe there read -9.0 MPa.
+    """
+    monkeypatch.syspath_prepend(str(OPEN))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    import compare
+    from mpi4py import MPI
+
+    points = {"low": (20.0, 3.0), "bottom": (20.0, 0.0)}  # mm
+    monkeypatch.setattr(compare.exact.two_steels, "STRIP_POINTS", points)
+    exact = compare.exact.strip()
+    text = compare.two_steels.VARIANTS["strip_h2"]("strip_h2")
+    head, _ = text.split("probes:\n")
+    probes = "  low: {point: [20 mm, 3 mm]}\n  bottom: {point: [20 mm, 0 mm]}\n"
+    assert "stress_field: discontinuous" in head
+    name = "strip_low"
+    report = run(write_model(name, f"{head}probes:\n{probes}"), shared_dir / name)
+    assert report.ok, [str(p) for p in report.problems]
+    world = MPI.COMM_WORLD
+    found = None
+    if world.rank == 0:
+        table = shared_dir / name / "main_solid_von_mises_stress_probes.csv"
+        rows = [line.split(",") for line in table.read_text(encoding="utf-8").splitlines()[1:]]
+        found = {row[1]: float(row[-1]) for row in rows}
+    found = world.bcast(found, root=0)
+    print(f"strip: {found}, exact {exact}")
+    assert exact["vm_low"] == pytest.approx(33.9e6, rel=2e-3)
+    assert found["low"] == pytest.approx(exact["vm_low"], rel=5e-2)
+    [stress] = [f for f in report.manifest["fields"] if f["name"] == "von_mises_stress"]
+    assert stress["min"] >= 0

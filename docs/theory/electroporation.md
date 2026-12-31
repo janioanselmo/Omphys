@@ -135,8 +135,19 @@ it is outside, 21 % and 20 % below. The current is converged with the mesh to 0.
 difference is open. The README of the example
 has the numbers and the assumptions.
 
+## Comparison with a published calculation
+
+`examples/bio/electroporation_tumor` is a tumor under the skin between two plates, with the
+conductivities and thresholds of Corovic et al. (2013), who solved it with another program. The
+part of the tumor above 400 and 800 V/cm, from 200 to 600 V, is within 9 points of their curves.
+The current is 20 to 30 % higher: it follows the size of the contact, which they do not give. With
+conductivities that do not rise, no part of the tumor passes 400 V/cm, as they found. Both are
+calculations: this says nothing of a real tissue.
+
 ## References
 
+- S. Corovic, I. Lackovic, P. Sustaric, T. Sustar, T. Rodic, D. Miklavcic, "Modeling of electric field distribution in
+  tissues during electroporation", *BioMedical Engineering OnLine* 12:16, 2013. <https://doi.org/10.1186/1475-925X-12-16>
 - D. L. L. S. Andrade, G. B. Pintarelli, J. V. Rosa, I. B. Paro, P. J. T. Pagano, J. C. N. Silva,
   D. O. H. Suzuki, "Musa acuminata as electroporation model", *Bioelectrochemistry* 154, 108549,
   2023. <https://doi.org/10.1016/j.bioelechem.2023.108549>

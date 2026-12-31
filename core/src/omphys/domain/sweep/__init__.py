@@ -18,6 +18,7 @@ from omphys.domain.sweep.parameters import (
     evaluate,
     literal,
     quantity_text,
+    radians_of,
     substitute,
 )
 from omphys.domain.sweep.sampling import (
@@ -61,5 +62,6 @@ __all__ = [
     "evaluate",
     "literal",
     "quantity_text",
+    "radians_of",
     "substitute",
 ]

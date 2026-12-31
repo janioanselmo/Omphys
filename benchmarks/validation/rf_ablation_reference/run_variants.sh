@@ -25,8 +25,10 @@ middle_be5 0.01 0.2 1 backward_euler 5 4
 middle_be2.5 0.01 0.2 1 backward_euler 2.5 8
 middle_be1.25 0.01 0.2 1 backward_euler 1.25 16
 RUNS
-if [ $# -eq 0 ] || [[ " $* " == *" example "* ]]; then  # the example as it ships
+if [ $# -eq 0 ] || [[ " $* " == *" example "* ]]; then  # the example as it was up to 1.6
   cp ../../../examples/bio/rf_ablation/{model.yaml,liver.step} runs/
+  sed -i -e '/^  refinements:/d' -e '/^    at_the_tip:/d' -e '/discretization: {degree: 2}/d' \
+    -e '/scheme: crank_nicolson/d' runs/model.yaml
   cat >> runs/model.yaml << 'YAML'
 output: {formats: [vtk], region_aggregates: [temperature], boundary_series: true}
 YAML

@@ -520,8 +520,9 @@ def test_the_solid_on_part_of_the_regions_of_the_heat(
     assert found[("right", "max")] == pytest.approx(E_2 * A_2 * right, rel=1e-4)
 
 
+@pytest.mark.parametrize("kind", ["table", "expression"])
 def test_an_expansion_coefficient_that_reads_the_temperature(
-    write_model: Write, shared_dir: Path
+    kind: str, write_model: Write, shared_dir: Path
 ) -> None:
     """alpha(T) of the left bar, ``A_1 (1 + b theta)``, evaluated on its side of the jump."""
     _mesh(shared_dir / "table.msh", 0.1)
@@ -532,7 +533,9 @@ def test_an_expansion_coefficient_that_reads_the_temperature(
     constant = f"thermal_expansion_coefficient: {A_1!r} 1/K"
     assert text.count(constant) == 1
     table = f"{{table: {{temperature: [{at}], value: [{values}]}}}}"
-    text = text.replace(constant, f"thermal_expansion_coefficient: {table}")
+    law = f"{A_1!r}[1/K]*(1 + {b!r}[1/K]*(temperature - {T_REF}[K]))"
+    given = table if kind == "table" else f'{{expression: "{law}"}}'
+    text = text.replace(constant, f"thermal_expansion_coefficient: {given}")
     manifest = _run(write_model("table", text), shared_dir / "table_out")
     left, right = _side_temperatures()
     hot = T_HOT - T_REF

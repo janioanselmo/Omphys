@@ -6,7 +6,7 @@
 
 [Leia em português](README.pt-BR.md)
 
-![status](https://img.shields.io/badge/status-1.0%20beta-blue)
+![status](https://img.shields.io/badge/status-beta-blue)
 [![PyPI](https://img.shields.io/pypi/v/omphys)](https://pypi.org/project/omphys/)
 ![python](https://img.shields.io/badge/python-3.12%2B-blue)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25076339.svg)](https://doi.org/10.5281/zenodo.25076339)
@@ -39,8 +39,8 @@ in licence and transparency it is open source on top of FEniCSx. What it adds:
 
 - **Your own PDE in the model file.** The `pde` physics takes a scalar equation in
   *coefficient form* or *general form* (flux, source, storage), written as expressions with
-  units, unit-checked against the field and translated to UFL by the module. A restricted
-  weak form is planned ([ADR 0026](docs/adr/0026-generic-pde.md)), not yet available.
+  units, unit-checked against the field and translated to UFL by the module. The equation can also be
+  written in a restricted *weak form* ([ADR 0026](docs/adr/0026-generic-pde.md)).
   See the [`pde` reference](docs/reference/pde.md).
 - **Bioheat transfer** (`omphys-bio`): Pennes' equation with Arrhenius thermal damage,
   the lesion volume (damaged volume) reported per run, and SAR as a source, given or
@@ -79,7 +79,7 @@ manifest and the use from scripts, the CLI or Python without a GUI.
 | Licence | Open source (BSD-3-Clause) | Open source (LGPL / GPL) |
 | Problem described in | A YAML text file, run from the CLI or the Python API | A FreeCAD document, built in the GUI or by Python script |
 | Heat transfer, solid mechanics, thermo-mechanical coupling | Yes | Yes |
-| Equations typed by the user | Coefficient and general form; weak form planned | No (built-in equations) |
+| Equations typed by the user | Coefficient, general and restricted weak form | No (built-in equations) |
 
 ## Architecture at a glance
 

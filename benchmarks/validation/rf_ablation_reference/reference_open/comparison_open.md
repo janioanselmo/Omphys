@@ -44,7 +44,7 @@ Differences from the exact value.
 | Omphys, middle mesh, Euler 5 s | 7703 |  |  |
 | Omphys, middle mesh, Euler 2.5 s | 7703 |  |  |
 | Omphys, middle mesh, Euler 1.25 s | 7703 |  |  |
-| Omphys, the example as it ships | 1919 |  |  |
+| Omphys, the example up to 1.6 | 1919 |  |  |
 
 ## In time: yardstick, and Omphys on the finest mesh in brackets
 
@@ -84,7 +84,7 @@ Differences from the exact value.
 
 ## At 120 s: Omphys
 
-| Quantity | Yardstick | coarse mesh, 1 s | middle mesh, 1 s | fine mesh, 1 s | middle mesh, 2 s | middle mesh, 0.5 s | middle mesh, Euler 5 s | middle mesh, Euler 2.5 s | middle mesh, Euler 1.25 s | the example as it ships |
+| Quantity | Yardstick | coarse mesh, 1 s | middle mesh, 1 s | fine mesh, 1 s | middle mesh, 2 s | middle mesh, 0.5 s | middle mesh, Euler 5 s | middle mesh, Euler 2.5 s | middle mesh, Euler 1.25 s | the example up to 1.6 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `current` | 0.1304479 A | +2.6e-04 | +4.3e-05 | -6.5e-06 | -1.3e-05 | +5.7e-05 | -3.3e-03 | -1.6e-03 | -7.2e-04 | +3.6e-02 |
 | `impedance` | 168.6497 ohm | -2.6e-04 | -4.3e-05 | +6.5e-06 | +1.3e-05 | -5.7e-05 | +3.4e-03 | +1.6e-03 | +7.2e-04 | -3.4e-02 |

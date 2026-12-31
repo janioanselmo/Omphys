@@ -18,6 +18,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -48,21 +49,24 @@ from omphys_gui.model.results import (
 from omphys_gui.model.shown_units import SI, Measured, Scale, ShownUnits, by_size
 from omphys_gui.model.units import Offer, unit_sign
 from omphys_gui.model.video import SWING_PICTURES, VideoOutcome, view_angle
-from omphys_gui.model.views import Instant
+from omphys_gui.model.views import SPEED, Instant
 from omphys_gui.qt.no_results import NoResults
 from omphys_gui.qt.numbers import NumberBox, WholeBox
 from omphys_gui.qt.panels import CompactBox, ShownUnitBox, paint_of, with_file_name
 from omphys_gui.qt.plot import letter_scale
 from omphys_gui.qt.report import ReportRow
+from omphys_gui.qt.tool_groups import ToolGroups
 from omphys_gui.qt.unit_settings import choose_unit, chosen_units
 from omphys_gui.qt.video import VideoDialog, VideoRow
 from omphys_gui.qt.workers import LatestTask
 from omphys_gui.view3d.canvas import Canvas
+from omphys_gui.view3d.reading_row import Readings
 from omphys_gui.view3d.results import (
     DISPLACEMENT,
     Display,
     FieldRange,
     Marks,
+    Pin,
     ResultsScene,
     Section,
     SectionKind,
@@ -87,6 +91,12 @@ LIVE_CELLS = 200_000
 """Above this many cells the view follows the plane's slider only when it is released."""
 
 SLIDER_STEPS = 100
+
+CUT, DEFORMED, LINES, READ, ANIMATION = "cut", "deformed", "lines", "read", "animation"
+"""The groups of controls that are not used all the time."""
+
+CLICK_PX = 4
+"""A press and release farther apart than this turned the view, and read nothing."""
 
 EQUAL_VALUES = 10
 """How many equal values are drawn, until another number is written."""
@@ -211,6 +221,8 @@ class ResultsView(QWidget):
         The user asked to save what is shown as a view of the model (ADR 0076).
     report_requested()
         The user asked for a report of these results (ADR 0047).
+    check_requested()
+        The user asked whether a finer mesh changes these results (ADR 0078).
     changed()
         What is shown may have changed: the field, how it is drawn, the point of view.
     """
@@ -219,6 +231,7 @@ class ResultsView(QWidget):
     run_requested = Signal()
     save_requested = Signal()
     report_requested = Signal()
+    check_requested = Signal()
     changed = Signal()
     units_changed = Signal()
     """A unit was chosen, which holds for the other views too."""
@@ -263,7 +276,9 @@ class ResultsView(QWidget):
         self._clock = QElapsedTimer()
         self._camera_set = False
         self._camera_asked: Mapping[str, Any] | None = None
+        self._body = ""
         self._axis_asked: int | None = None
+        self._position_asked: float | None = None
 
         self.open_button = QPushButton(self.tr("&Open results..."), self)
         self.open_button.clicked.connect(self.open_requested.emit)
@@ -296,13 +311,11 @@ class ResultsView(QWidget):
         self.count_box.setValue(EQUAL_VALUES)
         self.count_box.setToolTip(self.tr("How many values, evenly spread over the colours"))
         self.count_box.valueChanged.connect(self._redraw)
+        self.readings = Readings(self)
+        self.readings.changed.connect(self._read_again)
+        self._press: tuple[int, int] | None = None
         self.section_box = CompactBox(self)
-        for text, kind in (
-            (self.tr("Whole"), "none"),
-            (self.tr("Clip"), "clip"),
-            (self.tr("Slice"), "slice"),
-        ):
-            self.section_box.addItem(text, kind)
+        self._list_sections()
         self.section_box.currentIndexChanged.connect(self._section_changed)
         self.axis_box = CompactBox(self)
         self.axis_box.currentIndexChanged.connect(self._section_changed)
@@ -311,7 +324,7 @@ class ResultsView(QWidget):
         self.position_slider.setValue(SLIDER_STEPS // 2)
         self.position_slider.valueChanged.connect(self._section_changed)
         self.position_label = QLabel(self)
-        self.warp_box = QCheckBox(self.tr("&Deformed, scale"), self)
+        self.warp_box = QCheckBox(self.tr("Deformed, scale"), self)
         self.warp_box.setToolTip(self.tr("Move the geometry by the displacement times the scale"))
         self.warp_box.toggled.connect(self._warp_toggled)
         self.scale_box = NumberBox(self)
@@ -333,7 +346,8 @@ class ResultsView(QWidget):
         self.time_slider.valueChanged.connect(self.frame_box.setCurrentIndex)
         self.speed_box = WholeBox(self)
         self.speed_box.setRange(1, 30)
-        self.speed_box.setValue(10)
+        self.speed_box.setValue(SPEED)
+        self.speed_box.valueChanged.connect(lambda _value: self.changed.emit())
         self.speed_box.setSuffix(self.tr(" per second"))
         self.speed_box.setToolTip(
             self.tr("Pictures per second, at most: a large model plays slower")
@@ -344,9 +358,9 @@ class ResultsView(QWidget):
         )
         self.fixed_box.toggled.connect(self._fixed_toggled)
 
-        self.video_button = QPushButton(self.tr("Save &video..."), self)
+        self.video_button = QPushButton(self.tr("E&xport..."), self)
         self.video_button.setToolTip(
-            self.tr("Save the animation as a GIF, an MP4 or a picture for each step")
+            self.tr("Save what is shown as a picture, or its animation as a GIF or an MP4")
         )
         self.video_button.clicked.connect(self._save_video)
         self.video_row = VideoRow(self)
@@ -359,6 +373,11 @@ class ResultsView(QWidget):
             )
         )
         self.report_button.clicked.connect(lambda _on=False: self.report_requested.emit())
+        self.check_button = QPushButton(self.tr("Check mesh..."), self)
+        self.check_button.setToolTip(
+            self.tr("Run the model again on a finer mesh, and see how much the numbers change")
+        )
+        self.check_button.clicked.connect(lambda _on=False: self.check_requested.emit())
         self.report_row = ReportRow(self)
         self.report_row.finished.connect(lambda _outcome: self._enable())
 
@@ -379,8 +398,9 @@ class ResultsView(QWidget):
 
         for widget, name in (
             (self.save_view_button, self.tr("Save what is shown as a view of the model")),
-            (self.video_button, self.tr("Save the animation to a file")),
+            (self.video_button, self.tr("Save a picture or a video")),
             (self.report_button, self.tr("Write a report of these results")),
+            (self.check_button, self.tr("Check the mesh of these results")),
             (self.play_button, self.tr("Play the steps, or the oscillation of the mode")),
             (self.time_slider, self.tr("Step shown, as a slider")),
             (self.speed_box, self.tr("Speed of the animation")),
@@ -433,8 +453,8 @@ class ResultsView(QWidget):
         saving = QHBoxLayout(corner)
         saving.setContentsMargins(0, 0, 0, 0)
         saving.addWidget(self.save_view_button)
-        saving.addWidget(self.video_button)
         saving.addWidget(self.report_button)
+        saving.addWidget(self.check_button)
         self.pages.setCornerWidget(corner)
         self.pages.currentChanged.connect(self._page_chosen)
         self.status = QLabel(self.tr("No results yet."), self)
@@ -448,39 +468,20 @@ class ResultsView(QWidget):
         first.addWidget(self.component_box)
         first.addWidget(self.unit_box)
         self._labelled(first, self.tr("Ste&p"), self.frame_box, stretch=4)
-        second = QHBoxLayout()
-        self._labelled(second, self.tr("Se&ction"), self.section_box)
-        second.addWidget(self.axis_box)
-        second.addWidget(self.position_slider, 1)
-        second.addWidget(self.position_label)
-        third = QHBoxLayout()
-        third.addWidget(self.warp_box)
-        third.addWidget(self.scale_box)
-        third.addWidget(self.auto_button)
-        third.addStretch(1)
-        marks = QHBoxLayout()
-        marks.addWidget(self.arrows_box)
-        marks.addWidget(self.streamlines_box)
-        marks.addWidget(self.equal_box)
-        marks.addWidget(self.count_box)
-        marks.addStretch(1)
-        fourth = QHBoxLayout()
-        fourth.addWidget(self.play_button)
-        fourth.addWidget(self.time_slider, 1)
-        fourth.addWidget(self.speed_box)
-        fourth.addWidget(self.fixed_box)
+        self.tools = ToolGroups(self)
+        """The controls that are not used all the time, one group of them open at most."""
+        self._group_controls()
+        self.tools.put_last(self.video_button)
         self.work = QWidget(self)
         layout = QVBoxLayout(self.work)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(first)
-        layout.addLayout(second)
-        layout.addLayout(third)
-        layout.addLayout(marks)
-        layout.addLayout(fourth)
+        layout.addWidget(self.tools)
         layout.addWidget(self.video_row)
         layout.addWidget(self.report_row)
         layout.addWidget(self.notice)
         layout.addWidget(self.pages, 1)
+        layout.addWidget(self.readings.text)
         layout.addWidget(self.status)
         self.nothing = NoResults(self)
         self.nothing.run_requested.connect(self.run_requested)
@@ -494,6 +495,134 @@ class ResultsView(QWidget):
         for page in (self.line_page, self.probe_page, self.quantity_page):
             page.open(None)
         self._enable()
+        for one, other in pairwise(self._in_order()):
+            self.setTabOrder(one, other)
+
+    def _group_controls(self) -> None:
+        """Put the controls that are not used all the time in their groups."""
+        cut = self.tools.add(
+            CUT, self.tr("Se&ction"), self.tr("See inside: clip the geometry, or take a slice")
+        )
+        cut.addWidget(self.section_box)
+        cut.addWidget(self.axis_box)
+        cut.addWidget(self.position_slider, 1)
+        cut.addWidget(self.position_label)
+        deformed = self.tools.add(
+            DEFORMED, self.tr("&Deformed"), self.tr("See the geometry moved by the displacement")
+        )
+        deformed.addWidget(self.warp_box)
+        deformed.addWidget(self.scale_box)
+        deformed.addWidget(self.auto_button)
+        deformed.addStretch(1)
+        lines = self.tools.add(
+            LINES,
+            self.tr("Arro&ws and lines"),
+            self.tr("Arrows, lines that follow the field, and places of the same value"),
+        )
+        lines.addWidget(self.arrows_box)
+        lines.addWidget(self.streamlines_box)
+        lines.addWidget(self.equal_box)
+        lines.addWidget(self.count_box)
+        lines.addStretch(1)
+        read = self.tools.add(
+            READ,
+            self.tr("Read values"),
+            self.tr("Click the picture to read the value there. Here, a place that is typed"),
+        )
+        read.addWidget(self.readings.extremes_box)
+        read.addSpacing(12)
+        read.addWidget(self.readings.label)
+        read.addWidget(self.readings.point_edit, 1)
+        animation = self.tools.add(
+            ANIMATION,
+            self.tr("Animation"),
+            self.tr("Go through the steps and play them"),
+        )
+        animation.addWidget(self.play_button)
+        animation.addWidget(self.time_slider, 1)
+        animation.addWidget(self.speed_box)
+        animation.addWidget(self.fixed_box)
+
+    def _in_order(self) -> tuple[QWidget, ...]:
+        """Return the controls over the picture in the order they are read, for the Tab key."""
+        return (
+            self.open_button,
+            self.field_box,
+            self.component_box,
+            self.unit_box,
+            self.frame_box,
+            *self.tools.buttons.values(),
+            self.video_button,
+            self.section_box,
+            self.axis_box,
+            self.position_slider,
+            self.warp_box,
+            self.scale_box,
+            self.auto_button,
+            self.arrows_box,
+            self.streamlines_box,
+            self.equal_box,
+            self.count_box,
+            self.readings.extremes_box,
+            self.readings.point_edit,
+            self.play_button,
+            self.time_slider,
+            self.speed_box,
+            self.fixed_box,
+        )
+
+    def _list_sections(self) -> None:
+        """List how much of the geometry can be shown: for half a section, the body it is of."""
+        half = self.results is not None and self.results.axisymmetric
+        shown = [
+            (self.tr("Section") if half else self.tr("Whole"), "none"),
+            (self.tr("Section and its mirror image"), "mirror"),
+            (self.tr("Whole body, cut open"), "turn"),
+            (self.tr("Clip"), "clip"),
+            (self.tr("Slice"), "slice"),
+        ]
+        chosen = self.section_box.currentData()
+        with QSignalBlocker(self.section_box):
+            self.section_box.clear()
+            for text, kind in shown:
+                if half or kind not in ("mirror", "turn"):
+                    self.section_box.addItem(text, kind)
+            self.section_box.setCurrentIndex(max(self.section_box.findData(chosen), 0))
+
+    def _offer_groups(self) -> None:
+        """Offer the groups that make sense for the field and the page, and say what is in use."""
+        field = self.field
+        if field is None or self.results is None:
+            self.tools.offer(dict.fromkeys((CUT, DEFORMED, LINES, READ, ANIMATION)))
+            return
+        picture = self.pages.currentWidget() is self.canvas
+        moves = self.results.displacement_for(field) is not None
+        solid = self.axis_box.count() > 1  # along a line there are no lines nor equal values
+        cut = "" if self.section_box.currentData() == "none" else self.section_box.currentText()
+        if cut and self.axis_box.currentText() and self.display.section.plane:
+            cut = f"{cut}, {self.axis_box.currentText()}"
+        spot = self.readings.spot
+        self.tools.offer(
+            {
+                CUT: cut if picture else None,
+                DEFORMED: _names(self.warp_box) if picture and moves else None,
+                LINES: _names(self.arrows_box, self.streamlines_box, self.equal_box)
+                if picture and (field.vector or solid)
+                else None,
+                READ: ", ".join(
+                    filter(
+                        None,
+                        (
+                            _names(self.readings.extremes_box),
+                            self.readings.point_edit.text() if spot is not None else "",
+                        ),
+                    )
+                ),
+                ANIMATION: (self.tr("Play") if self.playing else _names(self.fixed_box))
+                if len(field.frames) > 1 or (field.modes and moves)
+                else None,
+            }
+        )
 
     def _labelled(self, row: QHBoxLayout, text: str, widget: QWidget, *, stretch: int = 0) -> None:
         label = QLabel(text, self)
@@ -518,9 +647,7 @@ class ResultsView(QWidget):
     def display(self) -> Display:
         """How the controls say to draw the field."""
         kind: SectionKind = self.section_box.currentData()
-        cut = Section(
-            kind, max(self.axis_box.currentIndex(), 0), self.position_slider.value() / SLIDER_STEPS
-        )
+        cut = Section(kind, max(self.axis_box.currentIndex(), 0), self._cut_position)
         warped = self.warp_box.isChecked() and self.warp_box.isEnabled()
         return Display(
             component=self.component_box.currentData(),
@@ -532,6 +659,20 @@ class ResultsView(QWidget):
             equal_values=self.count_box.value() if self.count_box.isEnabled() else 0,
             shown=self.shown_unit,
         )
+
+    @property
+    def _cut_position(self) -> float:
+        """Where the plane is, from 0 to 1: as a view says it, which is finer than the slider."""
+        step, asked = self.position_slider.value(), self._position_asked
+        if asked is not None and round(asked * SLIDER_STEPS) == step:
+            return asked
+        return step / SLIDER_STEPS
+
+    def plays(self, field: ResultField) -> bool:
+        """Whether a field has an animation: several instants, or a mode that can swing."""
+        if not field.modes:
+            return len(field.frames) > 1
+        return self.results is not None and self.results.displacement_for(field) is not None
 
     @property
     def shown_unit(self) -> Scale:
@@ -588,8 +729,12 @@ class ResultsView(QWidget):
         """
         results = open_results(path)
         previous = self.field.stem if self.field is not None else ""
+        again = self.results is not None and self.results.model == results.model
+        spot = self.readings.spot if again else None
         self._forget()
+        self.readings.take(spot)
         self.results = results
+        self._list_sections()
         self.units.follow(results.manifest)
         self.units.restore(chosen_units())
         self._show_controls()
@@ -642,6 +787,9 @@ class ResultsView(QWidget):
             page.open(None)
         self._camera_set = False
         self._camera_asked = self._axis_asked = None
+        self._body = ""
+        self.readings.take(None)
+        self.readings.forget()
         self._say()
         for box in (self.field_box, self.frame_box, self.component_box):
             with QSignalBlocker(box):
@@ -746,6 +894,7 @@ class ResultsView(QWidget):
         look: Display | None,
         *,
         same_colours: bool,
+        speed: int,
         camera: Mapping[str, Any] | None,
         page: QWidget,
     ) -> None:
@@ -763,11 +912,14 @@ class ResultsView(QWidget):
             How the picture is cut, deformed and marked; ``None`` leaves it as it is.
         same_colours : bool
             Whether the colours keep one range over all the instants.
+        speed : int
+            Pictures per second of the animation; not used by a field that has none.
         camera : mapping or None
             The point of view; ``None`` for the one of the start.
         page : QWidget
             The picture or the line plot.
         """
+        assert self.results is not None
         self.play_button.setChecked(False)
         self._stop_scan()
         with QSignalBlocker(self.pages):
@@ -779,6 +931,8 @@ class ResultsView(QWidget):
             self.component_box.setCurrentIndex(max(self.component_box.findData(component), 0))
         with QSignalBlocker(self.fixed_box):
             self.fixed_box.setChecked(same_colours)
+        if self.plays(self.results.fields[place]):
+            self.speed_box.setValue(speed)
         if look is not None:
             self._set_display(look)
             self._camera_asked, self._camera_set = camera, False
@@ -792,6 +946,7 @@ class ResultsView(QWidget):
             self.section_box.setCurrentIndex(self.section_box.findData(cut.kind))
         with QSignalBlocker(self.position_slider):
             self.position_slider.setValue(round(cut.fraction * SLIDER_STEPS))
+        self._position_asked = cut.fraction
         self._axis_asked = cut.axis if cut.kind != "none" else None  # offered once it is read
         with QSignalBlocker(self.warp_box):
             self.warp_box.setChecked(look.warp is not None)
@@ -830,6 +985,7 @@ class ResultsView(QWidget):
                     box.clear()
         if self.scene is not None:
             self.scene.clear()
+        self.readings.forget()
         self.line_page.show_nothing()
         with QSignalBlocker(self.pages):
             self.pages.setCurrentWidget(self.canvas)
@@ -896,6 +1052,7 @@ class ResultsView(QWidget):
                 with QSignalBlocker(self.scale_box):
                     self.scale_box.setValue(automatic_scale(self.mesh, field))
         else:
+            self.readings.forget()
             if self.scene is not None:
                 self.scene.clear()
             self.line_page.panel.show_message(loaded.problem)
@@ -918,7 +1075,7 @@ class ResultsView(QWidget):
         if shown:
             bounds = self.mesh.bounds
             axes = max((a + 1 for a in range(3) if bounds[2 * a] < bounds[2 * a + 1]), default=0)
-        if self.axis_box.count() != axes:
+        if self.axis_box.count() != axes and not self.busy:  # else the one chosen is lost
             with QSignalBlocker(self.axis_box):
                 self.axis_box.clear()
                 self.axis_box.addItems(list("xyz"[:axes]))
@@ -926,7 +1083,7 @@ class ResultsView(QWidget):
             with QSignalBlocker(self.axis_box):
                 self.axis_box.setCurrentIndex(min(self._axis_asked, axes - 1))
             self._axis_asked = None
-        cut = shown and self.section_box.currentData() != "none"
+        cut = shown and self.section_box.currentData() in ("clip", "slice")
         self.field_box.setEnabled(self.results is not None and bool(self.results.fields))
         self.frame_box.setEnabled(field is not None)
         self.component_box.setVisible(field is not None and field.vector)
@@ -938,16 +1095,14 @@ class ResultsView(QWidget):
         several = field is not None and _has_instants(field)
         self.time_slider.setEnabled(field is not None and len(field.frames) > 1)
         self.fixed_box.setEnabled(several and not self.playing)
-        swings = (
-            field is not None
-            and field.modes
-            and self.results is not None
-            and self.results.displacement_for(field) is not None
-        )
-        self.play_button.setEnabled(several or swings)
-        self.speed_box.setEnabled(several or swings)
-        self.video_button.setEnabled((several or swings) and not self.video_row.busy)
+        plays = field is not None and self.plays(field)
+        self.play_button.setEnabled(plays)
+        self.speed_box.setEnabled(plays)
+        self.video_button.setEnabled(shown and not self.video_row.busy)
         self.report_button.setEnabled(self.results is not None and not self.report_row.busy)
+        self.check_button.setEnabled(self.results is not None)
+        self.readings.extremes_box.setEnabled(shown)
+        self.readings.point_edit.setEnabled(shown)
         directed = shown and field is not None and field.vector
         self.arrows_box.setEnabled(directed)
         self.streamlines_box.setEnabled(directed and axes > 1)
@@ -963,6 +1118,7 @@ class ResultsView(QWidget):
         warped = movable and self.warp_box.isChecked()
         self.scale_box.setEnabled(warped)
         self.auto_button.setEnabled(warped)
+        self._offer_groups()
 
     def _section_changed(self, _value: int = 0) -> None:
         if not self.busy:  # else the frame does it once read
@@ -1037,24 +1193,38 @@ class ResultsView(QWidget):
 
     # ------------------------------------------------------------------ video
     def _save_video(self) -> None:
-        """Ask how to save the animation, and start saving it in the background."""
+        """Ask how to save a picture or the animation, and start it in the background."""
         field = self.field
         if field is None or self.results is None:
             return
         self.play_button.setChecked(False)
         check = self.canvas.graphics
         if check is not None and not check.ok:  # it draws with the same OpenGL
-            self.status.setText(check.message(self.tr("Nor can a video be drawn.")))
+            self.status.setText(check.message(self.tr("Nor can a picture or a video be drawn.")))
             return
         dialog = VideoDialog(
-            self, self.results.folder, field, self.frame_box.currentIndex(), self.speed_box.value()
+            self,
+            self.results.folder,
+            field,
+            self.frame_box.currentIndex(),
+            self.speed_box.value(),
+            plays=self.plays(field),
+            solid=self._solid,
+            turns=self.results.axisymmetric and self.display.section.kind == "none",
         )
         if not dialog.exec():
             return
         display = self.display
+        section = display.section
+        if dialog.turned:
+            section = Section("turn")
         span = self.ranges.get(field.stem)
+        if dialog.format == "picture":
+            span = display.span
         camera = None
-        if self.canvas.plotter is not None and self._camera_set:
+        # The presentation looks for a point of view that fills its shape, unless one was chosen.
+        chosen = dialog.look == "plain" or (self.camera is not None and not dialog.turned)
+        if self.canvas.plotter is not None and self._camera_set and chosen:
             seen = self.canvas.plotter.camera
             shown = self.canvas.plotter.window_size
             angle = view_angle(seen.view_angle, (shown[0], shown[1]), dialog.picture_size)
@@ -1063,7 +1233,7 @@ class ResultsView(QWidget):
             replace(
                 dialog.job,
                 component=display.component,
-                section=(display.section.kind, display.section.axis, display.section.fraction),
+                section=(section.kind, section.axis, section.fraction),
                 warp=display.warp,
                 arrows=display.arrows,
                 streamlines=display.streamlines,
@@ -1076,6 +1246,14 @@ class ResultsView(QWidget):
             )
         )
         self._enable()
+
+    @property
+    def _solid(self) -> bool:
+        """Whether what is shown is a solid, and not a flat geometry or a slice."""
+        kind = self.display.section.kind
+        if kind in ("turn", "slice") or self.mesh is None:
+            return kind == "turn"
+        return bool(self.mesh.bounds[4] < self.mesh.bounds[5])
 
     def _video_saved(self, _outcome: VideoOutcome) -> None:
         self._enable()
@@ -1140,6 +1318,7 @@ class ResultsView(QWidget):
     # ------------------------------------------------------------------ pages
     def _page_chosen(self, _index: int = 0) -> None:
         self._say()
+        self._offer_groups()
         if self.pages.currentWidget() is self.probe_page:
             self.probe_page.refresh()
         if not self.busy:
@@ -1161,6 +1340,7 @@ class ResultsView(QWidget):
 
     # ------------------------------------------------------------------ drawing
     def _redraw(self, _value: object = None) -> None:
+        self._offer_groups()
         field, frame = self.field, self.frame
         if field is None or frame is None or self.mesh is None:
             return
@@ -1174,9 +1354,12 @@ class ResultsView(QWidget):
             self.line_page.show_field(
                 LineRequest(self.mesh, field, frame, display.component, limits, display.shown)
             )
+            self._read_values()
             self.changed.emit()
             return  # it says when it is done
-        if page is self.canvas and not self._draw(field, display):
+        if page is not self.canvas:
+            self._read_values()
+        elif not self._draw(field, display):
             self.changed.emit()
             return  # what is being found draws it
         self._shown()
@@ -1229,10 +1412,13 @@ class ResultsView(QWidget):
         if self.scene is None:
             plotter = self.canvas.open()
             if plotter is None:
+                self._read_values()
                 return True
             self.scene = ResultsScene(plotter, max(letter_scale(self), 1.0))
             if plotter.iren is not None:  # none in a plotter without a window
                 plotter.iren.add_observer("EndInteractionEvent", lambda *_: self.changed.emit())
+                plotter.iren.add_observer("LeftButtonPressEvent", self._pressed)
+                plotter.iren.add_observer("LeftButtonReleaseEvent", self._released)
         self.scene.paint = paint_of(self.palette())
         if self.playing and field.modes:
             # They do not move with the shape.
@@ -1240,6 +1426,9 @@ class ResultsView(QWidget):
         marks = self._marks(field, display)
         if marks is None:
             return False
+        body = display.section.kind if display.section.kind in ("mirror", "turn") else ""
+        if body != self._body:  # another shape: the point of view of the last would miss it
+            self._body, self._camera_set = body, False
         self.scene.show(
             self.mesh,
             field,
@@ -1247,9 +1436,50 @@ class ResultsView(QWidget):
             keep_camera=self._camera_set,
             camera=self._camera_asked,
             marks=marks,
+            pins=self._read_values(),
         )
         self._camera_set, self._camera_asked = True, None
         return True
+
+    # ------------------------------------------------------------------ values read
+    @property
+    def _swinging(self) -> bool:
+        """Whether a mode is moving: a value has no place to stay at."""
+        return self.playing and self.field is not None and self.field.modes
+
+    def _read_values(self) -> tuple[Pin, ...]:
+        """Read again at the place kept, and return the marks for the picture."""
+        field = self.field
+        if field is None or self.mesh is None or self.results is None:
+            return ()
+        pins = self.readings.refresh(self.mesh, field, self.display, self.results.manifest)
+        self._offer_groups()  # the place is written by now
+        return () if self._swinging else pins
+
+    def _read_again(self) -> None:
+        if self.busy or self.mesh is None:
+            return  # the frame does it once read
+        pins = self._read_values()
+        if self.scene is not None and self.pages.currentWidget() is self.canvas:
+            self.scene.pin(pins)
+
+    def read_at(self, x: float, y: float) -> None:
+        """Read the value under a point of the picture (VTK's display coordinates)."""
+        if self.scene is None or self.busy or self.mesh is None or self._swinging:
+            return
+        spot = self.scene.spot_at(x, y)
+        if spot is not None:
+            self.readings.take(spot)
+
+    def _pressed(self, *_args: Any) -> None:
+        x, y = self.canvas.plotter.iren.get_event_position()
+        self._press = int(x), int(y)
+
+    def _released(self, *_args: Any) -> None:
+        x, y = self.canvas.plotter.iren.get_event_position()
+        start, self._press = self._press, None
+        if start is not None and max(abs(x - start[0]), abs(y - start[1])) <= CLICK_PX:
+            self.read_at(x, y)
 
     def _say_values(self, field: ResultField, frame: Frame, display: Display) -> None:
         """Write the range shown and the manifest's, so the numbers need no picture."""
@@ -1279,7 +1509,7 @@ class ResultsView(QWidget):
             text += self.tr(". One equal value every {0:.4g}{1}").format(
                 (high - low) / (display.equal_values + 1), unit
             )
-        if display.section.kind == "none":
+        if not display.section.plane:
             self.position_label.clear()
         else:
             axis = display.section.axis
@@ -1288,6 +1518,12 @@ class ResultsView(QWidget):
             where = length.value(plane_position(self.mesh, display.section))
             self.position_label.setText(f"{'xyz'[axis]} = {where:.4g} {unit_sign(length.unit)}")
         self.status.setText(text)
+
+
+def _names(*boxes: QCheckBox) -> str:
+    """Return the names of the boxes in use, as they are written."""
+    used = (box.text().replace("&", "") for box in boxes if box.isChecked() and box.isEnabled())
+    return ", ".join(used)
 
 
 def _has_instants(field: ResultField) -> bool:

@@ -176,3 +176,16 @@ were made while the machine was busiest. Larger meshes and Re 1000 in time were 
   convection-diffusion preconditioner and its boundary conditions; PETSc,
   [PCFIELDSPLIT](https://petsc.org/release/manualpages/PC/PCFIELDSPLIT/) and
   [PCLSC](https://petsc.org/release/manualpages/PC/PCLSC/). Read on 29/12/2026.
+
+## Addendum (2026-12-30): the advice in a large 3D flow is a note of the run
+
+Choice 3 left open an advice when a 3D flow is large. It is given by the run, not by
+`omphys validate`: the validation makes no mesh, and what it has does not give the size of one. The
+shape of the geometry is known only to the adapter that builds it (the domain has names of regions,
+ADR 0009), most models combine shapes or read a CAD file, and refinements, curved edges, levels and
+adaptive meshes change the cells. An estimate would hold for a single box with one cell size and be
+silent, or wrong, for the others.
+
+The run counts the unknowns once the spaces exist. From 40 000 in 3D with `direct`, if the same step
+is accepted with `iterative`, a note gives the number and the way. In the tables above the direct
+solver takes 0.8 to 1.0 GB there, about twice the iterative one. The defaults do not change.

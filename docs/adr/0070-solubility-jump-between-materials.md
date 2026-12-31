@@ -82,7 +82,8 @@ gains nothing.
 
 - Permeation through coatings and membranes, with the solubilities at the computed temperature.
 - One more field per side, and a nonsymmetric matrix for $K \ne 1$: the direct solver (the default)
-  is the one to use; `iterative` runs conjugate gradients.
+  is the one to use; `iterative` runs conjugate gradients. *(2026-12-30: `iterative` takes GMRES
+  for such a matrix, ADR 0084.)*
 - As for every broken field, the temperature it reads must be solved in the same step, and
   `immobile_exchange` is refused in the same physics (state variables on a broken field are missing in
   the core).

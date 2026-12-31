@@ -54,6 +54,7 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from functools import partial
+from itertools import accumulate
 from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
@@ -70,12 +71,20 @@ from omphys.infrastructure.fenicsx.coupled import (
 )
 from omphys.infrastructure.fenicsx.fields import (
     LOOSE_STEP,
+    WITHOUT_CONTINUATION,
     attach_constant,
+    group_size_note,
     relative_step,
 )
+from omphys.infrastructure.fenicsx.fields_member import FieldsMember
 from omphys.infrastructure.fenicsx.mixed_member import ROUND_OFF, MixedMember
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
 from omphys.infrastructure.fenicsx.regular import pin_newton
+from omphys.infrastructure.fenicsx.saddle import (
+    GroupBlocks,
+    SaddleSolver,
+    without_linear_options,
+)
 from omphys.infrastructure.fenicsx.state_elimination import StateElimination
 
 STATIONARY_ADVICE = (
@@ -109,7 +118,19 @@ class FieldsBlock(_Block):
             unknowns += [function for function, _, _ in member.levels]
             bcs += member.forms.bcs
         self.spaces = [u.function_space for u in unknowns]
-        self.test = _GroupTest(self.members, unknowns, self.weights)
+        context = self.members[0].context
+        setups = [m.setup for m in self.members]
+        if advice := group_size_note(context.model, setups, context.step, self.spaces):
+            context.notes.append(advice)
+        self.saddle: SaddleSolver | None = None
+        for first, member, weight in zip(
+            _GroupTest.places(self.members), self.members, self.weights, strict=True
+        ):
+            if isinstance(member, FieldsMember) and member.system.schur is not None:
+                blocks = GroupBlocks(self.spaces, first, weight)
+                self.saddle = SaddleSolver(member.context, member.system, member.u, blocks)
+                options = without_linear_options(options)
+        self.test = _GroupTest(self.members, unknowns, self.weights, self.saddle)
         if any(m.setup.mixed for m in self.members):
             options = {**options, "snes_linesearch_type": "basic"}
         stems = "_".join(m.stem for m in self.members)
@@ -176,6 +197,9 @@ class FieldsBlock(_Block):
 
     def _run(self) -> None:
         """Solve with the rows scaled; if that fails, as they are, with the continuation."""
+        if self.saddle is not None:
+            self._run_iterative(self.saddle)
+            return
         if not self.newton.continuation:  # an adaptive step, which is shrunk instead
             self.newton.solve()
             return
@@ -189,6 +213,16 @@ class FieldsBlock(_Block):
         finally:
             self.newton.continuation = True
         self.newton.solve()
+
+    def _run_iterative(self, saddle: SaddleSolver) -> None:
+        """Solve with the rows scaled: the preconditioner has no terms of the continuation."""
+        self.newton.continuation = False
+        try:
+            self.newton.solve()
+        except SimulationError as error:
+            if saddle.failed:  # it says why
+                raise
+            raise SimulationError(f"{error}; {WITHOUT_CONTINUATION}", error.location) from error
 
     def _check_line_search_stop(self) -> None:
         """Check a solve that the line search ended, not the test: it found no decrease.
@@ -276,17 +310,19 @@ class _GroupTest:
     """
 
     def __init__(
-        self, members: Sequence[_Member], unknowns: Sequence[Any], weights: Sequence[Any]
+        self,
+        members: Sequence[_Member],
+        unknowns: Sequence[Any],
+        weights: Sequence[Any],
+        saddle: SaddleSolver | None = None,
     ) -> None:
         self.members = list(members)
+        self.saddle = saddle
+        """The iterative solver of the linear systems, if any."""
         self.unknowns = list(unknowns)
         self.weights = list(weights)
         self.spaces = [u.function_space for u in unknowns]
-        self.firsts = []  # the first block of each member
-        count = 0
-        for member in self.members:
-            self.firsts.append(count)
-            count += len(member.levels)
+        self.firsts = self.places(self.members)
         self.residuals: dict[str, float] = {}
         """Relative residual of each member at the last test."""
         self.changes: dict[str, float] = {}
@@ -300,6 +336,12 @@ class _GroupTest:
         self._kept: list[Any] = []
         self._steady = 0  # handle of the solver of the problem itself
         self._mixed = any(isinstance(m, MixedMember) for m in self.members)
+
+    @staticmethod
+    def places(members: Sequence[_Member]) -> list[int]:
+        """Return the first block of each member."""
+        ends = list(accumulate(len(m.levels) for m in members))
+        return [0, *ends[:-1]]
 
     def begin(self, rtol: float, atol: float) -> None:
         """Measure the scales at the current fields, for the solve to come, and weight the rows."""
@@ -321,14 +363,18 @@ class _GroupTest:
         :class:`~omphys.infrastructure.fenicsx.fields.FieldControl`).
         """
         problem.solver.setConvergenceTest(self)
+        if self.saddle is not None:
+            self.saddle.install(problem.solver.getKSP())
         self._steady = self._steady or int(problem.solver.handle)
         for first, member in zip(self.firsts, self.members, strict=True):
             # one at most: two flows in a group would both be read, and a field has one solver
             if member.constant is not None and not self._kept:
                 block, parts = first + member.constant, member.constant_parts
-                kernel = attach_constant(problem.A, self.spaces, block, parts, singular=False)
+                iterative = self.saddle is not None
+                kernel = attach_constant(problem.A, self.spaces, block, parts, singular=iterative)
                 self._kept.append(kernel)
-                pin_newton(problem, kernel[1])
+                if not iterative:
+                    pin_newton(problem, kernel[1])
 
     def scope(self) -> AbstractContextManager[None]:
         """Nothing to keep during a solve."""
@@ -385,7 +431,23 @@ class _GroupTest:
                 lambda: [m.residual_norm(linearised=True) for m in self.members],
             )
             self._judge(own, noise)
-        return int(reasons.CONVERGED_FNORM_RELATIVE) if agree and self.solved else 0
+        done = agree and self.solved and self._constraint_met(rows)
+        return int(reasons.CONVERGED_FNORM_RELATIVE) if done else 0
+
+    def _constraint_met(self, rows: Sequence[float]) -> bool:
+        """Whether the algebraic rows are solved, on the scale of their physics' others.
+
+        A direct solver solves them, which are linear, to round-off with the others.
+        """
+        if self.saddle is None:
+            return True
+        for first, member, weight in zip(self.firsts, self.members, self.weights, strict=True):
+            size, floor = member.judged(0.0, self._atol)
+            algebraic = [i for i in range(len(member.levels)) if i not in member.evolving]
+            norm = max((rows[first + i] for i in algebraic), default=0.0)
+            if self.saddle.scale * norm / abs(float(weight.value)) > max(self._rtol * size, floor):
+                return False
+        return True
 
     def _rows(
         self, snes: Any, iteration: int, block: int, weight: Any, whole: bool

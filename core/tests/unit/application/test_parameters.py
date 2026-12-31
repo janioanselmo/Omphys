@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -292,6 +293,8 @@ def test_a_parameter_cannot_hide_a_field(tmp_path: Path) -> None:
         ("$(torque*w)", "3000.0 W", False),
         ("$(f*sin(1[rad]))", "42.073549240394826 1/s", False),
         ("$(w*arm/(1[m]))", "500.0 1/s", True),
+        ("$(w*57.3)", "57300.0 1/s", True),  # degrees per second, no cycles
+        ("$((w - 2*pi*f)/(2*pi))", "109.15494309189533 1/s", False),
     ],
 )
 def test_an_angle_over_a_time_is_remembered_and_its_value_stays(
@@ -308,3 +311,126 @@ def test_the_text_of_an_expression_is_no_reference() -> None:
     for text in ("$(x)", "$gone"):
         found = resolve_parameters({"place": {"expression": text}})
         assert found.problems == () and found.angular == {}
+
+
+def _resolved(text: str, place: str = "value", **parameters: object) -> object:
+    data = {"parameters": parameters, "place": {place: text}}
+    found = resolve_parameters(data)
+    assert not found.problems, found.problems
+    return found.data["place"][place]
+
+
+@pytest.mark.parametrize("angle", ["30 deg", f"{math.pi / 6!r} rad", f"{1 / 12!r} turn"])
+def test_a_calculation_takes_an_angle_in_any_unit(angle: str) -> None:
+    for text, radians in (
+        ("$(a)", math.pi / 6),
+        ("$(2*a)", math.pi / 3),
+        ("$(a + 30[deg])", math.pi / 3),
+        ("$(pi/2 - a)", math.pi / 3),
+        ("$(max(a, 45[deg]))", math.pi / 4),
+    ):
+        value = Quantity.parse(str(_resolved(text, a=angle)))
+        assert value.si_unit == "rad" and value.si_value == pytest.approx(radians)
+    for text, number in (
+        ("$(sin(a))", 0.5),
+        ("$(sin(a + 0))", 0.5),
+        ("$(cos(2*a))", 0.5),
+        ("$(a/(1[deg]))", 30),
+        ("$(a/360[deg])", 1 / 12),
+        ("$(1 - a^2/2)", 1 - (math.pi / 6) ** 2 / 2),
+    ):
+        assert _resolved(text, a=angle) == pytest.approx(number)
+    assert _resolved("$(arm*a)", a=angle, arm="6 m") == f"{math.pi!r} m"
+
+
+def test_an_expression_takes_an_angle() -> None:
+    text = _resolved("sin(a + x/L)", "expression", a="30 deg", L="2 m")
+    assert text == "sin((0.5235987755982988[rad]) + x/(2.0[m]))"
+
+
+@pytest.mark.parametrize(
+    ("unit", "number"),
+    [("%", 0.04), ("ppm", 4e-6), ("count", 4), ("dimensionless", 4), ("m/m", 4), ("mm/m", 0.004)],
+)
+def test_a_calculation_takes_any_unit_without_dimension(unit: str, number: float) -> None:
+    assert _resolved("$(2*n)", n=f"2 {unit}") == pytest.approx(number)
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("$(a + 30)", "write the unit"),
+        ("$(45[deg] - 30)", "write the unit"),
+        ("$(a - n)", "write the unit"),
+        ("$(min(a, 45))", "write the unit"),
+        ("$(if(a < 30, 1, 2))", "write the unit"),
+        ("$(sin(a*pi/180))", "needs no conversion"),
+        ("$(a*180/pi)", "needs no conversion"),
+        ("$(a/57.3)", "needs no conversion"),
+        ("$(2*pi*arm*a/360)", "needs no conversion"),
+    ],
+)
+def test_an_angle_is_no_number_of_degrees(text: str, message: str) -> None:
+    parameters = {"a": "30 deg", "n": 30, "arm": "2 m"}
+    places = [{"value": text}]
+    if "45[deg]" not in text:  # an expression was always free to add numbers of its own
+        places.append({"expression": text[2:-1]})
+    for place in places:
+        (problem,) = resolve_parameters({"parameters": parameters, "place": place}).problems
+        assert message in problem.message
+
+
+def test_a_number_made_with_an_angular_frequency_stays_a_number() -> None:
+    values = {"w": "10 rad/s", "L": "2 m", "v": "4 m/s", "T": "3 s"}
+    assert _resolved("$(w*L/v)", **values) == 5
+    assert _resolved("$(1 + w*T)", **values) == 31
+
+
+def test_an_angle_over_a_time_is_no_frequency() -> None:
+    parameters = {"a": "90 deg", "T": "1 s"}
+    for text, angular in (("$(a/T)", True), ("$((pi/2 - a/2)/T)", True), ("$(a/(2*pi)/T)", False)):
+        found = resolve_parameters({"parameters": parameters, "place": {"value": text}})
+        assert not found.problems and bool(found.angular) is angular
+
+
+def test_an_angle_is_swept_in_any_unit() -> None:
+    data = {
+        "parameters": {"a": "30 deg", "b": "$(2*a)"},
+        "sweep": {"parameters": {"b": ["10 deg", "0.5 rad", "$(a/2)"]}},
+    }
+    found = resolve_parameters(data)
+    assert not found.problems and found.sweep is not None
+    values = [v.si_value for v in found.sweep.axes[0].values]
+    assert values == pytest.approx([math.radians(10), 0.5, math.radians(15)])
+    data["sweep"] = {"parameters": {"b": [10, 20]}}
+    assert resolve_parameters(data).problems  # degrees or radians?
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ("$(40[deg])", f"{math.radians(40)!r} rad"),
+        ("$(2*a)", f"{math.radians(60)!r} rad"),
+        ("$(2*20)", 40),
+        ("$n", 40),
+        ("$(180/pi*atan2(1, 1))", 45),
+        ("$(pi/4)", None),
+        ("$(atan2(1, 1))", None),
+        ("$quarter", None),
+    ],
+)
+def test_radians_do_not_pass_for_degrees(text: str, kept: object) -> None:
+    data = {
+        "parameters": {"a": "30 deg", "n": 40, "quarter": "$(pi/4)"},
+        "geometry": {"source": {"feature_angle": text}},
+    }
+    found = resolve_parameters(data)
+    if kept is None:
+        (problem,) = found.problems
+        assert "in radians" in problem.message
+        assert problem.location == ("geometry", "source", "feature_angle")
+    else:
+        value = found.data["geometry"]["source"]["feature_angle"]
+        assert not found.problems and value == (
+            pytest.approx(kept) if isinstance(kept, int) else kept
+        )

@@ -65,6 +65,8 @@ class View:
         Whether to cut the front half away, to see the inside.
     part : float, optional
         The part of the height that is drawn, from below, of a body too long to be seen.
+    top : float, optional
+        The value (SI) of the last colour, where the largest is that of a sharp edge.
     """
 
     field: str
@@ -78,6 +80,7 @@ class View:
     component: int | None = None
     halved: bool = False
     part: float = 1.0
+    top: float | None = None
 
 
 _BESIDE = (1.0, -1.6, 1.0)
@@ -105,6 +108,7 @@ VIEWS: dict[str, View] = {
     "reactive_channel": View("concentration"),
     "reentrant_corner": View("temperature", mesh=True),
     "oscillating_wall": View("temperature", mesh=True),
+    "electroporation_tumor": View("peak_field", along=(0.4, -1.0, 0.45), frame=6, top=1e5),
     "electroporation_needles": View("electric_potential", along=(-1.0, -1.6, 1.4)),
 }
 """How each example is drawn; without an entry, its temperature or its concentrations."""
@@ -214,7 +218,7 @@ def _field(run: Any, view: View) -> Any:
             mesh = load_deformable(mesh, field, frame, moved)
         scale = automatic_scale(mesh, moved)
     colours = values(mesh, field, view.component)
-    limits = float(colours.min()), float(colours.max())
+    limits = float(colours.min()), float(colours.max()) if view.top is None else view.top
     target = mesh.point_data if field.name in mesh.point_data else mesh.cell_data
     target["colour"] = colours
     if view.part < 1.0:

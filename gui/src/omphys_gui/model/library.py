@@ -7,7 +7,7 @@ folder, then those that come with Omphys (``material_search_folders`` of
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -45,6 +45,8 @@ class LibraryMaterial:
         The name of each property, its value and the key of its reference.
     references : tuple of (str, str)
         The key and the citation of each source.
+    varying : frozenset of str
+        The properties given by a table or an expression, not by one value.
     """
 
     id: str
@@ -52,6 +54,7 @@ class LibraryMaterial:
     description: str
     properties: tuple[tuple[str, str, str], ...]
     references: tuple[tuple[str, str], ...]
+    varying: frozenset[str] = frozenset()
 
     @property
     def title(self) -> str:
@@ -132,6 +135,14 @@ def search_materials(
     )
 
 
+def that_have(
+    materials: Sequence[LibraryMaterial], properties: Collection[str]
+) -> tuple[LibraryMaterial, ...]:
+    """Return the materials with every property of some; all of them if none has."""
+    found = tuple(m for m in materials if {name for name, _, _ in m.properties} >= {*properties})
+    return found or tuple(materials)
+
+
 def library_folders(base_folder: Path) -> tuple[Path, ...]:
     """Return the folders where a model's library materials are looked up, in order."""
     from omphys.interfaces.api import material_search_folders
@@ -178,6 +189,7 @@ def _read(file: Path, name: str) -> LibraryMaterial | None:
             (str(key), " ".join(str(_map(value).get("citation", "")).split()))
             for key, value in references.items()
         ),
+        frozenset(str(k) for k, v in properties.items() if {"table", "expression"} & {*_map(v)}),
     )
 
 

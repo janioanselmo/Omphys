@@ -49,6 +49,7 @@ that these results cannot show stays in the list and says what is missing.
 
 - A `picture` may also have `streamlines` and `equal_values` (how many): both are optional, so
   a view without them is as before.
+- Note of 2026-12-30: ADR 0082 (proposed) adds the speed of the animation.
 
 ## Alternatives considered
 
