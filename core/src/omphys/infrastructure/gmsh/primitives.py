@@ -57,6 +57,7 @@ Gmsh, dolfinx and mpi4py are imported inside the functions (infrastructure rule)
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -74,6 +75,7 @@ from pydantic import (
 from omphys.application.dto.schema import OneOrList
 from omphys.application.ports.documents import Location, dotted
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
+from omphys.application.use_cases.geometry_extent import Extent
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.common import (
@@ -352,7 +354,10 @@ class GmshPrimitiveMesher:
             gmsh.model.mesh.generate(generate)
             return report
 
-        return GmshPlan(dimension, build)
+        high = tuple(o + length for o, length in zip(origin, size, strict=True))
+        return GmshPlan(
+            dimension, build, extent=Extent(tuple(origin), high, measure=math.prod(size))
+        )
 
 
 def _build(
@@ -533,4 +538,11 @@ def round_geometry(
         name: tuple(refs[side] for side in spec.sides[name])
         for name in outer_boundary_names(model)
     }
-    return CsgModel(model.geometry.space, shapes, expressions, boundaries, source="primitive")
+    return CsgModel(
+        model.geometry.space,
+        shapes,
+        expressions,
+        boundaries,
+        source="primitive",
+        measure=base.measure,
+    )
