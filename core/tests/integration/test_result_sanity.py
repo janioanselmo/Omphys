@@ -2,9 +2,10 @@
 
 Everything goes through ``omphys run`` and holds under ``mpirun -n 2``.
 
-- **Refused** in a stationary step: a part of a scalar field where only fluxes and sources act
-  (heat, current, species, a ``pde``), alone, beside a held part across a gap of 1 um, joined by a
-  contact to another loose part, or in a coupled group. The cases where the gradient is not the
+- **Refused** in a stationary step, and in a transient one of a physics without storage: a part of
+  a scalar field where only fluxes and sources act (heat, current, species, a ``pde``), alone,
+  beside a held part across a gap of 1 um, joined by a contact to another loose part, or in a
+  coupled group. The cases where the gradient is not the
   only thing in the equation are here too: a conductivity that depends on the temperature,
   transport by a flow, and a convection of zero.
 - **Taken**: the same models with one thing that acts on the value: convection, radiation, a
@@ -215,6 +216,82 @@ LOOSE = {
 }
 
 
+def _in_time(model: dict[str, Any], adaptive: bool = False) -> dict[str, Any]:
+    """Return the model over two steps of 0.5 s, a temperature starting at 20 degC."""
+    model = copy.deepcopy(model)
+    step = _transient("1 s", "0.5 s")
+    if adaptive:
+        step["adaptive"] = {"tolerance": 1e-2}
+    model["studies"]["s"]["steps"] = [step]
+    for setup in model["physics"].values():
+        if setup["type"] == "heat_transfer":
+            setup["initial"] = {"temperature": "20 degC"}
+    return model
+
+
+METAL = {"electrical_conductivity": "1 S/m"}
+GROUND = {"type": "ground", "boundaries": "f"}
+FACE = {
+    "type": "electrical_contact",
+    "boundaries": "joint",
+    "contact_resistance": "1e-4 ohm*m^2",
+}
+
+
+def _current(*conditions: dict[str, Any], **more: Any) -> dict[str, Any]:
+    return _model("electric_currents", list(conditions), **{"properties": METAL, **more})
+
+
+def _loose_joule(strategy: str) -> dict[str, Any]:
+    """Return the plate that warms by a current, with nothing that fixes the potential."""
+    model = _joule(strategy, FLUX)
+    model["physics"]["v"]["boundary_conditions"] = [CURRENT]
+    return model
+
+
+LOOSE_IN_TIME = {
+    "current": _in_time(_current(CURRENT)),
+    "nothing": _in_time(_current()),
+    "adaptive": _in_time(_current(CURRENT), adaptive=True),
+    "gap": _in_time(_two(_current(CURRENT, GROUND), "10.001 mm")),
+    "contact_of_loose_parts": _in_time(_two(_current(CURRENT, FACE), "10 mm", face=True)),
+    "conductivity_of_the_field": _in_time(
+        _current(
+            CURRENT,
+            properties={
+                "electrical_conductivity": {
+                    "expression": "1[S/m]*(1 + min(electric_potential/1[V], 0.5)^2)"
+                }
+            },
+        )
+    ),
+    "pde": _in_time(_model("pde", [ENTERING], HEAT, equation=EQUATION)),
+    "pde_absorption_of_zero": _in_time(
+        _model(
+            "pde",
+            [ENTERING, {"type": "flux", "boundaries": "f", "absorption": "0 W/(m^2*K)"}],
+            HEAT,
+            equation=EQUATION,
+        )
+    ),
+    "coupled": _in_time(_loose_joule("segregated")),
+    "one_system": _in_time(_loose_joule("monolithic")),
+    "adaptive_group": _in_time(_loose_joule("monolithic"), adaptive=True),
+}
+
+
+@pytest.mark.parametrize("case", sorted(LOOSE_IN_TIME))
+def test_a_loose_part_without_storage_is_refused_in_time_too(folder: Path, case: str) -> None:
+    said = _refusal(folder, LOOSE_IN_TIME[case])
+    label = "v" if "physics v" in said else "u"
+    assert (label == "v") == (case in {"coupled", "one_system", "adaptive_group"})
+    field = "u" if case.startswith("pde") else "electric potential"
+    where = "region a and region b" if case == "contact_of_loose_parts" else "region a"
+    assert f"physics {label}: nothing fixes the {field} of {where}: only fluxes and" in said
+    assert "stores nothing in time" in said and "a transient step has no single solution" in said
+    assert ("look for a gap" in said) == (case == "gap")
+
+
 @pytest.mark.parametrize("case", sorted(LOOSE))
 def test_a_part_that_nothing_holds_is_refused(folder: Path, case: str) -> None:
     said = _refusal(folder, LOOSE[case])
@@ -294,6 +371,73 @@ HELD = {
     "one_system": _joule("monolithic", FLUX, CONVECTION),
 }
 HELD["transient"]["physics"]["u"]["initial"] = {"temperature": "20 degC"}
+
+
+def _switched() -> dict[str, Any]:
+    """Return an equation held by an absorption that an event turns on, with its flux, at 0.5 s."""
+    flux = {"type": "flux", "boundaries": "f", "absorption": {"expression": "on*10[W/(m^2*K)]"}}
+    entering = {**ENTERING, "flux": {"expression": "on*1[W/m^2]"}}
+    model = _in_time(_model("pde", [entering, flux], HEAT, equation=EQUATION))
+    model["global_variables"] = {"on": {"unit": "1", "initial": 0}}
+    model["probes"] = {"p": {"point": ["5 mm", "5 mm"]}}
+    model["events"] = {
+        "close": {
+            "physics": "u",
+            "set": "on",
+            "value": "1",
+            "at": {"times": ["0.5 s"]},
+            "probe": "p",
+        }
+    }
+    return model
+
+
+LATER = "if(t > 0.4[s], 10[W/(m^2*K)], 0[W/(m^2*K)])"
+CHARGED = {**METAL, "relative_permittivity": "80"}
+HELD_IN_TIME = {
+    "ground": _in_time(_current(CURRENT, GROUND)),
+    "potential_of_the_time": _in_time(
+        _current(
+            {
+                "type": "electric_potential",
+                "boundaries": "f",
+                "electric_potential": {"expression": "if(t > 0.4[s], 1[V], 0[V])"},
+            }
+        )
+    ),
+    "contact_with_a_held_part": _in_time(
+        _two(_current(CURRENT, FACE, GROUND), "10 mm", face=True)
+    ),
+    "absorption_from_an_instant_on": _in_time(
+        _model(
+            "pde",
+            [
+                {**ENTERING, "flux": {"expression": "if(t > 0.4[s], 1[W/m^2], 0[W/m^2])"}},
+                {"type": "flux", "boundaries": "f", "absorption": {"expression": LATER}},
+            ],
+            HEAT,
+            equation=EQUATION,
+        )
+    ),
+    "absorption_switched_by_an_event": _switched(),
+    "coupled": _in_time(_joule("segregated", FLUX)),
+    "one_system": _in_time(_joule("monolithic", FLUX)),
+    "electroquasistatic": _in_time(
+        _current(
+            CURRENT,
+            GROUND,
+            properties=CHARGED,
+            options={"formulation": "electroquasistatic"},
+            initial={"electric_potential": "0 V"},
+        )
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(HELD_IN_TIME))
+def test_a_held_part_is_solved_in_time(folder: Path, case: str) -> None:
+    report = _run(folder, HELD_IN_TIME[case])
+    assert not report.problems, report.problems
 
 
 @pytest.mark.parametrize("case", sorted(HELD))

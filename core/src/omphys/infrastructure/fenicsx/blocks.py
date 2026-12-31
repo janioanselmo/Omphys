@@ -376,6 +376,7 @@ class GroupContext(FenicsxContext):
         self._field_conditions = parent._field_conditions
         self._used_properties = parent._used_properties
         self._optional_properties = parent._optional_properties
+        self.fixed = parent.fixed
         self.entity_maps = parent.entity_maps
         for shared in ("time", "radius", "coordinates", "_interface_data"):
             self.__dict__[shared] = getattr(parent, shared)  # the same UFL objects in every form

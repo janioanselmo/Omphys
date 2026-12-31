@@ -116,6 +116,7 @@ from omphys.domain.physics.state import unknown_until_solved
 from omphys.domain.shared import Identifier, Quantity, si_symbol
 from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx.below_nodes import BelowNodes, warning
+from omphys.infrastructure.fenicsx.clocks import clock, settled
 from omphys.infrastructure.fenicsx.components import components_over
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.expressions import UflScope, to_ufl
@@ -386,7 +387,7 @@ class UserStateVariable:
         nothing = fem.Constant(mesh, default_scalar_type(0.0)) * ufl.SpatialCoordinate(mesh)[0]
 
         def compiled(expression: Any) -> Any:
-            return fem.Expression(expand_derivatives(expression + nothing), points)
+            return fem.Expression(settled(expand_derivatives(expression + nothing)), points)
 
         key, definition = self.spec.definition
 
@@ -877,7 +878,7 @@ def prepare_user_states(
         If the physics is solved on a field broken on contact interfaces.
     """
     import numpy as np
-    from dolfinx import default_scalar_type, fem
+    from dolfinx import fem
 
     specs = model.state_variables_of(setup.label)
     if not specs:
@@ -906,14 +907,14 @@ def prepare_user_states(
             dofs,
             name=name,
             unit=si_symbol(spec.unit) or "1",
-            last_time=fem.Constant(mesh, default_scalar_type(float(context.time.value))),
+            last_time=clock(mesh, float(context.time.value)),
             last_a=fem.Function(space),
             last_b=fem.Function(space),
             trial=fem.Function(space),
             scratch=fem.Function(space),
             slope=fem.Function(space),
             owned=dofs < space.dofmap.index_map.size_local * space.dofmap.index_map_bs,
-            clock=fem.Constant(mesh, default_scalar_type(float(context.time.value))),
+            clock=clock(mesh, float(context.time.value)),
             theta=theta if not eliminated and _may_exchange(model, spec) else None,
             startup=startup,
             eliminated=eliminated,

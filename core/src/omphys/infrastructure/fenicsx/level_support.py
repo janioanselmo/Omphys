@@ -1,10 +1,12 @@
-r"""Refuse a stationary step where nothing fixes the value of a scalar field (ADR 0086).
+r"""Refuse a step without storage where nothing fixes the value of a scalar field (ADR 0086).
 
 Conduction acts on the gradient of a temperature, so with fluxes and sources alone a constant
 may be added to the solution: the matrix is singular, and a direct solver divides by the
 round-off of its last pivot and returns 1e14 K with no other sign of it. Each part of the domain
 needs something that acts on the value: a prescribed value, convection, radiation, a reaction, a
-contact with a part that has one.
+contact with a part that has one. In a transient step the storage of a physics keeps the value from
+the one before; a physics without it (``quasi_static``: electric currents) is solved again at each
+instant and needs the same as in a stationary step.
 
 A *part* is what the mesh joins by a vertex, plus what contact interfaces and periodic
 conditions join. It is held if a degree of freedom of it is prescribed. Otherwise the residual
@@ -20,7 +22,9 @@ Either one makes the Jacobian singular for every :math:`u`. UFL answers it: the
 gradient of :math:`w` is taken as zero, so only the terms in the value of the field are left; a
 term counts for the parts its cells or facets are in. Terms that cancel
 only in number, not in symbols, are taken as holding the part: the check may miss a loose part (two
-surfaces that radiate only to each other), never refuse a held one.
+surfaces that radiate only to each other), never refuse a held one. In a transient step a
+coefficient that is zero now may not be later (the time, a global variable that an event sets, a
+value from a co-simulation): only the constants of the model file count as zero there.
 
 dolfinx and UFL are imported inside the functions.
 """
@@ -33,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 
 from omphys.application.ports import SimulationError
 from omphys.domain.shared import Identifier
+from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx.free_level import _connected
 
 if TYPE_CHECKING:
@@ -177,8 +182,9 @@ def _acting(
 
     shifted, balanced = np.zeros(count, dtype=bool), np.zeros(count, dtype=bool)
     alone = np.ones(count, dtype=bool)  # parts whose balance reads no other unknown
+    fixed = context.fixed if isinstance(context.step, Transient) else None
     for block in blocks:
-        residual = _without_zeros(block.residual)
+        residual = _without_zeros(block.residual, fixed)
         constant = fem.Function(block.unknown.function_space)
         [test] = [a for a in residual.arguments() if a.number() == 0]
         change = _uniform(ufl.derivative(residual, block.unknown, constant), constant)
@@ -222,16 +228,22 @@ def _uniform(form: Any, constant: Any) -> Any:
     return ufl.replace(form, zeros) if zeros else form
 
 
-def _without_zeros(form: Any) -> Any:
-    """Replace the constants that are zero by zero: a term they multiply holds nothing."""
+def _without_zeros(form: Any, fixed: Sequence[Any] | None = None) -> Any:
+    """Replace the constants that are zero by zero: a term they multiply holds nothing.
+
+    With ``fixed``, only those among them; the others may change during the step.
+    """
     import numpy as np
     import ufl
     from dolfinx import fem
 
+    known = None if fixed is None else {id(c) for c in fixed}
     zeros = {
         c: ufl.as_ufl(0) if c.ufl_shape == () else ufl.zero(c.ufl_shape)
         for c in form.constants()
-        if isinstance(c, fem.Constant) and not np.any(c.value)
+        if isinstance(c, fem.Constant)
+        and (known is None or id(c) in known)
+        and not np.any(c.value)
     }
     return ufl.replace(form, zeros) if zeros else form
 
@@ -331,6 +343,12 @@ def _refusal(context: FenicsxContext, part_of: Any, loose: Any, advice: str) -> 
         if not loose.all()
         else ""
     )
+    if isinstance(context.step, Transient):
+        return (
+            f"nothing fixes the {field} of {where}: only fluxes and sources act there and the "
+            f"physics stores nothing in time, so any constant may be added to it and a transient "
+            f"step has no single solution at any instant. Give {advice} there.{gap}"
+        )
     return (
         f"nothing fixes the {field} of {where}: only fluxes and sources act there, so any "
         f"constant may be added to it and a stationary step has no single solution. Give "

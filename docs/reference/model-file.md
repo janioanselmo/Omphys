@@ -1297,6 +1297,12 @@ level, add `absolute_tolerance` (both apply: `absolute + tolerance * max`).
 `time_steps_rejected`, `time_steps_failed` and the smallest and largest
 accepted steps, `time_step_min_s` and `time_step_max_s`.
 
+Without a `min_step` a run may go on for hours with steps that hardly move. It says so, once in
+each step of the study, when at least a third of the last 200 attempts were rejected or failed and,
+at their pace, the rest of the span would take more than 100 000 attempts. The run goes on: stop it
+and look for data or a rate that change abruptly at that time, or give a larger tolerance or a
+`min_step`.
+
 Steps also end where the data of the step bend or jump in time: the points of a table, and the
 instants of `if`, `abs`, `min` and `max` in an expression of `t`. At most 200 are taken for each value,
 the ones that change it most first; the validation warns if more than 5 % of its range is left out. A
@@ -3773,7 +3779,10 @@ Two more checks need the mesh or the result, so the run makes them (ADR 0086):
 
 - A stationary step of heat, bioheat, electric currents, species or `pde` is refused where nothing
   fixes the value of the field in a connected part of the domain: give a value, a convection, a
-  reaction or a contact with a part that has one, or solve a transient step.
+  reaction or a contact with a part that has one. So is a transient step of a physics that stores
+  nothing in time (electric currents, a `pde` without a time derivative), unless a condition there
+  may be turned on later, by the time or by an event. For the others, a transient step is a way out
+  too.
 - The notes of the run say when a result is out of its model: below absolute zero, out of the range
   of its data, a Reynolds number above 2300 in an internal flow, large displacements or strains in
   a linear solid, elements of degree 1 in a solid.
