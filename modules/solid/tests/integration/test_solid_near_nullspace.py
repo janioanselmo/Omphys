@@ -245,7 +245,7 @@ def test_linear_transient_steps_attach_the_modes(
     _solve(path, shared_dir)
     without = max(step_iterations)
     print(f"dynamic {dynamic}, periodic {periodic}: {most} iterations a step, {without} without")
-    assert max(most) <= 15
+    assert max(most) <= 17  # 16 measured, stopped by relative_tolerance alone (ADR 0029)
     if not periodic:  # a strip tied across cannot turn: the constants alone serve it well
         assert most[-1] < without
 
@@ -266,7 +266,7 @@ def test_newton_transient_steps_attach_the_modes(
     _, plain = _solve(path, shared_dir)
     print(f"dynamic {dynamic}: {newton} with the modes, {plain} without")
     assert newton.iterations == plain.iterations
-    assert newton.linear_iterations <= 15 * newton.iterations
+    assert newton.linear_iterations <= 17 * newton.iterations
     assert newton.linear_iterations < plain.linear_iterations
 
 

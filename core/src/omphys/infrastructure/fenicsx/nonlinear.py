@@ -106,7 +106,7 @@ round-off (a start on the solution takes one iteration). An explicit
 while the residual fell by less than :data:`POOR_DECREASE`, a
 ``RuntimeWarning`` says it is loose for the problem
 (:func:`poor_absolute_stop`). The linear iterative solver and the coupling
-checks, which need a number, keep ``1e-10`` when none is given
+checks have no absolute test either when none is given
 (:attr:`~omphys.domain.study.SolverSettings.absolute_floor`). Rejected: an
 absolute tolerance relative to ``||F(0)||`` (its Dirichlet rows, ``-g``, are in
 the field's units and dominate it: in the slab ``||F(0)|| = 0.05`` against
