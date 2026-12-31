@@ -100,6 +100,13 @@ LEFT_OUT = {
     f"{_VALIDATION}pef_flow_chamber_reference/*": "its values are not in the repository",
 }
 
+NOT_SOLVED = {
+    "cylinder_vortex_shedding@1.1.0": "the same mesh, steps and values as "
+    "cylinder_vortex_shedding@1.6.0, which gives the cell sizes as parameters; each takes about "
+    "45 minutes",
+}
+"""Models that are listed and not solved, with the reason: their record has it."""
+
 Numbers = dict[str, list[Any]]
 """``<what> [<where>]`` to value, unit and, if there is any, the difference between two runs."""
 
@@ -654,13 +661,13 @@ def text_of(entry: Mapping[str, Any]) -> str:
 
 
 def finished(file: Path, case: Case) -> bool:
-    """Whether a model has its result: solved or refused, and still the same model."""
+    """Whether a model has its result: solved, refused or left out, and still the same model."""
     try:
         entry = json.loads(file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
     same = entry.get("model", {}).get("key") == case.key
-    return same and entry.get("status") in {"done", "failed"}
+    return same and entry.get("status") in {"done", "failed", "skipped"}
 
 
 def run_all(
@@ -682,7 +689,8 @@ def run_all(
     told = about(engine, version)
     out.mkdir(parents=True, exist_ok=True)
     for count, case in enumerate(left, 1):
-        runs: list[_Solved] = []
+        reason = NOT_SOLVED.get(case.id)
+        runs = [_Solved("skipped", 0.0, reason)] if reason else []
         while len(runs) < repeat and all(run.status == "done" for run in runs):
             runs.append(solve(engine, case, limit, keep))
         file = out / f"{case.id}.json"

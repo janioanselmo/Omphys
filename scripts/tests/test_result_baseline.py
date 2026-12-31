@@ -303,6 +303,18 @@ def test_each_model_is_solved_as_many_times_as_asked(tmp_path: Path) -> None:
     assert kept["run"]["same_mesh"] is True
 
 
+def test_a_model_that_is_not_solved_has_the_reason_in_its_record(tmp_path: Path) -> None:
+    [(name, reason)] = baseline.NOT_SOLVED.items()
+    engine = _Engine(tmp_path / "work")
+
+    for _ in range(2):
+        baseline.run_all(engine, "1.6.1", [_case(id=name)], tmp_path / "o", repeat=2)
+
+    kept = json.loads((tmp_path / "o" / f"{name}.json").read_text(encoding="utf-8"))
+    assert (kept["status"], kept["message"]) == ("skipped", reason)
+    assert engine.solved == []
+
+
 def test_an_engine_of_another_version_is_refused(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match=r"not Omphys 1\.6\.0"):
         baseline.run_all(_Engine(tmp_path / "work"), "1.6.0", [_case()], tmp_path / "out")
