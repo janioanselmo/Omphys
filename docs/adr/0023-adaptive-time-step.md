@@ -212,3 +212,18 @@ output instants do not change.
 Measured with the pulse of 1 s (1 MW/m² on 1 cm of a material with ρc = 1e6 J/(m³ K)), by the smallest
 and the largest nodal value at the end: 399.89 and 400.03 K with backward Euler (363 steps), 399.96
 and 400.04 K with Crank-Nicolson (71 steps).
+
+## Note of 2026-12-31: steps and the digits of the time
+
+- **A rounded step is not a shortened one.** The end of a step, `t + h`, is rounded to the digits of
+  `t`, and the step solved is `(t + h) - t`. Where it came out less than `h` by more than 1e-12 of it
+  (`h` below about `t / 10 000`), the controller took it for one cut to land on an instant (item 5),
+  from which it learns only to shrink: the step stayed there for the rest of the span, with no
+  message. `StepController` now keeps the length of the step it proposed. A slab cooled for 10 s with
+  the clock at 1e5 s had gone 0.12 s in 4000 steps; it now takes the 491 steps (backward Euler) and 84
+  (Crank-Nicolson) of the same slab with the clock at zero, with the same error against the series.
+- **The smallest step** is never below 8 units in the last digit of the present time (`MIN_ROUNDED`),
+  whatever `min_step` says. Below that a step may end where it starts, or its two halves not be
+  halves. The time that counts is the one the run is at, not the end of the span: Robertson's problem
+  goes to 1e11 s and starts with steps of 1e-6 s. The message of the run that stops says which
+  limit it met.

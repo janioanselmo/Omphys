@@ -1264,7 +1264,7 @@ step below the tolerance.
 | `tolerance` | `1e-4` | Relative local error allowed per step, in (0, 1): the largest nodal change between the estimate and the step, divided by the largest absolute nodal value of the field |
 | `absolute_tolerance` | none | Absolute local error allowed per step, in the unit of the field (e.g. `10 mK`); a step passes when its error is at most `absolute_tolerance + tolerance * max abs(field)`; with fields of several units it bounds those of its unit only |
 | `initial_step` | 1 % of `span.step` | First step tried |
-| `min_step` | 1e-10 of the span | Smallest step: the run stops if the controller needs a smaller one |
+| `min_step` | 1e-10 of the span | Smallest step: the run stops if the controller needs a smaller one. Never below 8 units in the last digit of the time (about 1e-9 s at 1e6 s), whatever is given |
 | `max_step` | none | Largest step; steps never cross an output instant anyway |
 
 `initial_step` and `min_step` may not exceed `span.step`, and `min_step <=
