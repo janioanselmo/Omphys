@@ -10,7 +10,7 @@ import math
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -429,6 +429,7 @@ def run(
     parameters: ParameterValues | None = None,
     progress: ProgressReporter | None = None,
     strict: bool = False,
+    on_warning: Callable[[str], None] | None = None,
 ) -> RunReport:
     """Validate, mesh and solve a model file, writing the fields and a run manifest.
 
@@ -453,6 +454,10 @@ def run(
     strict : bool, optional
         Refuse a model or material file of an older schema version instead of
         migrating it in memory with a warning (ADR 0056).
+    on_warning : callable, optional
+        Called during the run with the text of a warning that may be a reason to stop it: sizes
+        that ask for very many cells, before the mesh is made. The other warnings are in the
+        report, and ``progress`` receives them all.
 
     Returns
     -------
@@ -468,7 +473,9 @@ def run(
             reader=document_reader(strict=strict),
             catalog=EntryPointPhysicsCatalog(),
             materials=_material_library(model_file, material_folders, strict=strict),
-            mesher=GmshMesher(),
+            mesher=GmshMesher(
+                progress if on_warning is None else _WarningsAtOnce(progress, on_warning)
+            ),
             solver=FenicsxSolverBackend(progress),
             manifest_writer=JsonManifestWriter(),
             core_version=__version__,
@@ -478,6 +485,21 @@ def run(
             table_writer=CsvTableWriter(),
             provenance=PackageProvenance(),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class _WarningsAtOnce:
+    """A reporter that also gives the text of each warning to a function."""
+
+    inner: ProgressReporter | None
+    tell: Callable[[str], None]
+
+    def emit(self, event: str, data: Mapping[str, Any]) -> None:
+        """Pass the event on, and its text if it is a warning."""
+        if self.inner is not None:
+            self.inner.emit(event, data)
+        if event == "warning":
+            self.tell(str(data["message"]))
 
 
 def progress_stream(stream: TextIO) -> ProgressReporter:
@@ -697,7 +719,7 @@ def sweep(
                 reader=reader,
                 catalog=catalog,
                 materials=library,
-                mesher=GmshMesher(),
+                mesher=GmshMesher(scoped),
                 solver=FenicsxSolverBackend(scoped),
                 manifest_writer=JsonManifestWriter(),
                 core_version=__version__,

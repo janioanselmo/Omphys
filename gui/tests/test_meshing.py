@@ -8,7 +8,15 @@ import pytest
 
 from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.geometry import set_source
-from omphys_gui.model.meshing import BY_HAND, MeshChoice, MeshFacts, choice, choose, first_size
+from omphys_gui.model.meshing import (
+    BY_HAND,
+    MANY_CELLS,
+    MeshChoice,
+    MeshFacts,
+    choice,
+    choose,
+    first_size,
+)
 
 
 def test_a_new_model_begins_at_normal() -> None:
@@ -76,3 +84,9 @@ def test_the_facts_of_a_mesh() -> None:
 def test_a_solid_of_degree_1_is_told_with_a_level(mesh: str, physics: str, told: bool) -> None:
     document = ModelDocument(f"mesh: {mesh}\nphysics: {physics}\n")
     assert choice(document).stiff_solid is told
+
+
+def test_the_window_asks_from_the_number_that_a_run_warns() -> None:
+    from omphys.application.use_cases import mesh_levels
+
+    assert MANY_CELLS == mesh_levels.MANY_CELLS

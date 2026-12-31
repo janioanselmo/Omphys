@@ -7,11 +7,14 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Protocol
 
+from omphys.application.ports.progress import NullProgress, ProgressReporter
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
+from omphys.application.use_cases.mesh_levels import many_cells_warning
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.cad import GmshCadMesher
 from omphys.infrastructure.gmsh.common import GmshPlan, build_mesh, model_tags, optimizable
 from omphys.infrastructure.gmsh.csg import GmshCsgMesher
+from omphys.infrastructure.gmsh.estimate import cells_told_to
 from omphys.infrastructure.gmsh.freecad import GmshFreeCadMesher
 from omphys.infrastructure.gmsh.locations import SOURCE
 from omphys.infrastructure.gmsh.meshfile import GmshMeshFileReader
@@ -27,7 +30,16 @@ class GmshMesher:
     ``source.cad`` naming STL files (``.stl``) goes to the STL mesher; a
     ready-made Gmsh mesh (``source.mesh``) is read as it is. The mesh carries
     ``base_dir`` (the model file's folder), for relative paths in physics settings.
+
+    Parameters
+    ----------
+    progress : ProgressReporter, optional
+        Receives a ``warning`` before the mesh is made, when its sizes ask for very many cells.
+        Under MPI only the process that meshes sends it.
     """
+
+    def __init__(self, progress: ProgressReporter | None = None) -> None:
+        self._progress = progress if progress is not None else NullProgress()
 
     def mesh(
         self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
@@ -45,7 +57,13 @@ class GmshMesher:
         self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
     ) -> MeshedGeometry:
         """Pick the builder and mesh."""
-        return builder_for(source).mesh(model, source, base_dir)
+
+        def tell(cells: int) -> None:
+            if many := many_cells_warning(cells, level=model.mesh.level is not None):
+                self._progress.emit("warning", {"message": many})
+
+        with cells_told_to(tell):
+            return builder_for(source).mesh(model, source, base_dir)
 
 
 class GmshBuilder(Protocol):

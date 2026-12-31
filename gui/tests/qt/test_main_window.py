@@ -160,3 +160,10 @@ def _last_drawn(image: QImage, width: int) -> int:
     return max(
         x for x in range(width) for y in range(image.height()) if image.pixel(x, y) != blank
     )
+
+
+def test_opening_says_which_comments_an_edit_may_lose(window: MainWindow, tmp_path: Path) -> None:
+    path = tmp_path / "model.yaml"
+    path.write_text("name: a\nparameters: {x: 1 mm,  # one\n  y: 2 mm}\n", encoding="utf-8")
+    assert window.open_file(path)
+    assert "the comments of the lines 2;" in window.log.toPlainText()

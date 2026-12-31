@@ -99,6 +99,9 @@ def test_validate_prints_warnings_with_an_ok_model(tmp_path: Path) -> None:
 
 
 class FakeMesher:
+    def __init__(self, progress: object = None) -> None:
+        self.progress = progress
+
     def mesh(
         self, model: SimulationModel, source: Mapping[str, Any] | None, base_dir: Path
     ) -> MeshedGeometry:
