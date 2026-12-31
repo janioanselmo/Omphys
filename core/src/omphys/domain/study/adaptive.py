@@ -52,7 +52,7 @@ MIN_FRACTION = 1e-10
 """Default smallest step, as a fraction of the duration of the span."""
 
 MIN_ROUNDED = 8
-"""Smallest step, whatever the settings, in units of the last digit of the latest time.
+"""Smallest step, whatever the settings, in units of the last digit of the present time.
 
 Below a few of them the end of the step is the instant it starts from, or its halves are not
 halves: the run would divide by zero, or go on without moving.
@@ -214,9 +214,9 @@ class StepController:
         Output interval (``span.step``), in s; sets the default first step.
     duration : float
         Duration of the span, in s; sets the default smallest step.
-    latest : float, optional
-        Largest absolute time of the span, in s: the digits of the time that a step must not fall
-        below (:data:`MIN_ROUNDED`). By default ``duration``, for a span that starts at 0 s.
+    start : float, optional
+        Start of the span, in s. With the time that passes, it says how small a step the digits
+        of the time allow (:data:`MIN_ROUNDED`).
 
     Notes
     -----
@@ -231,7 +231,7 @@ class StepController:
         settings: AdaptiveStepping,
         interval: float,
         duration: float,
-        latest: float | None = None,
+        start: float = 0.0,
     ) -> None:
         """Start with the first step of ``settings``."""
         self.tolerance = settings.tolerance
@@ -240,11 +240,9 @@ class StepController:
         """Absolute tolerance in SI units of the field (0: relative only)."""
         low = settings.min_step.si_value if settings.min_step is not None else None
         high = settings.max_step.si_value if settings.max_step is not None else None
-        allowed = low if low is not None else MIN_FRACTION * duration
-        rounded = MIN_ROUNDED * math.ulp(duration if latest is None else latest)
-        self.min_step = max(allowed, rounded)
-        self._by_rounding = rounded > allowed
+        self._allowed = low if low is not None else MIN_FRACTION * duration
         self._by_default = low is None
+        self._rounded = MIN_ROUNDED * math.ulp(start)
         self.max_step = high if high is not None else math.inf
         initial = (
             settings.initial_step.si_value
@@ -259,6 +257,15 @@ class StepController:
         self._whole = 0.0  # length of the last step proposed, as rounded; 0 if cut or stretched
 
     @property
+    def min_step(self) -> float:
+        """Smallest step allowed at the present time, in s.
+
+        The digits of the time count where it is, not at the end of the span: a stiff problem
+        over 1e11 s starts with steps of 1e-6 s.
+        """
+        return max(self._allowed, self._rounded)
+
+    @property
     def exhausted(self) -> bool:
         """Whether the step has fallen below the smallest allowed."""
         return self.step < self.min_step
@@ -266,8 +273,7 @@ class StepController:
     @classmethod
     def over(cls, settings: AdaptiveStepping, span: TimeSpan) -> StepController:
         """Return the controller of the steps of ``span``."""
-        latest = max(abs(span.start.si_value), abs(span.end.si_value))
-        return cls(settings, span.step.si_value, span.duration, latest)
+        return cls(settings, span.step.si_value, span.duration, span.start.si_value)
 
     def why_stopped(self, now: float, *, failure: object = None, error: float = math.nan) -> str:
         """Say why the run stops at ``now`` (s), once :attr:`exhausted`, and what to do.
@@ -281,7 +287,7 @@ class StepController:
         error : float, optional
             The error estimate of the last step (:meth:`relative_error`), if it was solved.
         """
-        if self._by_rounding:
+        if self._rounded > self._allowed:
             limit = f"{self.min_step:g} s, what the rounding of the time allows"
         elif self._by_default:
             limit = f"{self.min_step:g} s, {MIN_FRACTION:g} of the span"
@@ -309,7 +315,8 @@ class StepController:
         if following < len(self._land_on) and self._land_on[following] < target - self._same:
             target = self._land_on[following]
         remaining = target - now
-        step = self.step
+        self._rounded = MIN_ROUNDED * math.ulp(now)
+        self.step = step = max(self.step, self._rounded)
         self._whole = 0.0
         if remaining <= step * (1 + _SLIVER):
             return target
