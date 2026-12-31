@@ -283,15 +283,14 @@ def test_the_smallest_step_moves_the_time_and_so_do_its_halves() -> None:
     assert now < now + (new - now) / 2 < new
     c.fail(new - now)
     assert c.exhausted
-    assert "the rounding of the time" in c.refusal(now, failure="why")
+    assert "the rounding of the time" in c.why_stopped(now, failure="why")
 
 
-def test_refusal_says_where_the_limit_comes_from() -> None:
-    assert (
-        "min_step (1e-09 s, 1e-10 of the span by default) at t = 2 s after a failed solve: why"
-        in (controller().refusal(2.0, failure="why"))
+def test_it_says_where_the_limit_comes_from() -> None:
+    assert "min_step (1e-09 s, 1e-10 of the span) at t = 2 s after a failed solve: why" in (
+        controller().why_stopped(2.0, failure="why")
     )
-    said = controller(min_step="1 ms").refusal(2.0, error=0.5)
+    said = controller(min_step="1 ms").why_stopped(2.0, error=0.5)
     assert "min_step (0.001 s) at t = 2 s: the error estimate 0.5 stays above" in said
     assert "absolute_tolerance" in said
 

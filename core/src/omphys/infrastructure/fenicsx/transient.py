@@ -1140,7 +1140,7 @@ def _march_adaptive(
                     controller.step = controller.min_step
                     continue
                 if controller.exhausted:
-                    msg = controller.refusal(now, failure=error)
+                    msg = controller.why_stopped(now, failure=error)
                     raise SimulationError(msg, error.location) from error
                 continue
             fine = values()
@@ -1169,7 +1169,7 @@ def _march_adaptive(
                 continue
             restore(state, start)
             if controller.exhausted:
-                msg = controller.refusal(now, error=error_estimate)
+                msg = controller.why_stopped(now, error=error_estimate)
                 raise SimulationError(msg)
         if window is not None or target not in outputs:  # written by the window, or an event's
             continue
@@ -2499,7 +2499,7 @@ def _march_second_order(
                 _restore_totals(stepper, totals)
                 controller.fail(dt)
                 if controller.exhausted:
-                    msg = controller.refusal(now, failure=error)
+                    msg = controller.why_stopped(now, failure=error)
                     raise SimulationError(msg, error.location) from error
                 continue
             change = stepper.acceleration.x.array[:owned] - start[2][:owned]
@@ -2532,7 +2532,7 @@ def _march_second_order(
                 f.x.array[:] = values
             _restore_totals(stepper, totals)
             if controller.exhausted:
-                msg = controller.refusal(now, error=estimate)
+                msg = controller.why_stopped(now, error=estimate)
                 raise SimulationError(msg)
         if window is not None:  # it has written the instants
             continue

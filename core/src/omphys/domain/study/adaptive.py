@@ -243,13 +243,8 @@ class StepController:
         allowed = low if low is not None else MIN_FRACTION * duration
         rounded = MIN_ROUNDED * math.ulp(duration if latest is None else latest)
         self.min_step = max(allowed, rounded)
-        self._limit = (
-            "what the rounding of the time allows"
-            if rounded > allowed
-            else ""
-            if low is not None
-            else f"{MIN_FRACTION:g} of the span by default"
-        )
+        self._by_rounding = rounded > allowed
+        self._by_default = low is None
         self.max_step = high if high is not None else math.inf
         initial = (
             settings.initial_step.si_value
@@ -274,7 +269,7 @@ class StepController:
         latest = max(abs(span.start.si_value), abs(span.end.si_value))
         return cls(settings, span.step.si_value, span.duration, latest)
 
-    def refusal(self, now: float, *, failure: object = None, error: float = math.nan) -> str:
+    def why_stopped(self, now: float, *, failure: object = None, error: float = math.nan) -> str:
         """Say why the run stops at ``now`` (s), once :attr:`exhausted`, and what to do.
 
         Parameters
@@ -286,7 +281,12 @@ class StepController:
         error : float, optional
             The error estimate of the last step (:meth:`relative_error`), if it was solved.
         """
-        limit = f"{self.min_step:g} s" + (f", {self._limit}" if self._limit else "")
+        if self._by_rounding:
+            limit = f"{self.min_step:g} s, what the rounding of the time allows"
+        elif self._by_default:
+            limit = f"{self.min_step:g} s, {MIN_FRACTION:g} of the span"
+        else:
+            limit = f"{self.min_step:g} s"
         said = f"adaptive time step fell below min_step ({limit}) at t = {now:g} s"
         if failure is not None:
             return f"{said} after a failed solve: {failure}"

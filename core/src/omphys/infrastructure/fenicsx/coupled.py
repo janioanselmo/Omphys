@@ -2986,7 +2986,7 @@ def _march_adaptive(
                         controller.step = controller.min_step
                         continue
                     if controller.exhausted:
-                        msg = controller.refusal(now, failure=error)
+                        msg = controller.why_stopped(now, failure=error)
                         raise SimulationError(msg, error.location) from error
                     continue
                 if rescue:
@@ -3034,7 +3034,7 @@ def _march_adaptive(
                     continue
                 restore(start)
                 if controller.exhausted:
-                    msg = controller.refusal(now, error=error_estimate)
+                    msg = controller.why_stopped(now, error=error_estimate)
                     raise SimulationError(msg)
             if number % step.output_every == 0 or number == last:
                 write(target)
