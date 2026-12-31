@@ -52,6 +52,7 @@ from omphys.application.dto.selectors import (
     LineSelector,
     PlaneSelector,
     check_selector,
+    check_selectors,
 )
 from omphys.application.ports.documents import Location
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
@@ -65,6 +66,7 @@ from omphys.infrastructure.gmsh.cad import (
     _select,
     describe,
     refuse_unmatched,
+    selectors_by_name,
 )
 from omphys.infrastructure.gmsh.common import (
     GEOMETRIC_ORDER,
@@ -172,6 +174,12 @@ def parse_stl_source(
         msg = "geometry.source.unit is required for STL files, which carry no unit (e.g. mm)"
         raise SimulationError(msg, (*SOURCE, "unit"))
     scale = meters(f"1 {spec.unit}", (*SOURCE, "unit"))
+    for what, declared, given in (
+        ("regions", model.geometry.region_names, spec.regions),
+        ("boundaries", outer_boundary_names(model), spec.boundaries),
+        ("interfaces", model.geometry.interface_names, spec.interfaces),
+    ):
+        check_declared(what, declared, given)
     for what, selectors in (
         ("regions", spec.regions),
         ("boundaries", spec.boundaries),
@@ -179,6 +187,7 @@ def parse_stl_source(
     ):
         for name, selector in selectors.items():
             check_selector(selector, space, (*SOURCE, what, name))
+    angle = _angle(spec.feature_angle)
     paths = []
     for index, name in enumerate(spec.cad):
         path = Path(name)
@@ -188,13 +197,32 @@ def parse_stl_source(
             msg = f"geometry.source.cad: file not found: {path}"
             raise MissingFileError(msg, in_source(source, "cad", index))
         paths.append(path)
-    for what, declared, given in (
-        ("regions", model.geometry.region_names, spec.regions),
-        ("boundaries", outer_boundary_names(model), spec.boundaries),
-        ("interfaces", model.geometry.interface_names, spec.interfaces),
-    ):
-        check_declared(what, declared, given)
-    return StlFiles(spec, tuple(paths), scale, _angle(spec.feature_angle))
+    return StlFiles(spec, tuple(paths), scale, angle)
+
+
+def _check_places(model: SimulationModel, spec: StlSource) -> None:
+    """Raise unless the selectors have lengths and no two of them take the same."""
+    blocks = selectors_by_name(model, spec.regions, spec.boundaries, spec.interfaces)
+    check_selectors(blocks, model.geometry.space)
+
+
+def _refuse_face_names(model: SimulationModel, spec: StlSource) -> None:
+    """Raise if a boundary or an interface is taken by name, also by its own.
+
+    Raises
+    ------
+    SimulationError
+        The faces of an STL file have no names.
+    """
+    blocks = selectors_by_name(model, {}, spec.boundaries, spec.interfaces)
+    for what, singular in (("boundaries", "boundary"), ("interfaces", "interface")):
+        for name, selector in blocks[what].items():
+            if isinstance(selector, str | list):
+                msg = (
+                    f"{singular} {name}: no STL face matches {describe(selector)!r} "
+                    "(STL faces have no names: select them with plane or box)"
+                )
+                raise SimulationError(msg, (*SOURCE, what, name))
 
 
 # --- Reading -----------------------------------------------------------------------------------
@@ -989,7 +1017,12 @@ class GmshStlMesher:
         if source is None:  # pragma: no cover - GmshMesher dispatches on "cad"
             msg = "geometry.source is required"
             raise SimulationError(msg)
-        stl = parse_stl_source(model, source, base_dir)
+        try:
+            stl = parse_stl_source(model, source, base_dir)
+        except MissingFileError:
+            _check_places(model, StlSource.model_validate(source))
+            raise
+        _check_places(model, stl.spec)
         check_mesh_settings(model)
         if model.mesh.geometric_order != 1:
             msg = (
@@ -1001,6 +1034,7 @@ class GmshStlMesher:
         restricted = {
             name: (*_sides_of(model, name), interface_tags[name]) for name in stl.spec.interfaces
         }
+        _refuse_face_names(model, stl.spec)
 
         def build(gmsh: Any, generate: int) -> dict[str, Any]:
             geometry = load(stl, source)

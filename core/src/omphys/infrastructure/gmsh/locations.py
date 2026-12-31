@@ -16,7 +16,8 @@ from pydantic import ValidationError
 
 from omphys.application.dto.quantities import meters as meters
 from omphys.application.dto.selectors import SOURCE as SOURCE
-from omphys.application.ports.documents import Location
+from omphys.application.dto.selectors import read_place
+from omphys.application.ports.documents import Location, dotted
 from omphys.application.ports.simulation import SimulationError
 
 _MISSING = object()
@@ -55,6 +56,8 @@ def malformed(error: ValidationError, source: Mapping[str, Any]) -> SimulationEr
     the whole mistake.
     """
     first = error.errors()[0]
+    if place := _misplaced(source, first["loc"]):
+        return place
     location = SOURCE
     value: Any = source
     alternatives = False
@@ -66,8 +69,24 @@ def malformed(error: ValidationError, source: Mapping[str, Any]) -> SimulationEr
             location = (*location, part)
         else:
             alternatives = True
-    where = "".join(f".{p}" for p in first["loc"])
-    return SimulationError(f"geometry.source{where}: {first['msg']}", location)
+    return SimulationError(f"{dotted(location)}: {first['msg']}", location)
+
+
+def _misplaced(source: Mapping[str, Any], at: tuple[int | str, ...]) -> SimulationError | None:
+    """Say what is wrong in a selector by place, which Pydantic reports for each kind of them."""
+    if len(at) < 2 or not {"cad", "freecad", "mesh"} & set(source):
+        return None
+    what, name = at[:2]
+    value = _child(_child(source, what), name)
+    if what not in ("regions", "boundaries", "interfaces") or not isinstance(value, Mapping):
+        return None
+    where: Location = (*SOURCE, what, name)
+    try:
+        read_place(value, where)
+    except SimulationError as error:
+        return error
+    msg = f"{dotted(where)}: {next(iter(value))} is not for {what} here; use names"
+    return SimulationError(f"{msg} or box" if "cad" in source else msg, where)
 
 
 def names_location(block: Location, missing: Collection[str], extra: Collection[str]) -> Location:
