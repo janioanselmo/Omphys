@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -368,10 +368,8 @@ class FenicsxSolverBackend:
         SimulationError
             If a feature is not supported yet, or PETSc fails.
         """
-        try:
+        with suppress(ImportError):  # said below, after what is wrong with the model
             start_engine()
-        except ImportError as error:
-            raise engine_missing(error) from error
 
         def solve() -> SolveResult:
             if model.mesh.adaptive is not None:  # ADR 0062
