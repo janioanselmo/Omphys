@@ -57,6 +57,9 @@ _TURNED = "2d_axisymmetric"
 _TURNED_AXES = ("r", "z", "\N{GREEK SMALL LETTER THETA}")
 """Of half a section, which has the radius along x of its files and the axis along y."""
 
+_BOXES = ("interval", "rectangle", "box")
+_BOX_SIDES = tuple(f"{axis}{end}" for axis in AXES for end in ("min", "max"))
+
 
 @dataclass(frozen=True, slots=True)
 class Frame:
@@ -230,6 +233,25 @@ class RunResults:
         if len(steps) > 1:
             where.append(tr("step {0}").format(field.step))
         return f"{text} ({', '.join(where)})" if where else text
+
+    def plain_sides(self, field: ResultField) -> dict[str, tuple[str, ...]]:
+        """Return the boundaries that are whole sides of the box around a field, by their names.
+
+        The files of a run do not say where its boundaries are. The model that the manifest keeps
+        does for an interval, a rectangle or a box, whose sides (``xmin``) are where the geometry
+        ends; for any other geometry, and for a physics of a part of it, there are none.
+        """
+        kept = _mapping(_mapping(self.manifest.get("model")).get("content"))
+        source = _mapping(_mapping(kept.get("geometry")).get("source"))
+        physics = _mapping(_mapping(kept.get("physics")).get(field.physics))
+        if source.get("primitive") not in _BOXES or not physics or physics.get("regions"):
+            return {}
+        found = {}
+        for name, value in _mapping(source.get("sides")).items():
+            sides = (value,) if isinstance(value, str) else tuple(value or ())
+            if sides and all(side in _BOX_SIDES for side in sides):
+                found[str(name)] = sides
+        return found
 
     def displacement_for(self, field: ResultField) -> ResultField | None:
         """Return the displacement that can deform the geometry a field is shown on.
@@ -573,6 +595,23 @@ def missing_files(frame: Frame) -> tuple[Path, ...]:
         return ()
     pieces = (frame.file.parent / str(p.get("Source")) for p in _parse(frame.file).iter("Piece"))
     return tuple(piece for piece in pieces if not piece.is_file())
+
+
+def bytes_of(field: ResultField) -> int:
+    """Return about how many bytes the files of all the instants of a field have.
+
+    By those of the last one, so as not to look at thousands of files.
+    """
+    frame = field.frames[-1]
+    try:
+        files = [frame.file]
+        if frame.file.suffix == ".pvtu":
+            files = [
+                frame.file.parent / str(p.get("Source")) for p in _parse(frame.file).iter("Piece")
+            ]
+        return len(field.frames) * sum(file.stat().st_size for file in files)
+    except (OSError, ResultsError):
+        return 0  # reading it says what is wrong
 
 
 def _array(file: Path) -> tuple[str, int]:
