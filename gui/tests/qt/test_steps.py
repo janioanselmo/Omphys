@@ -136,7 +136,7 @@ def test_the_buttons_of_the_steps_add_all_that_the_whole_menu_does(window: MainW
     placed = {b for rows in STEP_BUTTONS.values() for row in rows for b in row} - {MORE}
     placed |= {block for blocks in STEP_MORE.values() for block in blocks}
     menu = QMenu()
-    window.model_panel.fill_menu(menu)
+    window.add_menus.fill(menu)
     catalog = window.add_menus._catalog()
     assert catalog is not None
     kinds = {entry.block for entry in everything(catalog, window.document.data)}

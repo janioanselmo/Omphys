@@ -1925,5 +1925,8 @@
   "Compare with an e&xpected value": "Comparar com va&lor esperado",
   "Compare with an expected value": "Comparar com valor esperado",
   "Compare the result with a value or a formula that you know": "Comparar o resultado com um valor ou uma fórmula que você conhece",
-  "Expected value": "Valor esperado"
+  "Expected value": "Valor esperado",
+  "Dupl&icate": "Dupl&icar",
+  "Add another like it, to be changed": "Adicionar outro igual, para mudar",
+  "Duplicated {0}": "Duplicado: {0}"
 }

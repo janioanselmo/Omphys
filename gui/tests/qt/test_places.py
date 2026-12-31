@@ -200,3 +200,42 @@ def test_add_has_a_plus_and_opens_the_search(window: MainWindow) -> None:
     assert button.icon().pixmap(16).toImage() == icon("add").pixmap(16).toImage()
     button.click()
     assert asked
+
+
+# ------------------------------------------------------- the menu of an item of the tree
+def _offered(window: MainWindow) -> list[str]:
+    menu = QMenu()
+    window.model_panel.fill_context(menu)
+    return [a.text().replace("&", "") for a in menu.actions() if not a.isSeparator()]
+
+
+def test_a_right_click_offers_only_what_fits_the_item(window: MainWindow) -> None:
+    window.select_path(("physics", "heat"))
+    adds = ["Add a boundary condition", "Add a source"]
+    assert _offered(window) == [*adds, "Duplicate", "Rename...", "Remove"]
+    window.select_path(("physics", "heat", "boundary_conditions", 0))
+    assert _offered(window) == ["Duplicate", "Move down", "Remove"]
+    window.select_path(("materials",))
+    assert _offered(window) == ["Add a material"]
+    window.select_path(("geometry",))
+    assert _offered(window) == ["Add to the geometry"]
+    window.select_path(("mesh",))
+    assert _offered(window) == []
+    window.select_path(())
+    assert "Physics" in _offered(window)
+
+
+def test_a_condition_is_duplicated_with_its_values_and_no_place(window: MainWindow) -> None:
+    path = ("physics", "heat", "boundary_conditions")
+    before = window.document.value(path)
+    count, first = len(before), dict(before[0])
+    text = window.document.text
+    window.select_path((*path, 0))
+    window.tree.setFocus()
+    QTest.keyClick(window.tree, Qt.Key.Key_D, Qt.KeyboardModifier.ControlModifier)
+    assert window.selected_path == (*path, 1)
+    after = window.document.value(path)
+    assert len(after) == count + 1 and dict(after[0]) == first
+    assert dict(after[1]) == {**first, "boundaries": []}
+    window.undo()
+    assert window.document.text == text

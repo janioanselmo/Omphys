@@ -1156,6 +1156,47 @@ def can_remove(path: KeyPath) -> bool:
     return len(path) == 4 and path[2] in _LISTS.get(str(path[0]), ())
 
 
+def can_duplicate(path: KeyPath) -> bool:
+    """Whether another node like this one can be made: any that has a name or is in a list."""
+    return can_remove(path) and len(path) > 1 and path[:-1] != INTERFACES
+
+
+def duplicate(document: ModelDocument, path: KeyPath) -> KeyPath:
+    """Write a copy of a node beside it; return its place.
+
+    The copy of a condition, a source or a material has no place in the geometry yet: two on
+    the same one would be a mistake, and another place is what a copy is for.
+    """
+    if views.is_view(path):
+        return views.duplicate(document, path)
+    copy = _copied(document.value(path))
+    if isinstance(copy, CommentedMap) and (path[:1] == MATERIALS or path[2:3] in _PLACED):
+        for key in ("boundaries", "regions"):
+            if key in copy:
+                copy[key] = flow([])
+    if not isinstance(path[-1], int):
+        return _add(document, path[:-1], str(path[-1]), copy)
+    new = _append(document, path[:-1], copy)
+    document.move(new, path[-1] + 1 - int(new[-1]))
+    return (*path[:-1], path[-1] + 1)
+
+
+_PLACED = ((CONDITIONS,), (SOURCES,))
+
+
+def _copied(value: Any) -> Any:
+    """Return a copy without its comments, which speak of the original, in the same layout."""
+    if isinstance(value, Mapping):
+        new: Any = CommentedMap((key, _copied(item)) for key, item in value.items())
+    elif isinstance(value, Sequence) and not isinstance(value, str):
+        new = CommentedSeq(_copied(item) for item in value)
+    else:
+        return value
+    if isinstance(value, CommentedMap | CommentedSeq) and value.fa.flow_style():
+        new.fa.set_flow_style()
+    return new
+
+
 def can_move(data: Any, path: KeyPath, offset: int) -> bool:
     """Whether a condition, a source, a step or a view has a place that far down (or up)."""
     if views.is_view(path):

@@ -360,6 +360,7 @@ class MainWindow(QMainWindow):
         self.model_panel = ModelPanel(self.tree, self.add_menus, self.geometry_menu, self)
         self.model_panel.rename_requested.connect(self.rename_selected)
         self.model_panel.remove_requested.connect(self.remove_selected)
+        self.model_panel.duplicate_requested.connect(self.duplicate_selected)
         self.model_panel.move_requested.connect(self.move_selected)
 
         self.settings = SettingsPanel(self)
@@ -1256,6 +1257,7 @@ class MainWindow(QMainWindow):
         self.model_panel.enable(
             rename=in_geometry or nodes.can_rename(path),
             remove=in_geometry or nodes.can_remove(path),
+            duplicate=nodes.can_duplicate(path),
             up=nodes.can_move(self._document.data, path, -1),
             down=nodes.can_move(self._document.data, path, 1),
         )
@@ -1597,7 +1599,10 @@ class MainWindow(QMainWindow):
         edit_menu.addSeparator()
         panel = self.model_panel
         edit_menu.addActions(
-            [panel.up_action, panel.down_action, panel.rename_action, panel.remove_action]
+            [
+                *(panel.up_action, panel.down_action, panel.duplicate_action),
+                *(panel.rename_action, panel.remove_action),
+            ]
         )
         import_action = QAction(icon("geometry"), self.tr("&Import geometry file..."), self)
         import_action.setShortcut(QKeySequence("Ctrl+I"))
@@ -2298,6 +2303,17 @@ class MainWindow(QMainWindow):
             else self.tr("Moved the view {0} {1}").format(path[1], way)
         )
         return self._build(lambda: nodes.move(self._document, path, offset), said)
+
+    def duplicate_selected(self) -> bool:
+        """Add another node like the one selected, and select it."""
+        path = self._selected or ()
+        if not nodes.can_duplicate(path):
+            return False
+        node = find(self._nodes, path)
+        label = node.label if node is not None else str(path[-1])
+        return self._build(
+            lambda: nodes.duplicate(self._document, path), self.tr("Duplicated {0}").format(label)
+        )
 
     def remove_selected(self) -> bool:
         """Remove the selected node; what names it stays, and the check marks it."""

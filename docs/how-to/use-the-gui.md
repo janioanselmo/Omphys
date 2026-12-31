@@ -109,7 +109,7 @@ Up to version 1.4 the window had other menus. Where each command is now:
 | --- | --- |
 | *Model → Search...* | *Add* in the bar of actions, or *Edit → Add → Search...* (Ctrl+K) |
 | *Model → Material, Physics, Study...* | the buttons of the step, or *Edit → Add* |
-| *Model → Move up, Move down, Rename..., Remove* | above the tree, or *Edit* |
+| *Model → Move up, Move down, Rename..., Remove* | above the tree, *Edit*, or a right click on the item |
 | *Geometry → Import, Primitive, Add shape...* | *Add geometry* in the step *Geometry*, or *Edit → Geometry* |
 | *Geometry → Update preview* | above the view, or *Edit → Geometry* (F6) |
 | the whole tree | *View → Whole model tree* |
@@ -208,8 +208,9 @@ report with the views you saved. More:
 ## Build the model
 
 The buttons above the tree offer, for the step you are in, what the installed modules have for the
-model as it is; *Edit → Add* and a right-click on the tree (or the menu key) offer everything that
-fits the model. What you add gets a free name, its form opens, and the first field that must be filled in has the keyboard.
+model as it is; *Edit → Add* offers everything that fits the model. A right-click on an item of the tree (or the menu
+key) offers only what fits it: a condition or a source for a physics, a step for a study, and to
+duplicate, rename, move or remove the item. What you add gets a free name, its form opens, and the first field that must be filled in has the keyboard.
 
 *Add*, in the bar of actions (Ctrl+K), finds the same by typing: the title, the name in the model file, a usual
 word for it (`voltage`, `fan`, `stress`), the area of science (`heat`, `electromagnetics`...), the kind
@@ -291,6 +292,8 @@ lists too, but `0,5` could be one number or two: it stays as typed, and the mess
 - **Move up, Move down** (Alt+Up, Alt+Down, or the arrows above the tree) change the place of a
   condition, a source or a study step. Steps are solved in their order. The comments at its lines
   go with it.
+- **Duplicate** (Ctrl+D) adds another like the item selected, with its values. The copy of a condition,
+  a source or a material has no boundary or region yet: choose where it goes.
 - **Rename** (F2, or the pencil above the tree) renames a material, a physics, a study, a coupling, a constraint, an event, a
   region integral or an interface of a co-simulation, and the steps, couplings, events and
   other places that name it, but not the patterns in

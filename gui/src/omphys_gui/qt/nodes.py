@@ -137,6 +137,23 @@ class AddMenus(QObject):
                     menu, self.name_of(block), block, partial(self._offered, catalog, data, block)
                 )
 
+    @property
+    def selected(self) -> KeyPath | None:
+        """The node selected in the tree."""
+        return self._selected()
+
+    def fill_one(self, menu: QMenu, text: str, block: str) -> None:
+        """Put in a menu what can be added of one kind, in a menu of its own if it is a list."""
+        if block == PARAMETERS:
+            menu.addAction(self._parameter(menu))
+            return
+        inner = self._menu(menu, text, block)
+        inner.aboutToShow.connect(partial(self.fill_with, inner, (block,)))
+
+    def submenu(self, menu: QMenu, text: str, block: str) -> QMenu:
+        """Put in a menu another one, with the icon of a kind of node."""
+        return self._menu(menu, text, block)
+
     def lacking(self, block: str) -> str:
         """Say what to select before adding something of a kind, or nothing."""
         data, selected = self._data(), self._selected() or ()
@@ -253,6 +270,14 @@ class AddMenus(QObject):
         self.add_requested.emit(block, offer)
 
 
+_CHILDREN: Mapping[tuple[str, ...], tuple[str, ...]] = {
+    ("physics", "*"): (CONDITIONS, SOURCES),
+    ("studies", "*"): (STEPS,),
+    **{(section,): (section,) for section in ("materials", "physics", "studies", *ENTRIES)},
+    **{(block,): (block,) for block in (OUTPUT, CO_SIMULATION, PARAMETERS)},
+}
+"""What goes under a node of the tree: an entry (``*``) of a section, or a section."""
+
 MORE = "more"
 """A button of a step for several kinds of node, less used."""
 
@@ -287,6 +312,8 @@ class ModelPanel(QWidget):
 
     Signals
     -------
+    duplicate_requested()
+        Add another node like the selected one.
     rename_requested()
         Rename the selected node.
     remove_requested()
@@ -296,6 +323,7 @@ class ModelPanel(QWidget):
     """
 
     move_requested = Signal(int)
+    duplicate_requested = Signal()
     rename_requested = Signal()
     remove_requested = Signal()
 
@@ -325,6 +353,12 @@ class ModelPanel(QWidget):
         self.rename_action = QAction(self.tr("Re&name..."), tree)
         self.rename_action.setShortcut(Qt.Key.Key_F2)
         self.rename_action.triggered.connect(lambda _checked=False: self.rename_requested.emit())
+        self.duplicate_action = QAction(self.tr("Dupl&icate"), tree)
+        self.duplicate_action.setShortcut(QKeySequence("Ctrl+D"))
+        self.duplicate_action.setToolTip(self.tr("Add another like it, to be changed"))
+        self.duplicate_action.triggered.connect(
+            lambda _checked=False: self.duplicate_requested.emit()
+        )
         self.remove_action = QAction(self.tr("Remo&ve"), tree)
         self.remove_action.setShortcut(Qt.Key.Key_Delete)
         self.remove_action.triggered.connect(lambda _checked=False: self.remove_requested.emit())
@@ -334,7 +368,10 @@ class ModelPanel(QWidget):
         self.down_action = QAction(self.tr("Move &down"), tree)
         self.down_action.setShortcut(QKeySequence("Alt+Down"))
         self.down_action.triggered.connect(lambda _checked=False: self.move_requested.emit(1))
-        for action in (self.up_action, self.down_action, self.rename_action, self.remove_action):
+        for action in (
+            *(self.up_action, self.down_action, self.duplicate_action),
+            *(self.rename_action, self.remove_action),
+        ):
             action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
             tree.addAction(action)
         self.rename_button = icon_button(
@@ -412,8 +449,9 @@ class ModelPanel(QWidget):
             rows.addLayout(row)
         return page, buttons
 
-    def _adder(self, block: str, step: Step, page: QWidget) -> QToolButton:
-        text, name = {
+    def _words(self, block: str) -> tuple[str, str]:
+        """Return what the button that adds a kind of node says, and what it does."""
+        words = {
             "geometry": (self.tr("Add geometry"), self.tr("Add to the geometry")),
             PARAMETERS: (self.tr("Add parameter"), self.tr("Add a parameter")),
             "materials": (self.tr("Add material"), self.tr("Add a material")),
@@ -430,7 +468,12 @@ class ModelPanel(QWidget):
                 self.tr("Compare the result with a value or a formula that you know"),
             ),
             MORE: (self.tr("More"), self.tr("Add something less used")),
-        }[block]
+        }
+        name = self._menus.name_of(block).replace("&", "") if block not in words else ""
+        return words.get(block, (name, name))
+
+    def _adder(self, block: str, step: Step, page: QWidget) -> QToolButton:
+        text, name = self._words(block)
         button = QToolButton(page)
         button.setText(text)
         button.setIcon(icon("add"))
@@ -476,25 +519,48 @@ class ModelPanel(QWidget):
         button.clicked.connect(action.trigger)
         return button
 
-    def enable(self, *, rename: bool, remove: bool, up: bool = False, down: bool = False) -> None:
+    def enable(
+        self,
+        *,
+        rename: bool,
+        remove: bool,
+        duplicate: bool = False,
+        up: bool = False,
+        down: bool = False,
+    ) -> None:
         """Say what can be done with the selected node."""
         self._enable_buttons()
         self.up_action.setEnabled(up)
         self.up_button.setEnabled(up)
         self.down_action.setEnabled(down)
         self.down_button.setEnabled(down)
+        self.duplicate_action.setEnabled(duplicate)
         self.rename_action.setEnabled(rename)
         self.rename_button.setEnabled(rename)
         self.remove_action.setEnabled(remove)
         self.remove_button.setEnabled(remove)
 
-    def fill_menu(self, menu: QMenu) -> None:
-        """Put in a menu all that can be done with the selected node."""
+    def fill_context(self, menu: QMenu) -> None:
+        """Put in a menu what can be done with the selected node, and nothing that cannot."""
         menu.clear()
-        self._menus.fill(menu)
+        path = self._menus.selected
+        if path is None or path == ():
+            self._menus.fill(menu)
+            return
+        if path == ("geometry",):
+            text = self._words("geometry")[1]
+            self._menus.submenu(menu, text, "geometry").addActions(self._geometry.actions())
+        place = (str(path[0]), "*") if len(path) == 2 else tuple(map(str, path))
+        for block in _CHILDREN.get(place, ()):
+            self._menus.fill_one(menu, self._words(block)[1], block)
         menu.addSeparator()
-        menu.addActions([self.up_action, self.down_action])
-        menu.addActions([self.rename_action, self.remove_action])
+        for actions in (
+            (self.duplicate_action, self.rename_action),
+            (self.up_action, self.down_action),
+            (self.remove_action,),
+        ):
+            menu.addActions([action for action in actions if action.isEnabled()])
+            menu.addSeparator()
 
     def _fill(self) -> None:
         self.add_menu.clear()
@@ -506,5 +572,8 @@ class ModelPanel(QWidget):
             self._tree.setCurrentIndex(index)
         menu = QMenu(self)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.fill_menu(menu)
+        self.fill_context(menu)
+        if not any(not action.isSeparator() for action in menu.actions()):
+            menu.deleteLater()  # there is nothing to do with it but to fill in its form
+            return
         menu.popup(self._tree.viewport().mapToGlobal(place))

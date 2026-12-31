@@ -169,8 +169,8 @@ def test_what_can_be_done_with_the_selected_node(window: MainWindow) -> None:
     window.model_menu.aboutToShow.emit()
     actions = window.model_menu.actions()
     menu = QMenu()
-    panel.fill_menu(menu)
-    assert menu.actions()[-2:] == [panel.rename_action, panel.remove_action]
+    panel.fill_context(menu)
+    assert not [action for action in menu.actions() if not action.isSeparator()]
     assert [a.text().replace("&", "") for a in actions][:4] == [
         "Search...",
         "",
@@ -203,11 +203,12 @@ def test_the_shapes_are_renamed_and_removed_from_the_tree_too(window: MainWindow
 
 
 def test_a_right_click_selects_and_offers(window: MainWindow, qtbot: QtBot) -> None:
-    window.select_path(("physics",))
+    _add(window, "Physics", "heat_transfer")
+    chosen = window.selected_path
     place = window.tree.visualRect(window.tree.currentIndex()).center()
     window.tree.setCurrentIndex(QModelIndex())
     window.tree.customContextMenuRequested.emit(QPoint(place))
-    assert window.selected_path == ("physics",)
+    assert window.selected_path == chosen
     menus = [m for m in window.model_panel.findChildren(QMenu) if m.isVisible()]
     assert any(window.model_panel.remove_action in menu.actions() for menu in menus)
     for menu in menus:
