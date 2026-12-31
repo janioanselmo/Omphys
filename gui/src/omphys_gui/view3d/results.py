@@ -11,7 +11,7 @@ without a plotter.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -22,6 +22,7 @@ from omphys_gui.model.results import Frame, ResultField, ResultsError, missing_f
 from omphys_gui.model.shown_units import SI, Scale
 from omphys_gui.view3d.lines import equal_levels, equal_values, streamlines
 from omphys_gui.view3d.paint import LIGHT, Paint
+from omphys_gui.view3d.reading import CELL, Spot, hit
 
 COLOUR_MAP = "viridis"
 FIELD_ACTOR = "omphys-field"
@@ -32,6 +33,7 @@ COLOUR = "omphys_colour"
 """Point or cell array with the scalars that the picture is coloured by."""
 
 EDGES_ACTOR = "omphys-edges"
+PIN = "omphys-pin"
 PLACE = "omphys_point"
 OUTLINE_ACTOR = "omphys-undeformed"
 CAPTION_ACTOR = "omphys-caption"
@@ -45,6 +47,7 @@ DRAWN = (
     STREAMLINES_ACTOR,
     EQUAL_ACTOR,
     OUTLINE_ACTOR,
+    *(f"{PIN}-{number}-{part}" for number in range(3) for part in ("points", "labels", "cell")),
 )
 """What a frame may have, to be taken away before the next."""
 
@@ -444,6 +447,25 @@ class Marks:
     equal: Any = None
 
 
+@dataclass(frozen=True, slots=True)
+class Pin:
+    """A mark on the picture, with a text.
+
+    Parameters
+    ----------
+    text : str
+        What it says.
+    point : tuple of float
+        Where, in the geometry as it is drawn.
+    cell : int or None
+        A cell of the mesh to outline, the one whose value it is.
+    """
+
+    text: str
+    point: tuple[float, float, float]
+    cell: int | None = None
+
+
 def value_range(mesh: Any, field: ResultField, display: Display) -> tuple[float, float]:
     """Return the ends of what is coloured: the frame's, or those over all the instants.
 
@@ -478,19 +500,37 @@ def find_marks(mesh: Any, field: ResultField, display: Display) -> Marks:
 
 
 def _coloured(mesh: Any, field: ResultField, display: Display) -> Any:
+    import numpy as np
+
     whole = mesh.copy(deep=False)
     target = whole.point_data if field.name in mesh.point_data else whole.cell_data
     target[COLOUR] = display.shown.values(values(mesh, field, display.component))
+    whole.cell_data[CELL] = np.arange(mesh.n_cells)
     return whole
+
+
+def cut_of(mesh: Any, cut: Section) -> Any:
+    """Return what a section leaves of a frame, each cell with its number (:data:`CELL`)."""
+    import numpy as np
+
+    whole = mesh.copy(deep=False)
+    whole.cell_data[CELL] = np.arange(mesh.n_cells)
+    return section(whole, cut)
 
 
 BAR_BOTTOM, BAR_HEIGHT = 8, 74
 """Where the colour bar with its numbers and title starts and how high it is, in points."""
 
+DOT, LABEL_SIZE = 4, 13
+"""The radius of the dot that marks a value read, and the size of its letters, in points."""
+
 BAR_LABELS = 5
 LABEL_WIDTH = 80
 """How many numbers the colour bar has, and the width each needs, in points."""
 
+
+CATCH_PX = 5
+"""How near a line, in pixels of the window, a click meets it."""
 
 LEAST_WINDOW = 50
 """Pixels under which a window is one that Qt has not laid out yet."""
@@ -538,11 +578,16 @@ class ResultsScene:
         self._scale = 0.0
         self._outlined: dict[str, tuple[Any, Any]] = {}
         self._edges: tuple[Any, Any, Any] | None = None  # drawn, not moved, and their movement
+        self._whole: Any = None
+        self._warped: float | None = None
+        self._labels: list[tuple[Any, Any]] = []
+        self._seen: list[tuple[Any, Any]] = []
+        """What is drawn in the colours of the field, each with itself before it was deformed."""
         self._middle: tuple[Any, float] | None = None
         """The centre and the diagonal of the geometry shown."""
         self._home: dict[str, list[float]] | None = None
         """The point of view with which results open."""
-        plotter.renderer.AddObserver("StartEvent", lambda *_: self._make_room())
+        plotter.renderer.AddObserver("StartEvent", lambda *_: self._lay_out())
 
     def show(
         self,
@@ -553,6 +598,7 @@ class ResultsScene:
         keep_camera: bool = False,
         camera: Mapping[str, Any] | None = None,
         marks: Marks | None = None,
+        pins: Sequence[Pin] = (),
     ) -> None:
         """Draw a loaded frame.
 
@@ -571,6 +617,8 @@ class ResultsScene:
             Another point of view to start with, as :meth:`camera_moved` returned it.
         marks : Marks, optional
             What :func:`find_marks` gave for this display; found here when omitted.
+        pins : sequence of Pin, optional
+            Values to write on the picture.
         """
         import numpy as np
 
@@ -580,6 +628,8 @@ class ResultsScene:
             marks = find_marks(mesh, field, display)
         shown = section(_coloured(mesh, field, display), display.section)
         self._still, self._scale, self._edges = None, 0.0, None
+        self._whole, self._warped = mesh, display.warp
+        self._seen = []
         cut = shown
         if display.warp is not None and shown.n_points:
             self._still, self._scale = shown, display.warp
@@ -605,6 +655,7 @@ class ResultsScene:
         if shown.n_points:
             if not inside:
                 self._draw_values(shown, FIELD_ACTOR, line_width=6, point_size=12)
+                self._seen.append((shown, cut))
             self._draw_marks(marks, display.warp, solid=not flat, alone=inside)
             mapper = self._mapper
             if not flat:
@@ -625,6 +676,7 @@ class ResultsScene:
             if display.arrows and field.vector:
                 largest = display.span.largest if display.span is not None else None
                 self._draw_arrows(shown, field, mesh.length, largest)
+        self._draw_pins(pins)
         self.plotter.set_background(self.paint.paper)
         if not keep_camera:
             if flat:
@@ -674,10 +726,113 @@ class ResultsScene:
                     show_scalar_bar=False,
                     pickable=False,
                 )
-            elif name == EQUAL_ACTOR:  # of one colour each: without light it would have no shape
+                continue
+            self._seen.append((moved, mesh))
+            if name == EQUAL_ACTOR:  # of one colour each: without light it would have no shape
                 self._draw_values(moved, name, lighting=True, ambient=0.55, diffuse=0.5)
             else:
                 self._draw_values(moved, name, line_width=3)
+
+    def pin(self, pins: Sequence[Pin]) -> None:
+        """Write these values on the picture, in place of those there."""
+        for name in DRAWN:
+            if name.startswith(PIN):
+                self.plotter.remove_actor(name, reset_camera=False, render=False)
+        self._draw_pins(pins)
+        self.plotter.render()
+
+    def _draw_pins(self, pins: Sequence[Pin]) -> None:
+        self._labels = []
+        for number, pin in enumerate(pins):
+            name = f"{PIN}-{number}"
+            if pin.cell is not None:
+                cell = self._whole.extract_cells([pin.cell])
+                if self._warped is not None:
+                    cell = warp(cell, self._warped)
+                self.plotter.add_mesh(
+                    cell.extract_all_edges(),
+                    color=self.paint.ink,
+                    line_width=2,
+                    name=f"{name}-cell",
+                    reset_camera=False,
+                    show_scalar_bar=False,
+                    pickable=False,
+                )
+            dot, text = _dot(pin.point, self._pixels(DOT)), _label(pin, self.paint)
+            text.GetTextProperty().SetFontSize(max(round(self._pixels(LABEL_SIZE)), 8))
+            for actor, part in ((dot, "points"), (text, "labels")):
+                self.plotter.add_actor(
+                    actor, name=f"{name}-{part}", reset_camera=False, pickable=False, render=False
+                )
+            dot.GetProperty().SetColor(*self._colour(self.paint.ink))
+            self._labels.append((pin.point, text))
+
+    @staticmethod
+    def _colour(name: str) -> tuple[float, float, float]:
+        import pyvista as pv
+
+        red, green, blue = pv.Color(name).float_rgb
+        return red, green, blue
+
+    def _part_labels(self) -> None:
+        """Put each text beside its place, inside the window and off the others."""
+        import pyvista as pv
+
+        if not self._labels:
+            return
+        width, height = self.plotter.window_size
+        renderer = self.plotter.renderer
+        # Not by the renderer, which still has the shape of the window before it was laid out.
+        matrix: Any = pv.array_from_vtkmatrix(
+            self.plotter.camera.GetCompositeProjectionTransformMatrix(width / height, -1.0, 1.0)
+        )
+        dot = self._pixels(DOT)
+        places = []
+        for point, _ in self._labels:
+            across, up, _, deep = matrix @ (*point, 1.0)
+            places.append((width * (1.0 + across / deep) / 2, height * (1.0 + up / deep) / 2))
+        # A text over the dot of another would be taken for its value.
+        taken = [(x - dot, y - dot, x + dot, y + dot) for x, y in places]
+        for (x, y), (_, text) in zip(places, self._labels, strict=True):
+            size = [0.0, 0.0]
+            text.GetSize(renderer, size)
+            wide, high = size
+            away = 1.5 * dot
+            boxes = [
+                (x_low, y + side * (away + row * 1.2 * high) - (high if side < 0 else 0.0))
+                for row in range(3)
+                for side in (1, -1)
+                for x_low in (x + away, x - away - wide)
+            ]
+            free = [
+                (low, bottom, low + wide, bottom + high)
+                for low, bottom in boxes
+                if 0 <= low <= width - wide and 0 <= bottom <= height - high
+            ]
+            apart = [box for box in free if not any(_overlap(box, other) for other in taken)]
+            box = next(iter(apart or free), (x + away, y + away, x + away + wide, y + away + high))
+            taken.append(box)
+            text.SetPosition(round(box[0]), round(box[1]))
+
+    def spot_at(self, x: float, y: float) -> Spot | None:
+        """Return the place of the geometry as built under a point of the window.
+
+        The first thing met that has the colours of the field; ``None`` beside it. ``x`` and
+        ``y`` are VTK's display coordinates.
+        """
+
+        def there(across: float, deep: float) -> tuple[float, float, float]:
+            renderer = self.plotter.renderer
+            renderer.SetDisplayPoint(across, y, deep)
+            renderer.DisplayToWorld()
+            a, b, c, w = renderer.GetWorldPoint()
+            return a / w, b / w, c / w
+
+        start, end = there(x, 0.0), there(x, 1.0)
+        reach = CATCH_PX * math.dist(start, there(x + 1.0, 0.0))
+        met = [hit(drawn, still, start, end, reach) for drawn, still in self._seen]
+        found = [one for one in met if one is not None]
+        return min(found, key=lambda one: one[0])[1] if found else None
 
     def _seen_from(self) -> dict[str, list[float]]:
         """Return the point of view, from the centre of the geometry in its diagonals."""
@@ -747,6 +902,11 @@ class ResultsScene:
         across, up = self._size
         return FILLED * min(width / height / across, (1.0 - self._bar_share()) / up)
 
+    def _lay_out(self) -> None:
+        """Fit what is drawn to the window, then the texts to what is drawn."""
+        self._make_room()
+        self._part_labels()
+
     def _make_room(self) -> None:
         """Fit the colour bar to the window and centre the geometry above it, before drawing.
 
@@ -787,6 +947,7 @@ class ResultsScene:
         for title in list(self.plotter.scalar_bars.keys()):
             self.plotter.remove_scalar_bar(title, render=False)
         self._bar = self._mapper = None
+        self._labels = []
         if render:
             self.plotter.render()
 
@@ -862,6 +1023,40 @@ class ResultsScene:
             show_scalar_bar=False,
             pickable=False,
         )
+
+
+def _dot(point: Any, radius: float) -> Any:
+    """Return a dot of a size in pixels at a place of the geometry, over all that is drawn."""
+    import vtk  # type: ignore[import-untyped]
+
+    disc = vtk.vtkRegularPolygonSource()
+    disc.SetNumberOfSides(24)
+    disc.SetRadius(radius)
+    mapper = vtk.vtkPolyDataMapper2D()
+    mapper.SetInputConnection(disc.GetOutputPort())
+    actor = vtk.vtkActor2D()
+    actor.SetMapper(mapper)
+    actor.GetPositionCoordinate().SetCoordinateSystemToWorld()
+    actor.GetPositionCoordinate().SetValue(*point)
+    return actor
+
+
+def _label(pin: Pin, paint: Paint) -> Any:
+    """Return the text of a pin, on a ground of its own to be read over any colour."""
+    import vtk
+
+    actor = vtk.vtkTextActor()
+    actor.SetInput(f" {pin.text} ")
+    actor.GetPositionCoordinate().SetCoordinateSystemToDisplay()
+    letters = actor.GetTextProperty()
+    letters.SetColor(*ResultsScene._colour(paint.ink))
+    letters.SetBackgroundColor(*ResultsScene._colour(paint.paper))
+    letters.SetBackgroundOpacity(0.85)
+    return actor
+
+
+def _overlap(one: tuple[float, ...], other: tuple[float, ...]) -> bool:
+    return one[0] < other[2] and other[0] < one[2] and one[1] < other[3] and other[1] < one[3]
 
 
 def _rounded(values: Any) -> list[float]:

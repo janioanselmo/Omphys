@@ -13,6 +13,8 @@ What it does now:
 - opens and saves a model file (`model.yaml`), keeping its comments, the order of its keys
   and its indentation; a model nobody edited is saved byte for byte. A file is saved whole or not at
   all: if the disk is full or the computer stops in the middle, the one you had is still there;
+- **keeps a copy of the changes not saved**, and offers it after a crash
+  (see [After a crash](#after-a-crash));
 - **starts** with a page that offers a new model by its space, a file, four examples that run and
   the models opened last (*File → Start page* comes back to it);
 - has a **gallery of examples** (*See all the examples* on the start page, or *File → Examples*):
@@ -59,6 +61,8 @@ What it does now:
   over a line and of the probes, tables of the flows, reactions and modes, all exported as
   CSV; and animations of the steps and of the mode shapes, saved as a GIF, an MP4 or pictures
   (see [The results](#the-results));
+- **checks the mesh**: runs the model again on a finer one and says how much each number changed
+  (see [Check the mesh](#guide-mesh-check));
 - edits and runs **sensitivity studies**, and draws their indices (see
   [Sensitivity studies](#sensitivity-studies));
 - **undoes and redoes** any change of the model (*Edit → Undo*, Ctrl+Z), made in a form, the
@@ -161,8 +165,8 @@ and around small holes. A new model starts at *Normal*.
 their quality. Choose another level while you see it and it is made again; *See the shape* goes back.
 
 **A level is a starting point, not a promise of accuracy.** Omphys knows the shape, not what happens
-inside it. Run again one level finer: if the result hardly changes, the mesh is fine enough. A finer
-one takes longer.
+inside it. After the run, *Check mesh...* in the results runs the model on a finer mesh and says how much the
+numbers change ([Check the mesh](#guide-mesh-check)).
 
 A solid that bends also needs elements of degree 2, whatever the level. A solid added in the window has them; in
 a model that has degree 1, or says none, the line above the view says to change it: *Discretization* in its physics.
@@ -564,7 +568,18 @@ another machine opens too, and so does the folder of one point of a sweep; a
 
 Before the first run there is only a message, with *Run model* (the same as F5) and *Open results...*. If
 the model cannot run yet, the button is off and the reason is under it. While the model runs, the message says
-how far it is; if the run fails, it says so, and the *Log* has the reason. The controls come with the results:
+how far it is; if the run fails, it says so, and the *Log* has the reason.
+
+(guide-results-page)=
+**The page.** The picture has most of it. Over it stay the field, its unit and the step, and the tabs of the
+picture, the line plot, the probes and the quantities. The other controls are in groups, under the buttons of one
+bar: *Section*, *Deformed*, *Arrows and lines*, *Read values* and *Animation*. Click one to open it, and again to fold it; opening
+one folds the other.
+
+- **Only what makes sense is there:** no *Deformed* without a displacement, no *Animation* with a single step.
+- **A ✓ on a folded group** says that something in it is in use, and its tooltip says what.
+- **The group left open** is open again the next time, on this computer.
+- **With the keyboard:** Tab goes to the buttons and Space opens; the next Tab after them is in the group.
 
 | Control | What it does |
 | --- | --- |
@@ -573,13 +588,15 @@ how far it is; if the run fails, it says so, and the *Log* has the reason. The c
 | the unit | the one the values are shown in: any unit of its quantity, or *Automatic*. See [Units](#units-of-the-results) |
 | the colours | exactly those of the scale beside the picture: no light shades them. The edges, in a line, show the shape |
 | *Step* | the instant of a transient step, or the mode of an eigenvalue step, with its frequency |
-| *Section* | *Clip* keeps the part below a plane, *Slice* only what lies in it; the plane's normal is x, y or z and the slider moves it through the geometry (its position is written beside it) |
-| *Deformed, scale* | moves the geometry by the displacement times the scale, whatever the field shown: a temperature or a stress is drawn on the deformed body when a displacement of the same step was written. *Auto* chooses a round scale that makes it visible; 1 is the true size. The gray lines are the original geometry |
-| *Arrows* | a vector field's arrows, at 400 points at most |
+| *Section* | *Whole* cuts nothing, *Clip* keeps the part below a plane, *Slice* only what lies in it; the plane's normal is x, y or z and the slider moves it through the geometry (its position is written beside it) |
+| *Deformed* | *Deformed, scale* moves the geometry by the displacement times the scale, whatever the field shown: a temperature or a stress is drawn on the deformed body when a displacement of the same step was written. *Auto* chooses a round scale that makes it visible; 1 is the true size. The gray lines are the original geometry |
+| *Arrows and lines*: *Arrows* | a vector field's arrows, at 400 points at most |
 | *Streamlines* | lines that follow the direction of a vector field (a velocity, a heat flux) from side to side, spread evenly. In a solid they are seen inside it, coloured by the field; with *Slice* they are those that cross the plane, and with *Clip* the part below it. How close they are says nothing of how strong the field is: the colour does. A line ends within a fraction of a cell of the side, and a closed one after three diagonals of the geometry |
 | *Equal values*, and how many | where the field has each of that many values, evenly spread over the colours: lines in a flat geometry or in a slice, surfaces in a solid. The line under the view says how far apart they are. A closed surface hides those inside it: *Clip* shows them |
+| *Read values*: *Largest and smallest* | marks where the field is largest and smallest at that instant, in what the section leaves. See [Read a value](#read-a-value) |
+| *Point* | the place whose value is read: click the picture, or type it (`12 mm, 5 mm`) and press Enter |
 
-Both are found in the values at the mesh vertices. A field with one value for each cell is first averaged at the
+*Streamlines* and *Equal values* are found in the values at the mesh vertices. A field with one value for each cell is first averaged at the
 vertices. In a large mesh they take some seconds, and the window can be used meanwhile. They are not
 drawn in a 1D model nor while a mode swings.
 
@@ -588,6 +605,29 @@ gives the range shown and the one in the run's manifest, which holds for the las
 for a vector, over all its components. The two are equal for elements of degree 1. The files
 hold the values at the mesh vertices, so a field of degree 2 may have a slightly larger range in
 the manifest, reached between them. A mode shape has no unit: only its shape means something.
+
+(read-a-value)=
+**Read a value.** Click the picture: the value is written there, and under the picture with its place. A drag still
+turns the view. The place stays while you change the step, the field, the component or the unit; empty *Point* to take
+it away. Typing the place needs no picture and no mouse, and reaches the inside of a solid.
+
+- **The value is interpolated in the element**, between the values that the files hold at the mesh vertices; it is
+  not read from the colour. For a field solved with degree 2 or more that is not the whole solution between
+  the vertices, and the text says so: a [probe](../reference/model-file.md#probes) of the model is more exact.
+- **The place is that of the geometry as built**, also on the deformed shape. On a clip or a slice it is that of the cut;
+  with *Streamlines* or *Equal values* in a solid, that of the line or surface under the mouse.
+- **A field that jumps** between elements (a flux, a stress kept cell by cell) has the value of the element that was
+  clicked, which is outlined. On the border of two, the text says which side it is and what the other has.
+- **A vector** has its magnitude or the component chosen, and all its components.
+- **A mode shape** has no unit, and nothing is read while it swings.
+- In a 2D axisymmetric model x is the radius r, and y is z.
+
+*Largest and smallest* looks at the mesh vertices, and says when other places have the same value. For a stress, a flux or another
+field that comes from the slopes of the solution, it warns when a corner is there: at an inner corner, or
+where a support ends at a corner, the value may keep growing as the mesh is refined. Compare two meshes
+before you use it.
+
+Saved views, videos and reports do not keep these marks.
 
 (units-of-the-results)=
 **Units.** Results are shown in everyday units, always written beside the values: a temperature in °C, a
@@ -631,6 +671,44 @@ one chosen, or the first, is drawn again with the new results.
 The views are part of the model file ([`views`](../reference/model-file.md#views)): save the model to
 keep them. Omphys 1.5.0 and older do not open a model that has them.
 
+(guide-mesh-check)=
+**Check the mesh.** *Check mesh...*, beside *Report...* (or *Run → Check the mesh...*), runs the model of these results
+again on a finer mesh and says how much each number changed. First it says about how many cells, how long
+and how much memory that takes; *Start* begins, and *Cancel* stops it at any moment and leaves nothing behind. Your
+model file and its results are not touched.
+
+The answer is one sentence and a table with the largest and smallest value of each field, the probes, the flows and
+forces, the region quantities and the frequencies of the modes, in the units of the results and with the largest
+change first:
+
+| It says | It means |
+| --- | --- |
+| *The numbers hardly changed* (1 % at most) | the mesh is probably not the main source of error |
+| *The numbers changed by up to...* (5 % at most) | if that is too much for you, use a finer mesh |
+| *The numbers still depend on the mesh* | do not rely on them yet |
+| *Only the extreme values depend on the mesh* | the rest hardly changed; see *grew with the finer mesh*, below |
+| *This check says nothing* | the second mesh came out almost the same, so there is nothing to compare |
+
+**It never says that a result is right.** Two meshes that agree say nothing of the materials, the loads or the supports.
+With elements of degree 1, both can also be far from the solution in the same way: in one of the examples, a circuit
+board one cell thick in places, most numbers changed by less than 0.1 % and are still some percent away. Degree 2 shows it.
+
+- **The second mesh** is one level finer. Sizes given by hand are divided by 2, or by 1.6 in 3D, where half the size
+  would be eight times the cells. From *Very fine* there is no finer level: the check compares with *Fine*, one below.
+- **A value that grew with the finer mesh** may never settle: at a sharp inner corner, or where a load or a support ends, the
+  exact stress has no limit. *Check again, finer* compares the second mesh with a finer one still, and says when the value
+  grew as much again. Round the corner in the geometry, or put a probe a little away from it.
+- **The percentages** are of the value itself, with three exceptions. A temperature is compared with the range of temperatures
+  in the model, since 1 °C is little of 300 K and much of a rise of 10 °C. Each end of a field is compared with the one farther from
+  zero. A value under 1 % of the largest of its kind counts as *almost zero*, and is compared with that largest.
+- **In a transient**, each point probe is compared at the instant when it changed most. The time step is the same in both
+  runs, so it is not checked: run the model with half the step too.
+- **A mesh that comes ready from a file** cannot be made finer here. Make a finer one in the program that made it, run
+  the model with it and compare.
+- **The second results** stay in `results/<model>_finer_mesh` (`_2`, `_3` when you check again, finer), and the button at the foot opens them. The next check of the same
+  results replaces them. While the mesh is made there is a copy of the model beside yours, `omphys-mesh-check-....yaml`; it is
+  removed as soon as it is read.
+
 (guide-report)=
 **Make a report.** *Report...*, at the right above the picture, asks where to save and writes one
 HTML file, then opens it in the browser. It has:
@@ -659,7 +737,7 @@ browser (Ctrl+P) and choose *Save as PDF*; the page is made for A4.
 It is made by another process, in about half a minute for a small model; a bar shows how far
 it is and *Cancel* stops it, leaving nothing.
 
-**Animation.** The slider goes through the steps, and *Play* shows them one after another and
+**Animation.** The group is there when the field has more than one step, or is a mode shape. The slider goes through the steps, and *Play* shows them one after another and
 starts again at the end. First it reads every step once to find the range of the field over all
 of them, which the colours (and the vertical axis of a line plot) then keep, so a colour means
 the same at every step: *Same colours at all steps* does this without playing. The manifest
@@ -668,7 +746,7 @@ asked for, since each step must be read and drawn; steps are kept in memory up t
 mode of vibration or buckling, *Play* swings the shape to both sides instead; its colours stay
 those of the largest displacement, and neither its size nor its speed is the real one.
 
-**Save a video.** *Save video...*, at the right above the picture, writes that animation to a
+**Save a video.** *Save video...*, in the group *Animation*, writes that animation to a
 file, with the component, section, deformation, arrows, streamlines, equal values and point of view shown:
 
 | Setting | What it does |
@@ -851,6 +929,21 @@ Then *Check engine*: it runs `omphys --version` there and says the engine's vers
 From the repository, with the development environment: `uv sync`, then
 `uv run omphys-gui examples/bio/muscle_slab/model.yaml`.
 
+### After a crash
+
+While a model has changes not saved, Omphys keeps a copy of it, written some seconds after you stop
+changing it. If Omphys or the computer stops, the next start says over the window which model it was
+and when it last changed:
+
+- ***Recover*** opens it as it was, changed and not saved. Your file stays as it is until you save.
+  If the file changed or went away since then, the line says so.
+- ***Discard*** removes the copy when Omphys closes; until then there is *Undo*.
+- **No answer:** it is offered again at the next start, for 30 days.
+
+The copies are in `%LOCALAPPDATA%\Omphys\unsaved` (`~/.local/share/Omphys/unsaved` on Linux). They stay on
+the computer, go into no report, and are removed when you save or close the model. A sensitivity study
+is a file of its own and has no copy yet: save it.
+
 ## New versions
 
 The second time it opens, Omphys asks, in a bar under the actions, whether to check for new versions.
@@ -913,8 +1006,8 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
   block in its form. The names of the flows that a physics reports for its boundaries are typed,
   not chosen. A type of co-simulation of another author has what it writes as a YAML block and, if it
   does not declare its keys, those too; the menu offers the ones that *Problems* asks for.
-- **Results:** no probe at a point typed or clicked after the run (put it in the model's
-  `probes`, or draw a line through it), no plot of a region quantity over time (its table,
+- **Results:** a point read after the run is not kept with the model nor drawn over time (put it in the
+  model's `probes`), no plot of a region quantity over time (its table,
   `*_regions.csv`, is in the results folder), and a video holds the picture only, not the plots.
   XDMF files open in [ParaView](https://www.paraview.org) (reader *XDMF3*). Large
   results take a while to appear: the files are text (some 15 s for 400 000 cells).
@@ -987,12 +1080,12 @@ problem to report.
    few seconds and nothing of the run is left in the Task Manager (`omphys`, `mpirun`,
    `python`).
 9. **Results:** the window passed to the *Results* step by itself, with the temperature and a colour bar in K.
-   Choose another field and another step; *Section → Clip* and move the slider. Then open and run
-   `examples/solid/cantilever/model.yaml` and tick *Deformed, scale*: the beam bends down. The
+   Choose another field and another step; open *Section*, choose *Clip* and move the slider. Then open and run
+   `examples/solid/cantilever/model.yaml`, open *Deformed* and tick *Deformed, scale*: the beam bends down. The
    log says that `vtk` was added to the model's output formats. In *Line plot* the
    displacement grows along the beam; in *Probes*, *displacement y along axis* is the same
    curve pointing down; in *Quantities* the `reaction_force_y` at `clamped` is 1000 N/m. *Export CSV...* opens in a spreadsheet. Run
-   `examples/thermal/ramped_wall/model.yaml` and press *Play*: the wall warms up and the colour
+   `examples/thermal/ramped_wall/model.yaml`, open *Animation* and press *Play*: the wall warms up and the colour
    bar does not change. Press *Save video...*, then *Save*: a GIF of the same animation is in the
    results folder. Run `examples/solid/cantilever_modes/model.yaml` and press *Play*: the
    beam swings. Save a view or two and press *Report...*: the browser opens a page with the
