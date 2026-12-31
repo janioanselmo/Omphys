@@ -1589,7 +1589,8 @@ The eigensolver is set under the step's `solver` (ADR 0051, section 5):
 (`omphys_<study>[_step<n>]_<physics>_`) before the solve, so it reaches the
 eigensolver, its spectral transformation and their linear solver
 (`st_pc_factor_mat_solver_type: mumps`, `eps_ncv: 40`); the values may be
-words, numbers or `true`/`false`. The settings used (problem, tolerance,
+words, numbers or `true`/`false`. Only names that start with `eps_`, `pep_` or `st_` are taken, and
+none that writes or loads a file, as `eps_view`. The settings used (problem, tolerance,
 iteration limit, options, converged pairs) are copied to `manifest.json` under
 `engine.eigensolver`, one entry per physics and step, so the run can be
 repeated. In an eigenvalue step `max_iterations` is the eigensolver's, not

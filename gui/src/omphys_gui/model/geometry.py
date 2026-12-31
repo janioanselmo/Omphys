@@ -650,7 +650,7 @@ Runner = Callable[..., Any]
 def preview_command(model: Path, output: Path, options: Sequence[str] = ()) -> list[str]:
     """Return the command that previews ``model`` and writes JSON to ``output``."""
     return [
-        *(sys.executable, "-m", "omphys_gui.model.preview_job", str(model), str(output)),
+        *(sys.executable, "-P", "-m", "omphys_gui.model.preview_job", str(model), str(output)),
         current(),
         *options,
     ]

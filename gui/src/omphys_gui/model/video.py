@@ -272,7 +272,7 @@ def view_angle(angle: float, shown: tuple[int, int], wanted: tuple[int, int]) ->
 
 def python_job(module: str, job_file: Path, output: Path) -> list[str]:
     """Return the command that runs a module of the GUI on a job, in the language in use."""
-    return [sys.executable, "-m", module, str(job_file), str(output), current()]
+    return [sys.executable, "-P", "-m", module, str(job_file), str(output), current()]
 
 
 def job_command(job_file: Path, output: Path) -> list[str]:

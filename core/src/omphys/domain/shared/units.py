@@ -17,7 +17,7 @@ from __future__ import annotations
 from functools import cache
 from typing import TYPE_CHECKING
 
-from omphys.domain.shared.quantity import _as_pint, _registry
+from omphys.domain.shared.quantity import _in_si, _registry
 
 if TYPE_CHECKING:
     from pint.util import UnitsContainer
@@ -113,7 +113,7 @@ def si_symbol(unit: str) -> str:
     >>> si_symbol("m/s**2")
     'm/s**2'
     """
-    base = _as_pint(1, unit, difference=True).to_base_units()
+    base = _in_si(1, unit, difference=True)
     if base.dimensionless:
         return ""
     return _symbols().get(base.dimensionality, f"{base.units:~C}")

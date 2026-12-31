@@ -145,7 +145,7 @@ def _short(version: tuple[int, int] | None, renderer: str) -> str:
 
 def probe_command() -> list[str]:
     """Return the command that runs the OpenGL probe."""
-    return [sys.executable, "-m", "omphys_gui.view3d.glprobe"]
+    return [sys.executable, "-P", "-m", "omphys_gui.view3d.glprobe"]
 
 
 Runner = Callable[..., Any]

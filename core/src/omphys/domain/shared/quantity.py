@@ -76,6 +76,18 @@ def decimal_comma(text: str) -> str:
     return f"{about}: {point}"
 
 
+_UNREADABLE = (
+    ArithmeticError,
+    AssertionError,
+    AttributeError,
+    LookupError,
+    RecursionError,
+    TypeError,
+    ValueError,
+    tokenize.TokenError,
+)
+"""What pint raises for a text that is not a unit, besides its own errors."""
+
 _registry_source: Callable[[], Any] = pint.UnitRegistry
 
 
@@ -101,8 +113,44 @@ def _registry() -> pint.UnitRegistry:  # type: ignore[type-arg,unused-ignore]  #
     return registry
 
 
+_LONGEST_UNIT = 200
+_HIGHEST_POWER = 10_000
+_POWER = re.compile(r"(?:\*\*|\^)\s*(\([^()]*\)|[-+]?[\w.]+(?:(?<=[eE])[-+]\w+)?)")
+_NUMBER = re.compile(r"(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+_SUPERSCRIPTS = re.compile(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]{3,}")
+
+
+def _check_unit_size(unit: str) -> None:
+    """Refuse a unit that pint would take for ever to read: ``m^9^9^9`` is worked out first."""
+    if len(unit) > _LONGEST_UNIT:
+        msg = f"cannot read unit '{unit[:40]}...': it has {len(unit)} characters"
+        raise UnitError(msg)
+    powers = _POWER.findall(unit)
+    size = 1.0
+    for power in powers:
+        size *= max((float(n) for n in _NUMBER.findall(power)), default=1.0) or 1.0
+    signs = unit.replace("**", "^").count("^")
+    chained = _POWER.sub("^", unit)  # as in m^9^9, worked out from the right
+    if (
+        len(powers) != signs
+        or re.search(r"\^\s*\^", chained)
+        or size > _HIGHEST_POWER
+        or _SUPERSCRIPTS.search(unit)
+    ):
+        msg = f"cannot read unit {unit!r}: a power is too high; write it as in kg/m^3"
+        raise UnitError(msg)
+
+
+def _is_finite(value: float) -> bool:
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # a whole number of more than 308 digits
+        return False
+
+
 def _as_pint(value: float, unit: str, *, difference: bool) -> PlainQuantity[Any]:
     """Build a pint quantity, turning offset units into differences on request."""
+    _check_unit_size(unit)
     registry = _registry()
     try:
         quantity = registry.Quantity(value, unit)
@@ -113,19 +161,24 @@ def _as_pint(value: float, unit: str, *, difference: bool) -> PlainQuantity[Any]
     except (pint.UndefinedUnitError, pint.errors.DefinitionSyntaxError) as error:
         msg = f"unknown unit {unit!r}: {error}"
         raise UnitError(msg) from error
-    except (
-        AssertionError,
-        AttributeError,
-        TypeError,
-        ValueError,
-        tokenize.TokenError,
-        pint.PintError,
-    ) as error:
-        # pint 0.26 on Python 3.11 fails some malformed expressions with an assert,
-        # and text that is not a unit ("50[W/m^2]") with the tokenizer's error.
-        msg = f"cannot read unit {unit!r}: {error}"
+    except pint.PintError as error:
+        raise UnitError(f"cannot read unit {unit!r}: {error}") from error
+    except _UNREADABLE as error:
+        # pint evaluates the text: what goes wrong is said in the words of Python.
+        why = "a unit has no number of its own; " if "scaling factor" in str(error) else ""
+        msg = f"cannot read unit {unit!r}: {why}write it as in W/(m*K) or kg/m^3"
         raise UnitError(msg) from error
     return quantity
+
+
+def _in_si(value: float, unit: str, *, difference: bool) -> PlainQuantity[Any]:
+    """Build a pint quantity in SI base units."""
+    quantity = _as_pint(value, unit, difference=difference)
+    try:
+        return quantity.to_base_units()
+    except (pint.PintError, ArithmeticError) as error:  # as dB, or degC in a product
+        msg = f"cannot convert unit {unit!r} to SI: it has a zero or a scale of its own"
+        raise UnitError(msg) from error
 
 
 ANGULAR_FREQUENCY = "rad/s"
@@ -184,7 +237,7 @@ class Quantity:
         if isinstance(self.si_value, bool) or not isinstance(self.si_value, int | float):
             msg = f"quantity value must be a real number, got {self.si_value!r}"
             raise InvariantViolationError(msg)
-        if not math.isfinite(self.si_value):
+        if not _is_finite(self.si_value):
             msg = f"quantity value must be finite, got {self.si_value!r}"
             raise InvariantViolationError(msg)
         object.__setattr__(self, "si_value", float(self.si_value))
@@ -219,10 +272,10 @@ class Quantity:
         if isinstance(value, bool) or not isinstance(value, int | float):
             msg = f"quantity value must be a real number, got {value!r}"
             raise InvariantViolationError(msg)
-        if not math.isfinite(value):
+        if not _is_finite(value):
             msg = f"quantity value must be finite, got {value!r}"
             raise InvariantViolationError(msg)
-        base = _as_pint(value, unit, difference=difference).to_base_units()
+        base = _in_si(value, unit, difference=difference)
         return cls(si_value=float(base.magnitude), si_unit=f"{base.units:~C}")
 
     @classmethod
@@ -373,7 +426,7 @@ def angle_power(unit: str) -> float:
     UnitError
         If the unit is unknown or malformed.
     """
-    base = _as_pint(1, unit, difference=True).to_base_units()
+    base = _in_si(1, unit, difference=True)
     powers: dict[str, Any] = dict(base.unit_items())
     return float(powers.get("radian", 0))
 
