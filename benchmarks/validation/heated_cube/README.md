@@ -77,6 +77,7 @@ process, on a machine shared with other work. Both solvers give the same ten dig
 | 10⁵ | 8:16 | 25 655 | 4.3078 | 4.335 (-0.63 %) | 66 s, 0.53 GB | 150 s, 0.36 GB | 61 (82) |
 | 10⁵ | 10:30 | 82 392 | 4.3305 | 4.335 (-0.10 %) | 400 s, 1.51 GB | 541 s, 0.66 GB | 56 (71) |
 | 10⁵ | 14:36 | 152 247 | 4.3345 | 4.335 (-0.01 %) | does not fit in 6 GB | 909 s, 1.04 GB | 57 (72) |
+| 10⁵ | 18:44 | 273 666 | 4.3359 | 4.335 (+0.02 %) | not run | 2696 s, 1.71 GB | 57 (72) |
 
 At 10⁶ on the mesh 10:30 the iterative solver gives up in the steady step, with a message and no
 result; the direct one gives 8.581, 1.0 % below the reference (620 s, 1.51 GB).

@@ -172,6 +172,7 @@ velocity carries is left to GMRES. In half a heated cube, one process, 30/12/202
 | 10⁵ | 25 655 | 4.3078 (4.335) | 0.53 GB | 0.36 GB | 61 |
 | 10⁵ | 82 392 | 4.3305 (4.335) | 1.51 GB | 0.66 GB | 56 |
 | 10⁵ | 152 247 | 4.3345 (4.335) | does not fit in 6 GB | 1.04 GB | 57 |
+| 10⁵ | 273 666 | 4.3359 (4.335) | not run | 1.71 GB | 57 |
 
 The iterations grow with the Rayleigh number and hardly with the mesh. The gain is in memory; in time
 the direct solver was faster up to 33 000 unknowns, and near 80 000 it depended on the case. At a

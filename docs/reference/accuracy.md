@@ -165,7 +165,7 @@ FESTIM and Omphys use the same library of finite elements, so their agreement sa
 | Cylinder in a channel, steady, Re 20, cells of 3 mm | Published (FeatFlow) | drag 0.001 %, lift equal in its four digits, pressure difference 0.15 % | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/flow/tests/integration/test_flow_cylinder.py) |
 | Cylinder that sheds vortices, Re 100, degree 3, steps of 1.25 ms | Published (FeatFlow) | drag 0.005 %, lift 0.003 %, frequency 0.03 %; with steps of 10 ms the lift is 2.7 % low | By hand: [cylinder](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/cylinder_vortex_shedding/README.md) |
 | Air heated on one side, square, Ra 10³ to 10⁶, heat flow | Published (de Vahl Davis, 1983) | up to 0.3 %; largest velocities, up to 0.63 %. The paper gives 0.1 to 1 % as its own error | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/flow/tests/integration/test_flow_coupled.py) |
-| The same in a cube, Ra 10³ to 10⁵ | Published (Lo, Young and Murugesan, 2005) | +0.09 %, +0.02 %, −0.01 %; largest velocities, up to 1.4 % | By hand: [cube](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/heated_cube/README.md) |
+| The same in a cube, Ra 10³ to 10⁵ | Published (Lo, Young and Murugesan, 2005) | +0.09 %, +0.02 %, +0.02 %; largest velocities, up to 1.4 % | By hand: [cube](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/heated_cube/README.md) |
 
 At Ra 10³ the 0.09 % of the cube does not fall with the mesh, and the cause was not found.
 
@@ -177,7 +177,7 @@ At Ra 10³ the 0.09 % of the cube does not fall with the mesh, and the cause was
 - *Weak:* a coarse mesh oscillates, or the run stops, at high Reynolds numbers; there is no stabilisation. Curved walls that let the fluid slip need
   `mesh.geometric_order: 2`: with straight cells the velocity there was 4 to 12 % low.
 - *Weak:* large 3D models. The default solver is direct: the cube with 82 392 unknowns took 1.5 GB and 6 minutes. The
-  [iterative solver](model-file.md#iterative-solver-of-a-flow) takes less memory (152 247 unknowns in 1.0 GB and 15 minutes), for low and
+  [iterative solver](model-file.md#iterative-solver-of-a-flow) takes less memory (273 666 unknowns in 1.7 GB and 45 minutes), for low and
   moderate Reynolds and Rayleigh numbers.
 - *Not verified:* against an experiment; 3D past an obstacle.
 

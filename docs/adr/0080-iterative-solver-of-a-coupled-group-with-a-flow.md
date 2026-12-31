@@ -73,6 +73,7 @@ side against Lo, Young and Murugesan (2005):
 | 10⁵ | 8:16 | 25 655 | 4.3078 | 4.335 (-0.63 %) | 66 s, 0.53 GB | 150 s, 0.36 GB | 61 (82) |
 | 10⁵ | 10:30 | 82 392 | 4.3305 | 4.335 (-0.10 %) | 400 s, 1.51 GB | 541 s, 0.66 GB | 56 (71) |
 | 10⁵ | 14:36 | 152 247 | 4.3345 | 4.335 (-0.01 %) | does not fit in 6 GB | 909 s, 1.04 GB | 57 (72) |
+| 10⁵ | 18:44 | 273 666 | 4.3359 | 4.335 (+0.02 %) | not run | 2696 s, 1.71 GB | 57 (72) |
 
 Wherever both ran, the ten digits compared are the same; on the mesh 8:16 with two processes too.
 "6 GB" is a limit on the address space of the process, as in ADR 0077; MUMPS says that it does not get
