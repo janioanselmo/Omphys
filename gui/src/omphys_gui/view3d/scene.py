@@ -23,6 +23,8 @@ COLOR_BY = ("regions", "boundaries", "interfaces")
 
 UNNAMED_COLOR = "gray"
 HIGHLIGHT_COLOR = "magenta"
+HIGHLIGHT_OPACITY = 0.45
+"""Of the colour laid on what is chosen in 3D, so that the shape and its own colour still show."""
 AMBIENT = 0.55
 """The light on a face turned away, so that its colour is still told; the rest shows the shape."""
 EDGE_OPACITY = 0.3
@@ -38,6 +40,7 @@ UNUSED_ACTOR = "omphys-unused-shapes"
 CELLS_ACTOR = "omphys-cells"
 OUTLINE_ACTOR = "omphys-preview-outline"
 HIGHLIGHT_ACTOR = "omphys-highlight"
+HIGHLIGHT_LINE_ACTOR = "omphys-highlight-line"
 HINT_ACTOR = "omphys-hint"
 CATCH_PX = 10
 """A click this near a side of a flat geometry takes the side: a line is hard to hit."""
@@ -261,23 +264,58 @@ class Scene:
             reset_camera=False,
         )
 
+    def show_mesh_lines(self, on: bool) -> None:
+        """Draw the lines of the cells, or only the shapes."""
+        if on == self.mesh_lines:
+            return
+        self.mesh_lines = on
+        if self.preview is not None:
+            self._draw()
+            self.highlight(self.highlighted)
+
     def highlight(self, cells: Sequence[int]) -> None:
-        """Outline some cells (a picked face, the cells of a name); none to clear."""
+        """Colour some cells (a picked face, the cells of a name); none to clear.
+
+        In 3D a colour that lets the shape through and a wide line round it, not the lines of
+        its mesh: those are not what was chosen.
+        """
         self.highlighted = tuple(cells)
         self.plotter.remove_actor(HIGHLIGHT_ACTOR, render=False)
-        if self.mesh is not None and self.highlighted:
-            part = self.mesh.extract_cells(list(self.highlighted))
-            self.plotter.add_mesh(
-                part,
+        self.plotter.remove_actor(HIGHLIGHT_LINE_ACTOR, render=False)
+        if self.mesh is not None and self.preview is not None and self.highlighted:
+            solid = self.preview.dimension == 3
+            actor = self.plotter.add_mesh(
+                self.mesh.extract_cells(list(self.highlighted)),
                 color=HIGHLIGHT_COLOR,
-                style="wireframe" if self.preview and self.preview.dimension == 3 else "surface",
-                line_width=2 if self.preview and self.preview.dimension == 3 else 5,
+                opacity=HIGHLIGHT_OPACITY if solid else 1.0,
+                ambient=1.0,
+                diffuse=0.0,
+                line_width=5,
                 point_size=14,
                 pickable=False,
                 name=HIGHLIGHT_ACTOR,
                 reset_camera=False,
             )
+            if solid:
+                mapper = actor.GetMapper()  # it lies in the face it colours
+                mapper.SetResolveCoincidentTopologyToPolygonOffset()
+                mapper.SetRelativeCoincidentTopologyPolygonOffsetParameters(-1, -2)
+                self._draw_line_round(self.highlighted)
         self.plotter.render()
+
+    def _draw_line_round(self, cells: Sequence[int]) -> None:
+        """Draw the wide line round what is chosen, over the other lines there."""
+        actor = self.plotter.add_mesh(
+            self.contour(cells),
+            color=HIGHLIGHT_COLOR,
+            line_width=5,
+            pickable=False,
+            name=HIGHLIGHT_LINE_ACTOR,
+            reset_camera=False,
+        )
+        mapper = actor.GetMapper()
+        mapper.SetResolveCoincidentTopologyToPolygonOffset()
+        mapper.SetRelativeCoincidentTopologyLineOffsetParameters(-1, -16)
 
     def hint(self, cells: Sequence[int]) -> None:
         """Show with a wide pale line what a click would take; none to clear."""

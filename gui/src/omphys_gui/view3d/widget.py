@@ -141,6 +141,7 @@ class GeometryView(QWidget):
         self.hidden_shapes: tuple[str, ...] = ()
         self._press: tuple[int, int] | None = None
         self._right_press: tuple[int, int] | None = None
+        self._mesh_lines = False
         self._conditions: tuple[Shown, ...] = ()
         self._places: Any = None  # where the symbols of the preview shown go
         self.symbols: Any = None
@@ -326,6 +327,12 @@ class GeometryView(QWidget):
         self._places = None
         self._draw_conditions()
         self.highlight(())
+
+    def show_mesh_lines(self, on: bool) -> None:
+        """Draw the lines of the mesh, now and in later previews, or only the shapes."""
+        self._mesh_lines = on
+        if self.scene is not None:
+            self.scene.show_mesh_lines(on)
 
     def hide_shapes(self, names: Sequence[str]) -> None:
         """Draw the geometry without what these shapes alone make, now and in later previews."""
@@ -565,7 +572,7 @@ class GeometryView(QWidget):
         self._watch(plotter.iren.interactor)
         plotter.iren.add_observer("MouseMoveEvent", self._point_out)
         plotter.iren.add_observer("LeaveEvent", lambda *_: self.scene.hint(()))
-        self.scene = Scene(plotter, paint_of(self.palette()))
+        self.scene = Scene(plotter, paint_of(self.palette()), mesh_lines=self._mesh_lines)
         self.rectangle_button.setEnabled(True)
 
     def _rectangle_mode(self, on: bool) -> None:

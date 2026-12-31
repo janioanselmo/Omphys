@@ -333,8 +333,8 @@ from its `geometry` and `mesh` alone (`omphys mesh --geometry-only`), and the vi
 with the place in the file in the *Problems* list. *Colour by*
 shows the regions, boundaries or interfaces; cells without a name are grey. The list under
 the view has every region, boundary and interface, and the outer faces (2D: edges) without a
-boundary name: selecting a name outlines its cells, and Enter with several selected (Ctrl or
-Shift) adds them all to the form, as a rectangle on the view does.
+boundary name: selecting a name shows it in the view (in 3D the whole face is coloured, with a wide line round it), and Enter with several selected (Ctrl or
+Shift) adds them all to the form, as a rectangle on the view does. The lines of the mesh are drawn only in the step *Mesh*.
 
 **The mesh.** In the *Mesh* step, *See the mesh* shows the cells of a run in place of the shape. It is
 made in a process of its own, and *Stop* gives it up. The line under the buttons tells:

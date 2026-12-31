@@ -318,3 +318,12 @@ def test_the_copy_that_a_run_keeps_serves_where_the_file_is_gone(tmp_path: Path)
     file.write_text(json.dumps(manifest), encoding="utf-8")
     document = model_of(open_results(folder))
     assert document is not None and document.path is None and document.data == kept
+
+
+def test_the_lines_of_the_mesh_are_of_its_step_alone(window: MainWindow) -> None:
+    shown: list[bool] = []
+    window.view.show_mesh_lines = shown.append  # type: ignore[method-assign,assignment]
+    for step in Step:
+        shown.clear()
+        window.go_to_step(step)
+        assert set(shown) == {step is Step.MESH} or (not shown and step is Step.GEOMETRY)

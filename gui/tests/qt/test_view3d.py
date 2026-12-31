@@ -786,3 +786,33 @@ def test_the_cells_of_a_mesh_are_seen_in_a_flat_model(dimension: int) -> None:
     scene.show(drawn)
     assert CELLS_ACTOR not in plotter.actors
     plotter.close()
+
+
+def test_a_face_chosen_is_coloured_whole_and_without_its_mesh() -> None:
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
+    import pyvista as pv
+
+    from omphys_gui.view3d.scene import HIGHLIGHT_ACTOR, HIGHLIGHT_LINE_ACTOR, MESH_ACTOR, Scene
+
+    plotter = pv.Plotter(off_screen=True, window_size=(300, 300))
+    scene = Scene(plotter, mesh_lines=False)
+    preview = _fine_square(10)
+    scene.show(preview)
+    plotter.view_xy()
+    assert not plotter.actors[MESH_ACTOR].prop.show_edges
+
+    def reddish() -> int:
+        pixels = plotter.screenshot(None, return_img=True)[..., :3].astype(int)
+        return int((pixels[..., 0] - pixels[..., 1] > 60).sum())
+
+    assert reddish() == 0
+    scene.highlight(range(len(preview.cells)))
+    drawn = plotter.screenshot(None, return_img=True)[..., :3]
+    assert reddish() > 0.95 * (drawn.min(axis=2) < 250).sum()
+    assert plotter.actors[HIGHLIGHT_LINE_ACTOR].mapper.dataset.n_cells == 40  # its four sides
+    scene.show_mesh_lines(True)
+    assert plotter.actors[MESH_ACTOR].prop.show_edges and HIGHLIGHT_ACTOR in plotter.actors
+    scene.highlight(())
+    assert not {HIGHLIGHT_ACTOR, HIGHLIGHT_LINE_ACTOR} & set(plotter.actors)
+    plotter.close()

@@ -1373,6 +1373,7 @@ class MainWindow(QMainWindow):
         self.conditions.refresh()
         self.geometry_bar.setVisible(self._step is Step.GEOMETRY)
         self.meshing.show(self._step)
+        self.view.show_mesh_lines(self._step is Step.MESH)
         if self._step is not Step.GEOMETRY:
             self.view.stop_drawing()
             self.view.place(None)
