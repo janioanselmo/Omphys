@@ -165,6 +165,13 @@ All notable changes to this project are documented here. The format follows
   forms cannot keep opens with the problem, its line and its column, and its text as it was; before, it ended in an error or
   held the window for seconds. A file that is not UTF-8 says the line where it stops being so.
 
+### Tests
+
+- More of the physics is verified outside 2D: manufactured solutions for `bioheat` and the coupling `reactions` in 3D and
+  `2d_axisymmetric`, for heat and a species carried by a solved flow in both, and for `heat_transfer` in 3D. With adaptive
+  time steps, the errors of `bioheat`, its thermal damage and `reactions` follow the tolerance as the theory says. No result
+  of the program changes.
+
 ## [1.6.1] - 2026-12-31
 
 Only corrections of results. Who has small fields, monolithic groups or data that change in time should update.
