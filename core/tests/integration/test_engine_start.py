@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -29,9 +30,11 @@ def test_no_options_are_read_from_the_folder_of_the_run(tmp_path: Path) -> None:
     (tmp_path / "petscrc").write_text("-omphys_test 1\n")
     (tmp_path / "dolfinx_jit_options.json").write_text('{"timeout": 77}')
     (tmp_path / "ffcx_options.json").write_text('{"epsilon": 1e-13}')
+    drop = ("PMI", "PMIX", "HYDRA", "MPI_")  # an MPI launcher around the tests
     done = subprocess.run(
         [sys.executable, "-P", "-c", SCRIPT],
         cwd=tmp_path,
+        env={k: v for k, v in os.environ.items() if not k.startswith(drop)},
         capture_output=True,
         text=True,
         timeout=120,
