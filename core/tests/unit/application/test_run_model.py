@@ -207,6 +207,7 @@ def test_success_writes_the_manifest(model_file: Path, tmp_path: Path) -> None:
     assert manifest["omphys_version"] == "9.9.9"
     assert manifest["model"]["name"] == "bar"
     assert manifest["model"]["file"] == str(model_file)
+    assert manifest["model"]["space"] == "1d"
     assert len(manifest["model"]["sha256"]) == 64
     assert manifest["started"] == START.isoformat()
     assert manifest["elapsed_s"] == 2.5

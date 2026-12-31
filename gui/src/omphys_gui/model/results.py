@@ -50,6 +50,14 @@ class ResultsError(ValueError):
     """Results that cannot be read, with the reason for the user."""
 
 
+AXES = ("x", "y", "z")
+"""The names of the coordinates."""
+
+_TURNED = "2d_axisymmetric"
+_TURNED_AXES = ("r", "z", "\N{GREEK SMALL LETTER THETA}")
+"""Of half a section, which has the radius along x of its files and the axis along y."""
+
+
 @dataclass(frozen=True, slots=True)
 class Frame:
     """One instant (or eigenmode) of a field.
@@ -95,6 +103,8 @@ class ResultField:
         Whether the frames are mode shapes, whose size has no meaning.
     minimum, maximum : float or None, optional
         The manifest's range over all components, at the step's last instant.
+    axes : tuple of str, optional
+        The names of the coordinates and the components: ``r`` and ``z`` of half a section.
     """
 
     stem: str
@@ -108,6 +118,7 @@ class ResultField:
     modes: bool = False
     minimum: float | None = None
     maximum: float | None = None
+    axes: tuple[str, ...] = AXES
 
     @property
     def vector(self) -> bool:
@@ -127,7 +138,7 @@ class ResultField:
         if self.vector and component is None and self.name == "velocity":
             return tr("speed")
         text = field_words(self.name)
-        return f"{text} {'xyz'[component]}" if self.vector and component is not None else text
+        return f"{text} {self.axes[component]}" if self.vector and component is not None else text
 
     def title(self, component: int | None = None, unit: str = "") -> str:
         """Return the title of the colour bar: the field, the component and the unit.
@@ -170,11 +181,26 @@ class RunResults:
     @property
     def axisymmetric(self) -> bool:
         """Whether the geometry is half a section of a body that turns about an axis."""
-        content = _mapping(_mapping(self.manifest.get("model")).get("content"))
-        if content:
-            return _mapping(content.get("geometry")).get("space") == "2d_axisymmetric"
+        return self.space == _TURNED
+
+    @property
+    def space(self) -> str:
+        """The kind of geometry, as a model writes it (``3d``); empty if the run does not say.
+
+        A run of before the manifest had it says it by the model that it keeps, or by its regions.
+        """
+        model = _mapping(self.manifest.get("model"))
+        kept = _mapping(_mapping(model.get("content")).get("geometry"))
+        if known := model.get("space") or kept.get("space"):
+            return str(known)
         regions = _mapping(_mapping(self.manifest.get("geometry")).get("regions"))
-        return any("revolved_volume_m3" in _mapping(region) for region in regions.values())
+        turned = any("revolved_volume_m3" in _mapping(region) for region in regions.values())
+        return _TURNED if turned else ""
+
+    @property
+    def axes(self) -> tuple[str, ...]:
+        """The names of the coordinates: ``r`` and ``z`` of half a section."""
+        return _TURNED_AXES if self.axisymmetric else AXES
 
     def file(self, name: object) -> Path:
         """Return where a file the manifest names is now: in the results folder."""
@@ -263,7 +289,10 @@ def open_results(path: str | Path) -> RunResults:
     if not fields and not notes:
         in_sweep = _POINT_FOLDER.fullmatch(file.parent.name) is not None
         notes.append(tr(_NOTHING_IN_POINT) if in_sweep else _nothing(manifest))
-    return RunResults(file.parent, manifest, tuple(fields), tuple(notes))
+    results = RunResults(file.parent, manifest, tuple(fields), tuple(notes))
+    if not results.axisymmetric:
+        return results
+    return replace(results, fields=tuple(replace(f, axes=results.axes) for f in fields))
 
 
 def request_vtk(document: ModelDocument) -> bool:

@@ -75,7 +75,7 @@ A model that does not give the option (`automatic`) gets:
 
 | Step | Direction | What the validation and the run say |
 | --- | --- | --- |
-| `buckling` | `follows_surface` | a note: what it is, that versions up to 1.6.0 kept the direction, and how to go back |
+| `buckling` | `follows_surface` | a note: what it is, that versions up to 1.6.1 kept the direction, and how to go back |
 | `eigenfrequency` with `prestress: previous` | `fixed`, as before | the warning of `fixed`, which says that it is the default there |
 
 **Buckling (decision of the author, 2026-12-30).** What decides it is how each one is wrong:
@@ -141,10 +141,10 @@ takes `follows_surface` by default too. It replaces the second row of the table 
 `automatic` is now the same in every step. The buckling factor and the frequency of one model agree without an option: the
 first frequency is zero at the critical load.
 
-- The validation and the run say it in a note, with what versions up to 1.6.0 did and how to go back (`fixed`). The warning
+- The validation and the run say it in a note, with what versions up to 1.6.1 did and how to go back (`fixed`). The warning
   of `fixed` is left for the models that choose it.
 - The refusals are those of buckling, by the same test on the matrix of $k_p$. A model with a pressure that varies, or on a
-  surface with a free edge, whose frequencies were solved up to 1.6.0, now stops and says to choose `fixed`.
+  surface with a free edge, whose frequencies were solved up to 1.6.1, now stops and says to choose `fixed`.
 - Nothing changes without a `pressure`, without `prestress: previous`, for a hyperelastic solid or where the option is given.
 
 Verified on a thin ring that bends without stretching (`test_solid_following_pressure.py`). With the pressure $p$ from
