@@ -57,6 +57,7 @@ from omphys.infrastructure.fenicsx.boundary_series import (
     Evaluate,
     output_instants,
 )
+from omphys.infrastructure.fenicsx.clocks import settled
 from omphys.infrastructure.fenicsx.components import with_components
 from omphys.infrastructure.fenicsx.constraints import (
     PeriodicSpace,
@@ -2505,8 +2506,8 @@ def _solve_blocks(
     from dolfinx.fem.petsc import LinearProblem
 
     problem = LinearProblem(
-        a,
-        L,
+        settled(a),
+        settled(L),
         bcs=bcs,
         petsc_options=options,
         petsc_options_prefix=prefix,
@@ -2668,7 +2669,11 @@ def _solve_linear(
         from dolfinx.fem.petsc import LinearProblem
 
         problem = LinearProblem(
-            forms.a, forms.L, bcs=forms.bcs, petsc_options=options, petsc_options_prefix=prefix
+            settled(forms.a),
+            settled(forms.L),
+            bcs=forms.bcs,
+            petsc_options=options,
+            petsc_options_prefix=prefix,
         )
     else:
         problem = constrained_linear_problem(forms, periodic, options, prefix)
