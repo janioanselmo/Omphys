@@ -43,6 +43,9 @@ All notable changes to this project are documented here. The format follows
   tissues whose conductivities rise with the field, next to a published curve.
 - Modules can declare the `symbol` of a boundary condition (`x-omphys-symbol` in the schema), and `api.constant_in` reads a
   constant value of a model file in a unit.
+- A unit that does not exist is refused with the one it resembles: `Mpa` (`MPa`), `kg/m3` (`kg/m^3`), `J/kgK` (`J/(kg*K)`),
+  `ºC` (`degC`). `200 C`, which is 200 coulombs, and `5 W/mK` or `5 W/m^2 K` say what was read and what to write. Nothing is
+  corrected in silence.
 
 ### Changed
 
