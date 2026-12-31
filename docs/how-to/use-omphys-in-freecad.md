@@ -116,7 +116,7 @@ omphys engine-file write --mode native
 omphys engine-file write --mode wsl --wsl-distribution Ubuntu-26.04 \
   -o /mnt/c/Users/<you>/AppData/Roaming/Omphys/engine.json
 # Docker
-omphys engine-file write --mode docker --docker-image ghcr.io/janioanselmo/omphys:1.0.0
+omphys engine-file write --mode docker --docker-image ghcr.io/janioanselmo/omphys:latest
 ```
 
 ### Check the engine
