@@ -24,6 +24,10 @@ probes:
   if one is outside. Points on the outer boundary or on a face between cells
   are inside.
 
+In the GUI, click the picture of the results to read a value and press *Keep as a probe*: the place is
+added to `probes`, and the next run saves its values. On a curved or slanted side the point may be written
+slightly inside the body, since a probe outside the mesh is an error.
+
 ## Read the values
 
 `omphys run` prints each field on each probe at the last instant; for the

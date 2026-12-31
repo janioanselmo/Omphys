@@ -1752,6 +1752,9 @@ with their `study`, `step` and `file`. Manifests of Omphys 1.0.1 and earlier hav
 The velocity and the acceleration of a step with inertia have no entry: their files are the
 displacement's with `_velocity` and `_acceleration` added to the name.
 
+`model.space` is the space of the geometry, as the model writes it: `1d`, `2d`, `2d_axisymmetric` or
+`3d`. Runs of Omphys 1.6 and before do not have it.
+
 `output.formats` chooses the file formats every solved field is written in,
 at the same instants (each transient output and the end; the instant of a
 stationary step):
