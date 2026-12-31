@@ -56,9 +56,16 @@ All notable changes to this project are documented here. The format follows
   and region: a hole in the wrong place or unit passed without a word.
 - When Newton's method fails and ends the run, its error names a state variable of the model file that is negative between its
   nodes or not finite, if the equations read it: how much, when and what to do (ADR 0042).
+- A run notes a result that is out of its model: a temperature below absolute zero, a field out of the range of its data on a
+  coarse mesh, an internal flow above a Reynolds number of 2300, a large displacement or strain in a `linear_elastic` solid,
+  and a solid with elements of degree 1. `omphys validate` warns of temperatures given below absolute zero (ADR 0086).
+- `omphys validate` and the run warn of an angle without a unit that looks like degrees (`angle: 45` is read as 45 rad).
 
 ### Changed
 
+- **Behaviour change:** a stationary step of heat, bioheat, electric currents, species or `pde` is refused where fluxes and
+  sources alone act on a connected part of the domain, a piece left loose by a gap included. It has no single solution, and
+  the run used to end with a meaningless value such as 1e14 K. The message names the region and what to give (ADR 0086).
 - **Behaviour change: linear buckling under a `pressure`** (ADR 0081, #754). In a `buckling` step of `linear_elastic` the
   pressure now turns with the surface, as that of a fluid, unless the model says otherwise. Versions 1.1.0 to 1.6.0 kept its
   direction, which is on the unsafe side for a wall under a fluid: a long thin pipe pressed from outside got 4 E'I/R³ instead

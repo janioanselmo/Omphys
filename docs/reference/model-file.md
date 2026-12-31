@@ -993,7 +993,8 @@ constraints:
 ```
 
 - Give exactly one of `translation` (lengths, one per coordinate) or `rotation`
-  (`angle`, with a unit, counter-clockwise about the axis; `center`, lengths;
+  (`angle`, with a unit, counter-clockwise about the axis; a number without one is in rad, with
+  the same warning as in `orientation`; `center`, lengths;
   `axis`, three numbers, only in 3D, where it is required; a 2D rotation is about
   the out-of-plane axis). A 1D model takes only a translation; a
   `2d_axisymmetric` model only a translation along the axis (`[0 m, h]`).
@@ -2176,7 +2177,7 @@ materials:
   `e3 = e1 x e2`; constant axes must be orthogonal within 1e-8 rad) or
   `{angles: [alpha, beta, gamma]}` (intrinsic rotations about z, then the new y,
   then the new x: Z-Y'-X'') in 3D. Angles in any pint unit (a bare number is in
-  rad). Components and angles may be expressions of the coordinates and
+  rad; one above 2π, or a whole number other than zero, gets a warning: write `45 deg`). Components and angles may be expressions of the coordinates and
   parameters only (no field, variable or `t`); varying axes are normalised by the
   solver and keeping them orthogonal is the model's responsibility (a run note
   says so). Without `orientation` the local axes are the model's axes.
@@ -3761,6 +3762,15 @@ more than one step solves it.
 
 Problems inside one part (a condition, a material) are reported with file,
 line and field. Cross-reference problems are reported once every part is valid.
+
+Two more checks need the mesh or the result, so the run makes them (ADR 0086):
+
+- A stationary step of heat, bioheat, electric currents, species or `pde` is refused where nothing
+  fixes the value of the field in a connected part of the domain: give a value, a convection, a
+  reaction or a contact with a part that has one, or solve a transient step.
+- The notes of the run say when a result is out of its model: below absolute zero, out of the range
+  of its data, a Reynolds number above 2300 in an internal flow, large displacements or strains in
+  a linear solid, elements of degree 1 in a solid.
 
 ## Verification block (`omphys verify`)
 
