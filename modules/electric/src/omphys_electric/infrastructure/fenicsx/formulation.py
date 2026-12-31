@@ -159,12 +159,11 @@ class ElectricFenicsxFormulation:
             For an unknown condition.
         """
         import ufl
-        from dolfinx import default_scalar_type, fem
 
         space = context.function_space(("Lagrange", self.element_degree(context)))
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         dx = context.dx()
-        zero = fem.Constant(context.mesh, default_scalar_type(0.0))
+        zero = context.constant(Quantity.dimensionless(0))
         if context.material_nonlinear(CONDUCTIVITY, FIELD):
             a: Any = zero * u * v * dx  # sigma(V, |grad V|, t, N, ...) is in :meth:`nonlinear`
         else:  # constant, in space, or in another physics' field (sigma(T), ADR 0018, 0045)

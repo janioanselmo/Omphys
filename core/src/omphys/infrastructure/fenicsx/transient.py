@@ -77,6 +77,7 @@ from omphys.infrastructure.fenicsx.blocks import (
     bcs_by_block,
     block_action,
 )
+from omphys.infrastructure.fenicsx.clocks import clock, settled
 from omphys.infrastructure.fenicsx.context import (
     FenicsxContext,
     LinearForms,
@@ -180,7 +181,7 @@ class ThetaStepper:
         self.update = update
         self.options = dict(petsc_options)
         self.rate = fem.Constant(mesh, default_scalar_type(1.0))  # 1/dt, in 1/s
-        self.old_time = fem.Constant(mesh, default_scalar_type(0.0))
+        self.old_time = clock(mesh)
         self.theta = _Theta(mesh, theta)
         rate = self.rate  # UFL multiplies forms by constants but does not divide them
         states = parts(state)
@@ -464,7 +465,7 @@ class NewtonThetaStepper:
         self.bcs = system.bcs
         self.iterations = 0
         self.rate = fem.Constant(mesh, default_scalar_type(1.0))  # 1/dt, in 1/s
-        self.old_time = fem.Constant(mesh, default_scalar_type(0.0))
+        self.old_time = clock(mesh)
         self.theta = _Theta(mesh, theta)
         self.previous = system.unwrap([fem.Function(V) for V in system.spaces])
         """u^n, copied from the state before each step (a list for a broken field)."""
@@ -1121,6 +1122,8 @@ def _march_adaptive(
             if limit is None:  # the co-simulation ends before the span
                 break
             new = controller.propose(now, limit)
+            if window is None:  # which may go back to its start, and is not slow for that
+                progress.warn_once(controller.dragging())
             dt = new - now
             weight = 1.0 if controller.statistics.accepted < startup else theta
             order = 1 if weight == 1 else 2
@@ -1239,9 +1242,9 @@ class _System:
         from dolfinx import fem
 
         if self.blocked:
-            return fem.form(rows, entity_maps=self.entity_maps or None)
+            return fem.form(settled(rows), entity_maps=self.entity_maps or None)
         first = rows[0]
-        return fem.form(first[0] if isinstance(first, list) else first)
+        return fem.form(settled(first[0] if isinstance(first, list) else first))
 
     def compile_lhs(self, rows: list[Any]) -> Any:
         """Compile the matrix of the steps, through which their Dirichlet values are lifted."""
@@ -1539,7 +1542,8 @@ class ReactionWork:
         if self._form is None:
             import ufl
 
-            self._form = fem.form(ufl.action(self._residual, self._moved), entity_maps=self._maps)
+            moved = settled(ufl.action(self._residual, self._moved))
+            self._form = fem.form(moved, entity_maps=self._maps)
         work = float(comm.allreduce(fem.assemble_scalar(self._form), op=MPI.SUM))
         self.work += work
         return work
@@ -1642,15 +1646,15 @@ class GeneralizedAlphaStepper:
             effective += self.viscous_weight * viscous
             known += ufl.action(viscous, self.on_viscous)
         self.mixed = mixed
-        self.end_time = fem.Constant(mesh, default_scalar_type(0.0))  # t_{n+1}
+        self.end_time = clock(mesh)  # t_{n+1}
         loads = forms.L
         if mixed is not None:  # the constraint at the end of the step
             at_end = ufl.replace(forms.L, {time: self.end_time})
             known = mixed.split(known, self.stiffness_weight * at_end)
             loads = mixed.field_rows(loads)
         self.lhs = self.system.compile_lhs([[effective]])
-        self.rhs = fem.form(known)
-        self.load_time = fem.Constant(mesh, default_scalar_type(0.0))  # t_{n+1-alpha_f}
+        self.rhs = fem.form(settled(known))
+        self.load_time = clock(mesh)  # t_{n+1-alpha_f}
         self.step_residual = ufl.replace(
             ufl.action(effective, state) - known, {time: self.load_time}
         )
@@ -1667,13 +1671,13 @@ class GeneralizedAlphaStepper:
         if viscous is not None:
             initial -= ufl.action(viscous, velocity)
         self._initial = (mass, initial)
-        self.initial_rhs = fem.form(initial)
+        self.initial_rhs = fem.form(settled(initial))
         self.mass_form = fem.form(mass)
         self.kinetic = fem.form(0.5 * ufl.action(ufl.action(mass, velocity), velocity))
         self.strain = fem.form(0.5 * ufl.action(ufl.action(forms.a, state), state))
         self.increment = fem.Function(space)  # u_{n+1} - u_n
         self.mid_velocity = fem.Function(space)  # v_{n+1-alpha_f}
-        self.load_work = fem.form(ufl.action(loads, self.increment))
+        self.load_work = fem.form(settled(ufl.action(loads, self.increment)))
         dissipation = None
         if self.damping_mass:
             dissipation = self.damping_mass * ufl.action(
@@ -2049,11 +2053,11 @@ class NewtonAlphaStepper:
         linear_part = ufl.action(forms.a, u) - forms.L
         residual += ufl.replace(linear_part, middle) + internal_step
         self.mixed = mixed
-        self.end_time = fem.Constant(mesh, default_scalar_type(0.0))  # t_{n+1}
+        self.end_time = clock(mesh)  # t_{n+1}
         if mixed is not None:  # the constraint at the end of the step
             at_end = ufl.replace(spatial, {time: self.end_time})
             residual = mixed.split(residual, (1 - self.alpha_f) * at_end)
-        self.load_time = fem.Constant(mesh, default_scalar_type(0.0))  # t_{n+1-alpha_f}
+        self.load_time = clock(mesh)  # t_{n+1-alpha_f}
         self.step_residual = ufl.replace(residual, {time: self.load_time})
         """As in :class:`GeneralizedAlphaStepper` (to Newton's tolerance)."""
         self.newton = NewtonSolver(
@@ -2069,7 +2073,7 @@ class NewtonAlphaStepper:
             copy_field(u, state)  # the energies at the start are those of the state
         self._initial = (mass, start)
         self.mass_form = fem.form(mass)
-        self.initial_rhs = fem.form(start)
+        self.initial_rhs = fem.form(settled(start))
         self.kinetic = fem.form(0.5 * ufl.action(ufl.action(mass, velocity), velocity))
         quadratic = 0.5 * ufl.action(ufl.action(forms.a, u), u)
         self.stored = fem.form(quadratic + energy if energy is not None else quadratic)
@@ -2084,9 +2088,9 @@ class NewtonAlphaStepper:
             internal = internal_step if follower is None else internal_step - follower
             if mixed is not None:
                 internal = mixed.field_rows(internal)
-            self.internal_work = fem.form(ufl.action(internal, self.increment))
+            self.internal_work = fem.form(settled(ufl.action(internal, self.increment)))
         self.accumulated = 0.0
-        self.load_work = fem.form(ufl.action(loads, self.increment))
+        self.load_work = fem.form(settled(ufl.action(loads, self.increment)))
         self.dissipation = None if dissipation is None else fem.form(dissipation)
         self.work = 0.0
         """Work of the loads and of the reactions of moving prescribed values since the start,
@@ -2488,6 +2492,8 @@ def _march_second_order(
             if limit is None:  # the co-simulation ends before the span
                 break
             new = controller.propose(now, limit)
+            if window is None:  # which may go back to its start, and is not slow for that
+                progress.warn_once(controller.dragging())
             dt = new - now
             start = [f.x.array.copy() for f in functions]
             totals = _totals(stepper)

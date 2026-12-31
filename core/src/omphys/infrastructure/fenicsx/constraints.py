@@ -68,6 +68,7 @@ from typing import Any
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PeriodicConstraint, Rotation, Translation
+from omphys.infrastructure.fenicsx.clocks import settled
 from omphys.infrastructure.fenicsx.joint_forms import with_degrees_of
 
 MISSING = (
@@ -522,8 +523,8 @@ def constrained_linear_problem(
         periodic.refresh()
         load = load - ufl.action(forms.a, periodic.offset.function)
     return dolfinx_mpc.LinearProblem(
-        forms.a,
-        load,
+        settled(forms.a),
+        settled(load),
         periodic.mpc,
         bcs=list(forms.bcs),
         petsc_options=options,
@@ -563,6 +564,7 @@ def constrained_nonlinear_problem(
     [test] = residual.arguments()
     if periodic.offset is not None:
         residual = ufl.replace(residual, {u: u + periodic.offset.function})
+    residual = settled(residual)
     jacobian = ufl.derivative(residual, u, ufl.TrialFunction(test.ufl_function_space()))
     if match_quadrature:
         jacobian = with_degrees_of(residual, jacobian)

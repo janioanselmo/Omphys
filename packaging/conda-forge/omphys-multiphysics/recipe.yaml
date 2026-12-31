@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_multiphysics-${{ version }}.tar.gz
-  sha256: e274b92ec03d033d6066993ee2cb1f858d9b6c6e6fe6ae0f8506bd44fa547067
+  sha256: b1156aeca01d5809aae9c003fe9e059a287e209cfd3a46d9e32a963fb441332f
 
 build:
   noarch: python

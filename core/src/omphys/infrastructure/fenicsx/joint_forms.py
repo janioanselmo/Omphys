@@ -15,6 +15,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
+from omphys.infrastructure.fenicsx.clocks import settled
+
 MAX_FORMS = 16
 """Most forms in one module: the rows of large systems are split.
 
@@ -57,6 +59,7 @@ def compile_residual(
     import ufl
     from dolfinx.fem.forms import derivative_block
 
+    residual = settled(residual)
     jacobian = derivative_block(residual, u)
     if not isinstance(residual, list):
         if match_quadrature:
@@ -175,6 +178,7 @@ def compile_form(form: Any, entity_maps: Sequence[Any]) -> Any:
     import ufl
     from dolfinx import fem
 
+    form = settled(form)
     if isinstance(form, ufl.Form) and form.integrals() and _key(form) in _LOADED:
         return _bind(form, entity_maps)
     return fem.form(form, entity_maps=list(entity_maps) or None)

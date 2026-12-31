@@ -57,6 +57,7 @@ from omphys.infrastructure.fenicsx.boundary_series import (
     Evaluate,
     output_instants,
 )
+from omphys.infrastructure.fenicsx.clocks import settled
 from omphys.infrastructure.fenicsx.components import with_components
 from omphys.infrastructure.fenicsx.constraints import (
     PeriodicSpace,
@@ -936,6 +937,7 @@ class FenicsxSolverBackend:
         if newton.continued:
             info["newton_continued"] = newton.continued
             info["newton_pseudo_steps"] = newton.pseudo_steps
+        notes.extend(events.warned())
         if notes:
             info["notes"] = notes
         return SolveResult(
@@ -1166,7 +1168,7 @@ class FenicsxSolverBackend:
         level = free_level(context, forms, terms, unknown, constants)
         if level is not None and notes is not None:
             notes.extend(note for note in context.notes if note not in notes)
-        if isinstance(step, Stationary) and forms.primary is None:
+        if _at_rest(step, setup) and forms.primary is None:
             equation = ufl.action(forms.a, unknown) - forms.L
             if terms is not None:
                 equation += terms.form
@@ -1828,7 +1830,7 @@ class FenicsxSolverBackend:
                     held()
                 except SimulationError as error:
                     raise SimulationError(f"physics {label}: {error}") from error
-        if isinstance(step, Stationary):  # the contacts join the groups: nothing of them here
+        if _at_rest(step, setup):  # the contacts join the groups: nothing of them here
             _require_level(
                 context,
                 [
@@ -2504,8 +2506,8 @@ def _solve_blocks(
     from dolfinx.fem.petsc import LinearProblem
 
     problem = LinearProblem(
-        a,
-        L,
+        settled(a),
+        settled(L),
         bcs=bcs,
         petsc_options=options,
         petsc_options_prefix=prefix,
@@ -2631,6 +2633,11 @@ def _refuse_time_in_bilinear_form(context: FenicsxContext, forms: LinearForms) -
         raise SimulationError(msg)
 
 
+def _at_rest(step: Step, setup: PhysicsSetup) -> bool:
+    """Whether the step solves the physics without storage: no old value fixes its field."""
+    return isinstance(step, Stationary) or (isinstance(step, Transient) and setup.quasi_static)
+
+
 def _require_level(context: FenicsxContext, blocks: Sequence[Block]) -> None:
     """Raise, naming the physics, if nothing fixes the value of a part of its field."""
     try:
@@ -2662,7 +2669,11 @@ def _solve_linear(
         from dolfinx.fem.petsc import LinearProblem
 
         problem = LinearProblem(
-            forms.a, forms.L, bcs=forms.bcs, petsc_options=options, petsc_options_prefix=prefix
+            settled(forms.a),
+            settled(forms.L),
+            bcs=forms.bcs,
+            petsc_options=options,
+            petsc_options_prefix=prefix,
         )
     else:
         problem = constrained_linear_problem(forms, periodic, options, prefix)

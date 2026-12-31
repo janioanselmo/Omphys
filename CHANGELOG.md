@@ -11,6 +11,9 @@ All notable changes to this project are documented here. The format follows
 - `scripts/fuzz_models.py` spoils the example models at random and checks that the reader always
   ends with a valid model or with located problems; a short run with fixed seeds is part of the
   tests.
+- A run with adaptive steps warns, while it goes on, when it hardly moves: at least a third of the
+  last 200 attempts were refused and, at that pace, the rest of the span would take more than
+  100 000 attempts. At most once in each step of a study; the run does not stop (ADR 0023).
 - GUI: *Keep as a probe*, beside a value read in the results, adds the place to the probes of the model, with a name of its
   own and one step to undo; from the next run on, its values are saved at every step.
 - `manifest.json` has the space of the geometry under `model.space` (`1d`, `2d`, `2d_axisymmetric`, `3d`).
@@ -72,6 +75,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Behaviour change:** a transient step of a physics that stores nothing in time (electric
+  currents, a `pde` without a time derivative) is refused, as a stationary one, where nothing fixes
+  the value of the field in a connected part of the domain. A condition that the time, an event or
+  a co-simulation may turn on counts as one that fixes it (ADR 0086).
+- Long tables in time no longer take most of the run to compile: with 2000 points a small model
+  takes 16 s instead of 45 s. Results do not change (ADR 0015).
 - GUI: the results of a `2d_axisymmetric` model are read in r and z: the place, the components and the cut.
 - **Behaviour change:** a stationary step of heat, bioheat, electric currents, species or `pde` is refused where fluxes and
   sources alone act on a connected part of the domain, a piece left loose by a gap included. It has no single solution, and

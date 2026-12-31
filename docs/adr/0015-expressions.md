@@ -486,5 +486,19 @@ left open were settled with these defaults, which later ADRs may revisit:
   needs that field in `Scope.derivatives`; `grad` of a derivative is refused.
   Translated to `ufl.TestFunction` (given by the formulation), `ufl.grad`,
   `ufl.dot` and `ufl.inner`.
+- 2026-12-31: long tables in time are not compiled. An expression of the time alone has one value
+  in the whole mesh, but it went into the C code of the forms, a condition for each interval: a flux
+  of 2000 points took 45 s to run, 47 s of the 55 s of a profiled run in the compiler of the forms,
+  and an exterior temperature of 300 points with Crank-Nicolson 52 s.
+  Right before a form is compiled (`fenicsx/clocks.py`, `settled`), each piece of it with 32
+  conditions or more that reads one clock and numbers only becomes a dolfinx constant, and the clock
+  (`clock`, a constant for the time of a level) sets it again each time it is set. The formulations
+  and the analyses of the forms (which terms change in time, the old level of a scheme) see the same
+  expressions as before; a piece that also reads a place, a field, another clock or another
+  constant stays compiled, as does a form that does not pass by `settled`: slower, with the same
+  numbers. The same runs now take 16 s and 9.5 s (6 s with a table of 2 points), and nine models
+  (linear, Newton, prescribed values, adaptive, coupled in one system and in turn) give the numbers
+  of before within 1e-12 of them. The model file still takes its time to be read, about 6 s for
+  2000 points.
 
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

@@ -9,6 +9,7 @@ Each check holds under ``mpirun -n 2``, with the same message.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 
@@ -111,6 +112,21 @@ def test_a_steep_dose_is_named(step: str, fail: Fail) -> None:
     assert said.count("State variable dose (physics heat)") == 1
     assert "negative between them, down to -" in said
     assert "degree: 1 or degree: 0, or refine the mesh" in said
+
+
+def test_a_run_that_drags_is_told_before_it_stops(fail: Fail) -> None:
+    """Half the steps fail, and those that pass get smaller; without ``min_step`` it goes on."""
+    from mpi4py import MPI
+
+    if MPI.COMM_WORLD.size > 1:
+        pytest.skip("which solves fail depends on the round-off, and so on the partition")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        said = fail("drags", step="adaptive: {tolerance: 0.1, min_step: 3e-5 s}")
+    assert "fell below min_step" in said
+    told = [str(w.message) for w in caught if "hardly moves" in str(w.message)]
+    [text] = told
+    assert "study main, step 1: " in text and " 0 were rejected" in text
 
 
 def test_a_dose_that_is_not_finite_is_named(fail: Fail) -> None:

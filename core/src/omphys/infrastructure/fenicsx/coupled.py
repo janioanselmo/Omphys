@@ -178,14 +178,13 @@ from omphys.domain.study import (
     CouplingStrategy,
     LinearSolver,
     SolverSettings,
-    Stationary,
     Step,
     StepController,
     StepStatistics,
     TimeScheme,
     Transient,
 )
-from omphys.infrastructure.fenicsx import progress
+from omphys.infrastructure.fenicsx import clocks, progress
 from omphys.infrastructure.fenicsx.adaptive import Estimator, TimeEstimate
 from omphys.infrastructure.fenicsx.affine import AffineResidual, keep_affine
 from omphys.infrastructure.fenicsx.blocks import block_norms, contact_interfaces
@@ -1140,7 +1139,7 @@ class _Inertia:
             return
         space = self.acceleration.function_space
         mass_form = fem.form(mass, entity_maps=maps)
-        load = fem.form(start, entity_maps=maps)
+        load = fem.form(clocks.settled(start), entity_maps=maps)
         constrained = None if periodic is None else ConstrainedAssembly(periodic)
         if constrained is None:
             matrix = assemble_matrix(mass_form, bcs=list(bcs))
@@ -1267,7 +1266,7 @@ class _Inertia:
         ]
 
         def compiled(pairs: Sequence[tuple[float, Any]]) -> list[tuple[float, Any]]:
-            return [(w, fem.form(f, entity_maps=maps)) for w, f in pairs]
+            return [(w, fem.form(clocks.settled(f), entity_maps=maps)) for w, f in pairs]
 
         assert self.mass is not None
         self._work = compiled(terms)
@@ -1811,7 +1810,7 @@ def solve_cluster(
     start_time = step.span.start.si_value if isinstance(step, Transient) else now
     # Constants may sit on any mesh of the family when the forms carry the entity maps.
     base = meshes[labels[0]].handle.mesh
-    clock = fem.Constant(base, default_scalar_type(start_time))
+    clock = clocks.clock(base, start_time)
 
     def kind(setup: PhysicsSetup) -> type[_Member]:
         if setup.several_fields:
@@ -1891,7 +1890,7 @@ def solve_cluster(
     # Residuals and solvers.
     options = newton_options(step.solver, petsc_options(step.solver))
     rate = fem.Constant(base, default_scalar_type(1.0))
-    old_time = fem.Constant(base, default_scalar_type(start_time))
+    old_time = clocks.clock(base, start_time)
     scheme = THETA.get(step.scheme, 1.0) if isinstance(step, Transient) else 1.0
     theta = fem.Constant(base, default_scalar_type(scheme)) if scheme != 1 else None
     several = [m for m in members.values() if isinstance(m, FieldsMember)] if transient else []
@@ -1911,7 +1910,7 @@ def solve_cluster(
             member.others = [f for m in others for f in (*m.solved_functions, m.u)]
             member.starts = [partial(_started, others, states, more) for more in (False, True)]
         member.compile(old, rate, old_time, theta, _member_options(options), elimination, bdf2)
-        if isinstance(step, Stationary):
+        if member.quasi_static:  # stationary, or without storage in a transient step
             _require_level(member, members, groups, strategy)
         check = _support_check(member)
         if check is None:
@@ -2964,6 +2963,7 @@ def _march_adaptive(
         for number, target in enumerate(times[1:], start=1):
             while now < target:
                 new = controller.propose(now, target)
+                progress.warn_once(controller.dragging())
                 dt = new - now
                 weight = 1.0 if controller.statistics.accepted < startup else theta
                 order = 1 if weight == 1 and doubled else 2
