@@ -160,6 +160,13 @@ from omphys.infrastructure.fenicsx.not_finite import (
 from omphys.infrastructure.fenicsx.progress import monitor_newton
 
 
+class NewtonFailedError(SimulationError):
+    """Newton's method did not converge, or could not start.
+
+    What adds where and when to the message raises another error from this one.
+    """
+
+
 class ProblemPreconditioner(Protocol):
     """A preconditioner set up on a problem's PETSc objects, beyond its options.
 
@@ -524,7 +531,7 @@ class NewtonSolver:
 
         Raises
         ------
-        SimulationError
+        NewtonFailedError
             If neither Newton's method nor the continuation converges, or the equations have a
             value that is not finite at the start.
         """
@@ -556,7 +563,7 @@ class NewtonSolver:
                     f"Newton's method did not converge ({said}, "
                     f"{done.iterations} iterations){self._advice(first)}"
                 )
-                raise SimulationError(msg)
+                raise NewtonFailedError(msg)
             done.continued = 1
             if self._pseudo is None:
                 self._pseudo = _PseudoTransient(self)
@@ -567,7 +574,7 @@ class NewtonSolver:
                 f"pseudo-transient continuation ({done.pseudo_steps} steps, "
                 f"{done.iterations} iterations in all); try {self.advice}{self._advice(first)}"
             )
-            raise SimulationError(msg)
+            raise NewtonFailedError(msg)
         finally:
             start.destroy()
             self.statistics.add(done)
@@ -580,7 +587,7 @@ class NewtonSolver:
 
         Raises
         ------
-        SimulationError
+        NewtonFailedError
             If the residual or the Jacobian has such a value.
         """
         problem = self.problem
@@ -605,7 +612,7 @@ class NewtonSolver:
                 "Newton's method cannot start: a value that is not a number (NaN) or is infinite "
                 f"in {where}, at the fields it starts from; {WHAT_TO_CHECK}"
             )
-            raise SimulationError(msg)
+            raise NewtonFailedError(msg)
 
     def _advice(self, reason: int) -> str:
         """Say what else to try for what stopped the first attempt; empty if nothing special."""

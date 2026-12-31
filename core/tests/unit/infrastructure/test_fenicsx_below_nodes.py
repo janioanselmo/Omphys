@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import math
 from functools import partial
+from types import SimpleNamespace
 
-from omphys.infrastructure.fenicsx.below_nodes import Dip, Seen, after, warning
+from omphys.application.ports.simulation import SimulationError
+from omphys.infrastructure.fenicsx.below_nodes import Dip, Seen, after, stopped, warning
+from omphys.infrastructure.fenicsx.nonlinear import NewtonFailedError
+from omphys.infrastructure.fenicsx.state_failure import with_state_faults
 
 pure = partial(after, pure=True)
 with_unit = partial(after, pure=False)
@@ -51,3 +55,22 @@ def test_the_note_says_which_how_much_when_and_what_to_do() -> None:
     ):
         assert part in text
     assert "-12.3 mol/m^3 at" in warning("c", "heat", "mol/m^3", dip)
+
+
+def test_the_error_of_newton_says_the_same_and_no_more_than_that_it_may_be_the_cause() -> None:
+    dip = Dip(since=5.0, time=60.0, value=-12.345, largest=17.4)
+    text = stopped("dose", "heat", "1", dip)
+    assert text.startswith("State variable dose (physics heat), which the equations read, is")
+    assert "down to -12.3 at t = 60 s" in text and "degree: 1" in text
+    assert "may be what stopped the method" in text and "WARNING" not in text
+
+
+def test_only_a_failure_of_newton_looks_at_the_state_variables() -> None:
+    """The contexts are not touched for another error, and the message stays."""
+    other = SimulationError("the linear solver did not converge")
+    assert with_state_faults(other, [None]) == str(other)  # type: ignore[list-item]
+    context = SimpleNamespace(setup=SimpleNamespace(label="heat"), store={})
+    try:
+        raise SimulationError("at t = 1 s: no") from NewtonFailedError("no")
+    except SimulationError as error:
+        assert with_state_faults(error, [context]) == "at t = 1 s: no"  # type: ignore[list-item]

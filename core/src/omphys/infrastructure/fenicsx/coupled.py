@@ -222,7 +222,12 @@ from omphys.infrastructure.fenicsx.krylov import prepare_linear_solver
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
 from omphys.infrastructure.fenicsx.mixed import FieldView, MixedSteps, carry
 from omphys.infrastructure.fenicsx.near_nullspace import near_nullspace
-from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
+from omphys.infrastructure.fenicsx.nonlinear import (
+    NewtonFailedError,
+    NewtonSolver,
+    NewtonStatistics,
+    newton_options,
+)
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput, value_range
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
@@ -233,6 +238,7 @@ from omphys.infrastructure.fenicsx.state_elimination import (
     eliminate_states,
     stand_in,
 )
+from omphys.infrastructure.fenicsx.state_failure import with_state_faults
 from omphys.infrastructure.fenicsx.supports import RigidMotions, SupportCheck, supports_of_one
 from omphys.infrastructure.fenicsx.table_range import (
     CouplingTableMonitor,
@@ -1481,7 +1487,7 @@ class _Block:
             f"{listing}; solver.relative_tolerance {rtol:g}); try a smaller "
             "solver.absolute_tolerance or coupling_strategy: segregated"
         )
-        raise SimulationError(msg)
+        raise NewtonFailedError(msg)
 
 
 def _row_scales(zero: Sequence[float], current: Callable[[], Sequence[float]]) -> list[float]:
@@ -2262,8 +2268,9 @@ def solve_cluster(
                     kept.files.extend(found.files)
                     kept.quantities.extend(found.keep(instants[label]))
         except SimulationError as error:
+            said = with_state_faults(error, [m.context for m in members.values()])
             raise SimulationError(
-                f"coupled physics {', '.join(labels)}: {error}", error.location
+                f"coupled physics {', '.join(labels)}: {said}", error.location
             ) from error
     results: list[MemberResult] = []
     # A block's Newton iterations count once, with its first member.
