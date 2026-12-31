@@ -37,6 +37,7 @@ from omphys.infrastructure.fenicsx.blocks import (
 from omphys.infrastructure.fenicsx.context import LinearForms
 from omphys.infrastructure.fenicsx.coupled import _Bdf2, _Member, _pointwise, linearised_zero_norms
 from omphys.infrastructure.fenicsx.coupling import RolePart
+from omphys.infrastructure.fenicsx.level_support import Block
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput
@@ -91,6 +92,8 @@ class BrokenMember(_Member):
         self.old_solutions = [fem.Function(space) for space in self.spaces]
         self.tests = [ufl.TestFunction(space) for space in self.spaces]
         self.loads = [part.L for part in parts]
+        self.own_matrix = [part.a for part in parts]
+        """The bilinear form of each group, without the contact (:meth:`level_blocks`)."""
         self.bcs = bcs_by_block(self.spaces, [bc for part in parts for bc in part.bcs])
         self.row_terms: list[Any] = []
         for group, u in zip(groups, self.solutions, strict=True):
@@ -139,6 +142,23 @@ class BrokenMember(_Member):
         self.iterate = fem.Function(whole)
         # The cluster reads the space and the conditions here; the forms are the groups'.
         self.forms = LinearForms(name, whole, None, None, [bc for row in self.bcs for bc in row])
+
+    def level_blocks(self) -> list[Block]:
+        """Return the equation of each group without the contacts, which only join them."""
+        import ufl
+
+        return [
+            Block(
+                add_forms(ufl.action(own, u) - load, self.row_terms[i], *self.row_couplings[i]),
+                u,
+                u.function_space,
+                self.bcs[i],
+                self.broken.parent_cells[i],
+            )
+            for i, (own, u, load) in enumerate(
+                zip(self.own_matrix, self.solutions, self.loads, strict=True)
+            )
+        ]
 
     guess: float = 0.0
     """Newton's starting value: the largest of the groups' nonlinear terms."""

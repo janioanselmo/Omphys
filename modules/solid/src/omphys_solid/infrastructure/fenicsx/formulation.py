@@ -309,6 +309,7 @@ from omphys_solid.domain.solid_mechanics import (
     fixed_pressure_warning,
     following_pressure_note,
     follows_surface,
+    low_degree_note,
     poisson_needs,
     pressure_start_warning,
     stiffness_needs,
@@ -900,7 +901,7 @@ class SolidFenicsxFormulation:
         size = len(axes)
         self._publish_eigenstrain(context)
         mixed = self.mixed(setup)
-        for say in (fixed_pressure_warning, following_pressure_note):
+        for say in (low_degree_note, fixed_pressure_warning, following_pressure_note):
             if text := say(setup, context.step):
                 context.notes.append(f"physics {setup.label}: {text}")
         if mixed:  # displacement and pressure on one Taylor-Hood space (ADR 0037)

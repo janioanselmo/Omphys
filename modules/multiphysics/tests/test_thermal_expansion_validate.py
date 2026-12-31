@@ -217,3 +217,18 @@ def test_a_coupling_that_does_not_take_a_vector_field_that_jumps(
     other = replace(setup, interface=replace(setup.interface, supports_contact=declared))
     with pytest.raises(ModelValidationError, match="not taken by these couplings yet: expansion"):
         replace(model, couplings=(other,))
+
+
+def test_a_reference_temperature_below_absolute_zero_is_told(tmp_path: Path) -> None:
+    path = tmp_path / "model.yaml"
+    for given, spoken in (("-300 degC", True), ("0 K", False)):
+        path.write_text(
+            MODEL.format(alpha=ALPHA, reference=f"    reference_temperature: {given}"),
+            encoding="utf-8",
+        )
+        report = validate(path)
+        assert report.ok, report.problems
+        said = [w for w in report.warnings if "below absolute zero" in w.message]
+        assert [w.location for w in said] == [
+            ("couplings", "expansion", "reference_temperature")
+        ] * spoken

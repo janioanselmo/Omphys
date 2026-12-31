@@ -177,6 +177,7 @@ from omphys.domain.study import (
     CouplingStrategy,
     LinearSolver,
     SolverSettings,
+    Stationary,
     Step,
     StepController,
     StepStatistics,
@@ -219,6 +220,7 @@ from omphys.infrastructure.fenicsx.events import GlobalValues
 from omphys.infrastructure.fenicsx.fields import FieldRecord, FieldResult
 from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
 from omphys.infrastructure.fenicsx.krylov import prepare_linear_solver
+from omphys.infrastructure.fenicsx.level_support import Block, require_level
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
 from omphys.infrastructure.fenicsx.mixed import FieldView, MixedSteps, carry
 from omphys.infrastructure.fenicsx.near_nullspace import near_nullspace
@@ -648,6 +650,11 @@ class _Member:
     def written(self) -> Any:
         """What :meth:`output` writes: the field."""
         return self.shown
+
+    def level_blocks(self) -> list[Block]:
+        """Return the equations whose field needs its value fixed (:mod:`.level_support`)."""
+        assert self.forms is not None
+        return [Block(self.residual, self.u, self.forms.space, self.forms.bcs)]
 
     def compile(
         self,
@@ -1821,6 +1828,8 @@ def solve_cluster(
             member.others = [f for m in others for f in (*m.solved_functions, m.u)]
             member.starts = [partial(_started, others, states, more) for more in (False, True)]
         member.compile(old, rate, old_time, theta, _member_options(options), elimination, bdf2)
+        if isinstance(step, Stationary):
+            _require_level(member, members, groups, strategy)
         check = _support_check(member)
         if check is None:
             continue
@@ -2964,6 +2973,31 @@ def _support_check(member: _Member) -> SupportCheck | None:
     if hook is None or not member.quasi_static:
         return None
     return member.supports(hook(member.context, member.setup))
+
+
+def _require_level(
+    member: _Member,
+    members: Mapping[str, _Member],
+    groups: Sequence[tuple[str, ...]],
+    strategy: str,
+) -> None:
+    """Raise if nothing fixes the value of a part of a scalar member (:mod:`.level_support`).
+
+    Members solved one at a time each need it. In one system the balance of a member may be held
+    through the unknown of another, which the check is told.
+    """
+    if not member.setup.interface.level_advice:
+        return
+    others: list[Any] = []
+    if strategy == CouplingStrategy.MONOLITHIC.value:
+        [group] = [g for g in groups if member.label in g]
+        for label in group:
+            if label != member.label:
+                others += [members[label].u, *members[label].solved_functions]
+    try:
+        require_level(member.context, member.level_blocks(), others)
+    except SimulationError as error:
+        raise SimulationError(f"physics {member.label}: {error}") from error
 
 
 def _require_supports(member: _Member, check: SupportCheck) -> None:

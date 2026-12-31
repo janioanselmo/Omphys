@@ -152,6 +152,11 @@ uses all of them):
   physics (`StepRule`), and with the whole model besides (`ModelRule`, whose paths
   start at the root of the file). Raise the findings of a rule in the formulation
   too, so that a script that calls the solver gets the same refusal;
+- `level_advice`: for a scalar field whose equation has only its derivatives, what a person may
+  give so that its value is fixed, in a few words. The solver then refuses a stationary step where
+  fluxes alone act on a part of the domain (ADR 0086); nothing else is needed;
+- `result_rules`: what the solved field may not look like, for a note of the run (`ResultRule`,
+  `SolvedField`): the limits of your model, with a margin. Say nothing where it is not certain;
 - `with_essential=True` on a non-essential condition type that may share a
   boundary with a fixed value;
 - `unsolved="..."` on a condition type that `omphys validate` checks before

@@ -10,7 +10,8 @@ Parameter values are constants or, where a parameter allows it
 (``varies_in``), expressions and tables (ADR 0015); identifier parameters
 take a name (ADR 0022). Rules that need several conditions or the model's
 space are :data:`SetupRule` functions of the interface, returning
-:class:`Finding` items.
+:class:`Finding` items; what a solved field may not look like is in its :data:`ResultRule`
+functions (ADR 0086).
 A physics whose field, units and conditions come from the model file (a
 user-written PDE, ADR 0026) publishes a :class:`ConfigurablePhysics`, whose
 ``configure`` turns the model's :class:`EquationBlock` into a
@@ -65,6 +66,7 @@ from omphys.domain.physics.interface import (
     ModelRule,
     PhysicsInterface,
     PhysicsSetup,
+    ResultRule,
     SetupRule,
     SetupValue,
     Severity,
@@ -83,6 +85,14 @@ from omphys.domain.physics.parameters import (
     dependence_listing,
 )
 from omphys.domain.physics.property_law import LawInput, PropertyLaw
+from omphys.domain.physics.result_checks import (
+    below_absolute_zero,
+    below_zero,
+    bounds_of,
+    outside_the_data,
+    temperatures_above_zero,
+)
+from omphys.domain.physics.solved import FieldMeasures, SolvedField
 from omphys.domain.physics.state import (
     DEFAULT_COUPLING_TOLERANCE,
     SourceState,
@@ -125,6 +135,7 @@ __all__ = [
     "EquationValue",
     "Event",
     "EventTimes",
+    "FieldMeasures",
     "FieldRank",
     "FieldVariable",
     "Finding",
@@ -147,12 +158,14 @@ __all__ = [
     "PropertyLaw",
     "RayleighDamping",
     "RecordedSpecification",
+    "ResultRule",
     "Rotation",
     "SeparableSpecification",
     "SettingsError",
     "SetupRule",
     "SetupValue",
     "Severity",
+    "SolvedField",
     "Source",
     "SourceState",
     "SourceType",
@@ -166,10 +179,15 @@ __all__ = [
     "ValuePath",
     "ValuedSpecification",
     "affine_in",
+    "below_absolute_zero",
+    "below_zero",
+    "bounds_of",
     "check_initial_value",
     "check_parameters",
     "components_read",
     "dependence_listing",
     "divergence_text",
+    "outside_the_data",
+    "temperatures_above_zero",
     "vector_components",
 ]

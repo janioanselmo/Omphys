@@ -260,6 +260,7 @@ ELECTRIC_CURRENTS = PhysicsInterface(
     quasi_static=True,
     options=(FORMULATION,),
     rules=(electroquasistatic_rules,),
+    level_advice="an electric_potential or ground",
     area="electromagnetics",
     synonyms=("voltage", "conductor", "resistance"),
 )

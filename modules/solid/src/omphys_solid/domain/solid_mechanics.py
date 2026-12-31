@@ -122,6 +122,7 @@ from omphys.domain.physics import (
     PhysicsSetup,
     Placement,
     Severity,
+    SolvedField,
     Source,
     SourceType,
 )
@@ -593,6 +594,50 @@ def support_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
     yield Finding(text, ("boundary_conditions",))
 
 
+LARGE_DISPLACEMENT = 0.1
+"""Displacement, over the longest side of the body, past which small strains no longer hold.
+
+A cantilever whose tip goes down by a tenth of its length is off by less than one per cent.
+"""
+
+LARGE_STRAIN = 0.05
+"""Mean strain of a region past which a linear law no longer holds."""
+
+
+def linear_limits(
+    model: SimulationModel, setup: PhysicsSetup, step: Step, solved: SolvedField
+) -> Iterator[str]:
+    """Say that a linear solid moved or strained too much (``PhysicsInterface.result_rules``)."""
+    del model, step
+    if setup.option("material_model") != "linear_elastic":
+        return
+    length = solved.measures.length()
+    if solved.spread > LARGE_DISPLACEMENT * length:
+        what = f"the solid moves by {solved.spread:.3g} m, and its longest side has {length:.3g} m"
+    else:
+        strains = solved.measures.strains()
+        region = max(strains, key=lambda name: strains[name], default=None)
+        if region is None or strains[region] <= LARGE_STRAIN:
+            return
+        what = f"the mean strain of region {region} is {100 * strains[region]:.3g} %"
+    yield (
+        f"{what}: material_model linear_elastic is for small displacements and strains, so the "
+        "result is approximate at best. Check the unit of the Young's modulus and of the loads; "
+        "if the body does deform that much, use a hyperelastic model such as neo_hookean"
+    )
+
+
+def low_degree_note(setup: PhysicsSetup, step: Step) -> str | None:
+    """Say that degree 1 elements are stiff in bending, or ``None`` for a higher degree."""
+    del step
+    if setup.discretization.degree != 1:
+        return None
+    return (
+        "elements of degree 1 are stiff in bending: deflections and stresses of beams, plates "
+        "and thin walls may come out much too small. discretization: {degree: 2} avoids it"
+    )
+
+
 def mixed_buckling_rule(setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
     """Refuse to scale the buckling modes of a mixed hyperelastic model by its stiffness.
 
@@ -990,6 +1035,7 @@ SOLID_MECHANICS = PhysicsInterface(
     rules=(solid_rules, mixed_rules, elastic_interface_rules, pressure_direction_rules),
     step_rules=(mixed_buckling_rule,),
     static_rules=(support_rules,),
+    result_rules=(linear_limits,),
     model_rules=(
         poisson_needs,
         property_needs,
@@ -1020,6 +1066,7 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     quasi_static=True,
     rules=(solid_rules, elastic_interface_rules, pressure_direction_rules),
     static_rules=(support_rules,),
+    result_rules=(linear_limits,),
     model_rules=(poisson_needs, property_needs, pressure_in_modes),
     options=(PLANE_STRESS_MATERIAL_MODEL, STRESS_FIELD, PRESSURE_DIRECTION),
     adaptive_mesh=True,
