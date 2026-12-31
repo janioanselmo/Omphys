@@ -77,10 +77,10 @@ micromamba create -n omphys -f conda-lock.yml
 
 The image holds the exact FEM stack of `conda-lock.yml` (the one CI tests), Omphys
 and every module, and runs as a non-root user `omphys`. Each release publishes it
-(from 0.1.0 on):
+(from 0.1.0 on); `latest` is the last one, and a number, as `1.6.0`, keeps to that version:
 
 ```bash
-docker run --rm -it -v "$PWD":/work ghcr.io/janioanselmo/omphys:1.0.0 omphys modules
+docker run --rm -it -v "$PWD":/work ghcr.io/janioanselmo/omphys:latest omphys modules
 ```
 
 or build it from a checkout of the repository (the tag is then `omphys`):
