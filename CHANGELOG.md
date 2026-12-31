@@ -144,6 +144,9 @@ All notable changes to this project are documented here. The format follows
 - GUI: a solid coloured by a field that jumps between cells no longer has the lines of its mesh drawn over it.
 - GUI: a cut written by hand in a saved view is drawn exactly where the file says; it was rounded to 1 % (#753).
 - GUI: a check of the mesh that is killed leaves no copy of the model behind (#753).
+- GUI: a model file with a number or a date that cannot be read, thousands of digits or of brackets, or a comment that the
+  forms cannot keep opens with the problem, its line and its column, and its text as it was; before, it ended in an error or
+  held the window for seconds. A file that is not UTF-8 says the line where it stops being so.
 
 ## [1.6.1] - 2026-12-31
 
