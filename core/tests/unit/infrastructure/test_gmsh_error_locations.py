@@ -210,7 +210,7 @@ RING = DISKS + "regions:\n  a: {difference: [big, hole]}\n"
             "cad: part.step\nregions:\n  a: {bxo: [[0 m, 0 m], [1 m, 1 m]]}  # <-",
             {},
             "regions.a",
-            "Field required",
+            "expected one of plane (3d), line (2d) or box, got bxo",
         ),
         # STL files
         (
