@@ -1,3 +1,8 @@
+from collections.abc import Callable
+from typing import Any
+
+import pytest
+import typer
 from typer.testing import CliRunner
 
 from omphys import __version__
@@ -79,3 +84,19 @@ def test_schema_command(tmp_path) -> None:  # type: ignore[no-untyped-def]
     out = tmp_path / "schema.json"
     assert runner.invoke(app, ["schema", "-o", str(out)]).exit_code == 0
     assert '"title": "ModelDoc"' in out.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("events", [[], ["--progress", "jsonl"]])
+def test_run_prints_a_warning_at_once_or_leaves_it_to_the_events(
+    monkeypatch: pytest.MonkeyPatch, events: list[str]
+) -> None:
+    def fake_run(*_: Any, on_warning: Callable[[str], None] | None, **__: Any) -> None:
+        if on_warning is not None:
+            on_warning("very many cells")
+        raise typer.Exit(3)
+
+    monkeypatch.setattr("omphys.interfaces.cli.main.run", fake_run)
+    result = runner.invoke(app, ["run", "model.yaml", *events])
+    assert result.exit_code == 3, result.output
+    said = "warning: very many cells (Ctrl+C stops the run)\n"
+    assert result.stderr == ("" if events else said)
