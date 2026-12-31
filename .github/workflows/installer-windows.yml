@@ -589,4 +589,8 @@ jobs:
           Get-ChildItem -Recurse "$env:LOCALAPPDATA\Omphys", "$env:LOCALAPPDATA\Programs\omphys-gui-*\install.log" -File -ErrorAction SilentlyContinue |
             Where-Object Length -LT 200KB | ForEach-Object { "--- $($_.FullName)"; Get-Content $_ -Tail 60 }
           Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
+          # an uninstaller has been seen still running after 10 minutes: what it runs, and its windows
+          Get-CimInstance Win32_Process | Where-Object CreationDate -GT (Get-Date).AddMinutes(-40) |
+            Format-List ProcessId, ParentProcessId, CreationDate, KernelModeTime, UserModeTime, CommandLine
+          Get-Process | Where-Object MainWindowTitle | Format-Table Id, ProcessName, MainWindowTitle
           exit 0
