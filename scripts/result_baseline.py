@@ -61,8 +61,9 @@ PARTNER_SECONDS = 120
 """The same for one side of a co-simulation: with preCICE there, it waits for the other."""
 PRECICE = "preCICE and the other side of the co-simulation"
 RELATIVE = 1e-6
-"""Relative difference that a comparison accepts where no noise was measured. Provisional: to be
-set from the first run with ``--repeat 2``."""
+"""Relative difference that a comparison accepts where no noise was measured. Two runs of 1.6.1 on
+one computer gave the same 12 digits in 23 of 24 models; in the other, only a flow that balances
+moved, by 4e-14 W/m. This leaves room for another processor, which is not measured yet."""
 NOISE_FACTOR = 10.0
 
 PACKAGES = (
@@ -310,7 +311,7 @@ class Engine:
         stopped = ["timeout", "-k", "30", str(limit)]
         if not self.image:
             return [*stopped, sys.executable, *arguments]
-        user = []
+        user: list[str] = []
         if sys.platform != "win32":  # the files are of who runs it, not of the image's user
             user = ["--user", f"{os.getuid()}:{os.getgid()}"]
         environment = [part for k, v in self.settings().items() for part in ("-e", f"{k}={v}")]
