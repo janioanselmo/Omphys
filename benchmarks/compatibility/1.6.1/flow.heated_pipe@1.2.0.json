@@ -1,0 +1,67 @@
+{
+ "model": {
+  "path": "examples/flow/heated_pipe/model.yaml",
+  "first": "v1.2.0",
+  "last": "v1.6.1",
+  "key": "6a6db7b4af8bd68f"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 2458,
+  "vertices": 1381
+ },
+ "run": {
+  "unknowns": 13200,
+  "newton_iterations": 0,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   51.1,
+   8.5
+  ],
+  "same_mesh": true
+ },
+ "numbers": {
+  "field.main.1.flow.velocity [min]": [-3.58977790504e-18, "m/s"],
+  "field.main.1.flow.velocity [max]": [0.001, "m/s"],
+  "field.main.1.flow.pressure [min]": [-1.00921451038e-17, "Pa"],
+  "field.main.1.flow.pressure [max]": [0.016, "Pa"],
+  "field.main.1.heat.temperature [min]": [293.149998372, "K"],
+  "field.main.1.heat.temperature [max]": [295.423055003, "K"],
+  "boundary.main.1.flow.volumetric_flow [inlet]": [-3.92699081699e-08, "m^3/s"],
+  "boundary.main.1.flow.volumetric_flow [outlet]": [3.92699081699e-08, "m^3/s"],
+  "boundary.main.1.flow.volumetric_flow [wall]": [0.0, "m^3/s"],
+  "boundary.main.1.flow.force_r [inlet]": [-2.09439510239e-08, "N"],
+  "boundary.main.1.flow.force_r [outlet]": [2.09439510239e-08, "N"],
+  "boundary.main.1.flow.force_r [wall]": [2.51327412287e-05, "N"],
+  "boundary.main.1.flow.force_z [inlet]": [-1.25663706144e-06, "N"],
+  "boundary.main.1.flow.force_z [outlet]": [-6.54044976379e-23, "N"],
+  "boundary.main.1.flow.force_z [wall]": [1.25663706144e-06, "N"],
+  "boundary.main.1.heat.heat_flow [inlet]": [0.00249534058217, "W"],
+  "boundary.main.1.heat.heat_flow [outlet]": [0.0, "W"],
+  "boundary.main.1.heat.heat_flow [wall]": [-0.314159265359, "W"],
+  "boundary.main.1.heat.enthalpy_flow [inlet]": [-48.1200495644, "W"],
+  "boundary.main.1.heat.enthalpy_flow [outlet]": [48.4317134892, "W"],
+  "boundary.main.1.heat.enthalpy_flow [wall]": [0.0, "W"],
+  "probe.main.1.flow.velocity [axis, r]": [3.19462622911e-36, "m/s"],
+  "probe.main.1.flow.velocity [axis, z]": [0.001, "m/s"],
+  "probe.main.1.flow.velocity [at_wall, r]": [1.57450775854e-35, "m/s"],
+  "probe.main.1.flow.velocity [at_wall, z]": [-2.34503710191e-20, "m/s"],
+  "probe.main.1.flow.pressure [axis]": [0.0032, "Pa"],
+  "probe.main.1.flow.pressure [at_wall]": [0.0032, "Pa"],
+  "probe.main.1.heat.temperature [axis]": [294.422008352, "K"],
+  "probe.main.1.heat.temperature [at_wall]": [295.053935826, "K"]
+ }
+}

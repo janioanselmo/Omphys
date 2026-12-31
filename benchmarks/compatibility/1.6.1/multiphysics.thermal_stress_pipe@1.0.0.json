@@ -1,0 +1,68 @@
+{
+ "model": {
+  "path": "examples/multiphysics/thermal_stress_pipe/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.1",
+  "key": "a9c362b4e60c517e"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 802,
+  "vertices": 450
+ },
+ "run": {
+  "unknowns": 5103,
+  "newton_iterations": 2,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   5.6,
+   3.2
+  ],
+  "same_mesh": true
+ },
+ "numbers": {
+  "field.steady.1.heat.temperature [min]": [293.15, "K"],
+  "field.steady.1.heat.temperature [max]": [393.15, "K"],
+  "field.steady.1.solid.displacement [min]": [-4.61873652081e-11, "m"],
+  "field.steady.1.solid.displacement [max]": [0.0001237595122, "m"],
+  "field.steady.1.solid.von_mises_stress [min]": [101028512.951, "Pa"],
+  "field.steady.1.solid.von_mises_stress [max]": [268753296.422, "Pa"],
+  "boundary.steady.1.heat.heat_flow [bore]": [-906.472028701, "W"],
+  "boundary.steady.1.heat.heat_flow [outside]": [906.472028701, "W"],
+  "boundary.steady.1.heat.heat_flow [bottom]": [0.0, "W"],
+  "boundary.steady.1.heat.heat_flow [top]": [0.0, "W"],
+  "boundary.steady.1.solid.reaction_force_r [bore]": [0.0, "N"],
+  "boundary.steady.1.solid.reaction_force_r [outside]": [0.0, "N"],
+  "boundary.steady.1.solid.reaction_force_r [bottom]": [0.0, "N"],
+  "boundary.steady.1.solid.reaction_force_r [top]": [0.0, "N"],
+  "boundary.steady.1.solid.reaction_force_z [bore]": [0.0, "N"],
+  "boundary.steady.1.solid.reaction_force_z [outside]": [0.0, "N"],
+  "boundary.steady.1.solid.reaction_force_z [bottom]": [8776674.148, "N"],
+  "boundary.steady.1.solid.reaction_force_z [top]": [-8776674.148, "N"],
+  "probe.steady.1.heat.temperature [bore]": [393.15, "K"],
+  "probe.steady.1.heat.temperature [middle]": [334.653749727, "K"],
+  "probe.steady.1.heat.temperature [outside]": [293.15, "K"],
+  "probe.steady.1.solid.displacement [bore, r]": [6.05302902254e-05, "m"],
+  "probe.steady.1.solid.displacement [bore, z]": [3.56867063423e-11, "m"],
+  "probe.steady.1.solid.displacement [middle, r]": [0.000116832541864, "m"],
+  "probe.steady.1.solid.displacement [middle, z]": [1.08619477163e-12, "m"],
+  "probe.steady.1.solid.displacement [outside, r]": [0.000121060419475, "m"],
+  "probe.steady.1.solid.displacement [outside, z]": [3.38681904741e-12, "m"],
+  "probe.steady.1.solid.von_mises_stress [bore]": [268715568.245, "Pa"],
+  "probe.steady.1.solid.von_mises_stress [middle]": [104966162.103, "Pa"],
+  "probe.steady.1.solid.von_mises_stress [outside]": [118246570.599, "Pa"]
+ }
+}
