@@ -1,0 +1,58 @@
+# Air in a cube, warm at x = 0 and cold at x = 1, the other sides insulated (Boussinesq), at the
+# Rayleigh number 1e+04. Units of the side L and of alpha / L: every property but the
+# viscosity is 1. Half of the cube, up to the plane of symmetry y = L/2. See README.md.
+# Written by flows.py.
+schema_version: 1
+name: flow_3d_cube
+geometry:
+  space: 3d
+  regions: [air]
+  boundaries: [warm, cold, insulated, middle]
+  source:
+    primitive: box
+    size: [1 m, 0.5 m, 1 m]
+    sides: {warm: xmin, cold: xmax, insulated: [ymin, zmin, zmax], middle: ymax}
+mesh:
+  max_size: 0.166667 m
+  refinements:
+    sides: {boundaries: [warm, cold], size: 0.125 m, transition: 0.3 m}
+materials:
+  air:
+    regions: air
+    properties:
+      density: 1 kg/m^3
+      dynamic_viscosity: 0.71 Pa*s
+      thermal_conductivity: 1 W/(m*K)
+      heat_capacity: 1 J/(kg*K)
+physics:
+  flow:
+    type: laminar_flow
+    initial: {velocity: 0 m/s}
+    sources:
+      - type: body_force
+        force_density_z:
+          expression: "7100[N/m^3]*(temperature/1[K] - 0.5)"
+    boundary_conditions:
+      - {type: wall, boundaries: [warm, cold, insulated]}
+      - {type: symmetry, boundaries: middle}
+  heat:
+    type: heat_transfer
+    discretization: {degree: 2}
+    initial: {temperature: 0.5 K}
+    sources:
+      - type: advection
+        velocity_x: {expression: velocity_x}
+        velocity_y: {expression: velocity_y}
+        velocity_z: {expression: velocity_z}
+    boundary_conditions:
+      - {type: temperature, boundaries: warm, temperature: 1 K}
+      - {type: temperature, boundaries: cold, temperature: 0 K}
+probes:
+  vertical: {line: {from: [0.5 m, 0.5 m, 0 m], to: [0.5 m, 0.5 m, 1 m], points: 401}}
+  horizontal: {line: {from: [0 m, 0.5 m, 0.5 m], to: [1 m, 0.5 m, 0.5 m], points: 401}}
+  low: {point: [0.25 m, 0.5 m, 0.25 m]}
+  high: {point: [0.25 m, 0.5 m, 0.75 m]}
+  aside: {point: [0.25 m, 0.125 m, 0.75 m]}
+studies:
+  steady: {steps: [{type: stationary, coupling_strategy: monolithic}]}
+output: {formats: []}

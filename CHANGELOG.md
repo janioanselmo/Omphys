@@ -73,6 +73,9 @@ All notable changes to this project are documented here. The format follows
   its lesion is 9 % too large; its README now says so (#740).
 - Validation case `solid_open_reference`: linear buckling, large strains, natural frequencies and motion of solids compared with
   NGSolve and with exact or published answers, in fourteen cases (#747).
+- Laminar flow in 3D compared with NGSolve and published values: a cylinder across a square duct at Re 20 (drag to 0.003 %) and
+  air in a heated cube, Ra 10³ to 10⁵ (heat flow to 0.14 %). The 0.09 % that the cube showed at Ra 10³ is in the published
+  value (#762).
 
 ### Changed
 
@@ -120,6 +123,8 @@ All notable changes to this project are documented here. The format follows
   ratio of stainless steel 304 come from public sources that can be opened. What changes most: titanium, 120.0 to 116.0 GPa and
   0.361 to 0.318; Ti-6Al-4V, 113.8 to 110.3 GPa, 0.342 to 0.31 and 6.7 to 7.26 W/(m K) (#710, #713).
 - GUI: the end of the colour bar shows 0 when it is only round-off beside the other end (#702).
+- A closed flow of a slow fluid in a wide domain no longer takes tens of linear solves now and then with several processes. The
+  number that holds the level of the pressure is now as large as the equations it joins. The answers were right before (#750).
 
 ## [1.5.0] - 2026-12-29
 

@@ -21,7 +21,8 @@ builds itself, solve one quick configuration again and check it
   ``waveguide_capacitive_iris_reference``, an order 3 run (relative 1e-7); and Omphys's
   finest mesh, with one tolerance per kind of quantity (``NGSOLVE_CASES``). Also the three plane
   cases of ``thermal_stress_reference``, at order 8 (not its 3D case), and the coarse run of ten
-  cases of ``solid_open_reference`` (``SOLID_CASES``: not its 3D bars nor one of the slow motions).
+  cases of ``solid_open_reference`` (``SOLID_CASES``: not its 3D bars nor one of the slow motions)
+  and of the four 3D flows of ``flow_3d_open_reference`` (``FLOW_CASES``).
 
 Usage (from the repository root)::
 
@@ -40,6 +41,7 @@ import argparse
 import importlib.util
 import sys
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -131,6 +133,14 @@ SOLID_CASES: dict[str, tuple[str, float]] = {
     "pulse": ("h1_dt", 0.004),
     "knock": ("h500_dt2", 0.012),
     "swing": ("h2.5_dt2", 0.02),
+}
+# ``flow_3d_open_reference``, in the same way, by kind of quantity: measured on 2026-12-30 with the
+# coarse run of NGSolve, whose own error is the larger one in the duct.
+FLOW_CASES: dict[str, tuple[str, dict[str, float]]] = {
+    "duct": ("h7", {"drag": 7e-3, "lift": 0.3, "pressure_drop": 0.1, "u": 0.02}),
+    "cube_1e3": ("n10", {"nusselt": 3e-4, "largest_ux": 2e-3, "largest_uz": 6e-3, "T": 5e-4}),
+    "cube_1e4": ("n10", {"nusselt": 2e-3, "largest_ux": 5e-3, "largest_uz": 3e-3, "T": 2e-3}),
+    "cube_1e5": ("n10", {"nusselt": 1e-2, "largest_ux": 5e-3, "largest_uz": 5e-3, "T": 7e-3}),
 }
 
 
@@ -232,27 +242,32 @@ def check_ngsolve(tools: ModuleType) -> bool:
     return good
 
 
-def check_solids(tools: ModuleType) -> bool:
-    """Rerun the first NGSolve run of the solid cases; return whether every check passed."""
-    folder = HERE / "solid_open_reference/reference_open"
-    solver = load(folder / "solve_ngsolve.py", "solid_open_reference_solve")
-    compare = load(folder / "compare.py", "solid_open_reference_compare")
+def check_first_runs(
+    tools: ModuleType,
+    name: str,
+    cases: Mapping[str, tuple[str, float | dict[str, float]]],
+) -> bool:
+    """Rerun the first NGSolve run of the cases of a folder; return whether every check passed."""
+    folder = HERE / name / "reference_open"
+    solver = load(folder / "solve_ngsolve.py", f"{name}_solve")
+    compare = load(folder / "compare.py", f"{name}_compare")
     committed = tools.read_json(folder / "results_ngsolve.json")["runs"]
     omphys = tools.read_json(folder / "results_omphys.json")["runs"]
     good = True
-    for case, (omphys_run, tolerance) in SOLID_CASES.items():
-        name, configuration = next(iter(solver.CASES[case].items()))
+    for case, (omphys_run, tolerance) in cases.items():
+        first, configuration = next(iter(solver.CASES[case].items()))
         fresh = compare.flat(solver.solve(*configuration, case))
-        print(f"solid_open_reference: NGSolve {name}, {case}", flush=True)
+        print(f"{name}: NGSolve {first}, {case}", flush=True)
         for against, run, limit in (
-            ("vs committed NGSolve", committed[case][name], SELF_TOLERANCE),
+            ("vs committed NGSolve", committed[case][first], SELF_TOLERANCE),
             ("vs Omphys, finest", omphys[case][omphys_run], tolerance),
         ):
             for kind, gap in compare.largest(fresh, compare.flat(run)).items():
-                ok = abs(gap) <= limit
+                most = limit[kind] if isinstance(limit, dict) else limit
+                ok = abs(gap) <= most
                 good &= ok
                 print(
-                    f"  {'ok  ' if ok else 'FAIL'} {against:<22} {kind:<10} {gap:+.1e} ({limit:g})"
+                    f"  {'ok  ' if ok else 'FAIL'} {against:<22} {kind:<13} {gap:+.1e} ({most:g})"
                 )
     return good
 
@@ -266,7 +281,8 @@ def main(argv: list[str] | None = None) -> int:
     checks = {"skfem": check_skfem, "petri": check_petri, "ngsolve": check_ngsolve}
     good = checks[args.tool](tools)
     if args.tool == "ngsolve":
-        good &= check_solids(tools)
+        good &= check_first_runs(tools, "solid_open_reference", SOLID_CASES)
+        good &= check_first_runs(tools, "flow_3d_open_reference", FLOW_CASES)
     print("all checks passed" if good else "some checks FAILED")
     return 0 if good else 1
 

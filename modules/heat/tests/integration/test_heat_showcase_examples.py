@@ -38,11 +38,12 @@ def _rows(path: Path) -> list[dict[str, str]]:
 
 
 def _flows(manifest: dict[str, Any]) -> dict[str, float]:
-    return {
-        entry["boundary"]: entry["value"]
-        for entry in manifest["boundary_quantities"]
-        if entry["name"] == "heat_flow"
-    }
+    """Return the heat through each boundary, in the first study."""
+    found: dict[str, float] = {}
+    for entry in manifest["boundary_quantities"]:
+        if entry["name"] == "heat_flow":
+            found.setdefault(entry["boundary"], entry["value"])
+    return found
 
 
 def test_the_middle_of_the_egg(shared_dir: Path) -> None:
@@ -84,6 +85,15 @@ def test_the_heat_of_the_floor(shared_dir: Path) -> None:
     }
     assert floor["between_pipes"] == pytest.approx(28.1, abs=0.1)  # README
     assert floor["over_a_pipe"] == pytest.approx(28.8, abs=0.1)
+    warm = {
+        (row["probe"], round(float(row["time [s]"]) / 60)): float(row["temperature [K]"]) - ZERO
+        for row in _rows(out / "warm_up_heat_probes.csv")
+    }
+    assert warm["over_a_pipe", 60] == pytest.approx(25.6, abs=0.1)  # README
+    assert warm["between_pipes", 60] == pytest.approx(23.5, abs=0.1)
+    assert warm["over_a_pipe", 180] == pytest.approx(28.3, abs=0.1)
+    assert warm["between_pipes", 180] == pytest.approx(27.3, abs=0.1)
+    assert warm["between_pipes", 480] == pytest.approx(floor["between_pipes"], abs=0.02)
 
 
 def test_the_cup_of_coffee(shared_dir: Path) -> None:
