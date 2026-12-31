@@ -231,3 +231,17 @@ def test_grid_values_read_as_written() -> None:
     assert [v.si_value for v in linear.values] == [0.05, 0.1, 0.15, 0.2]
     stepped = SweepAxis.stepped("L", q("0 m"), q("0.3 m"), q("0.1 m"))
     assert [v.si_value for v in stepped.values] == [0.0, 0.1, 0.2, 0.3]
+
+
+def test_a_range_of_too_many_values_is_refused_before_it_is_made() -> None:
+    """It used to fill the memory: the values were made first, and counted later."""
+    one, two = Quantity.of(1, "m"), Quantity.of(2, "m")
+    with pytest.raises(InvariantViolationError, match="1000000000 values, more than 10000"):
+        SweepAxis.linspace("L", one, two, 10**9)
+    with pytest.raises(InvariantViolationError, match="too many values, more than 10000"):
+        SweepAxis.stepped("L", one, two, Quantity.of(1e-320, "m"))
+    assert len(SweepAxis.linspace("L", one, two, 10_000).values) == 10_000
+    assert (
+        len(SweepAxis.stepped("L", Quantity.of(0, "m"), one, Quantity.of(1e-3, "m")).values)
+        == 1001
+    )
