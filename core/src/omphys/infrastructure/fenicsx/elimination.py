@@ -29,7 +29,7 @@ from typing import Any
 
 from omphys.infrastructure.fenicsx.blocks import bcs_by_block
 from omphys.infrastructure.fenicsx.constraints import TiedFields, tied_fields
-from omphys.infrastructure.fenicsx.regular import first_rows
+from omphys.infrastructure.fenicsx.regular import first_rows, pin_sizes
 
 __all__ = ["BlockElimination", "ReducedMatrix", "ReducedProblem", "block_elimination"]
 
@@ -174,8 +174,8 @@ class ReducedMatrix:
         from petsc4py import PETSc
 
         self.full = full
-        self.pinned: list[int] = []
-        """The owned rows with a one that :meth:`pin` added (global numbers)."""
+        self.pinned: dict[int, float] = {}
+        """What :meth:`pin` added to the diagonal, by row (global numbers, on every process)."""
         self.elimination = elimination
         assemble_matrix(full, form)
         full.assemble()
@@ -203,12 +203,7 @@ class ReducedMatrix:
 
         ``kernel`` holds its null vectors, with no row in common. Collective.
         """
-        from petsc4py import PETSc
-
-        self.pinned = first_rows(self.matrix, kernel)
-        for row in self.pinned:
-            self._ones.setValue(row, row, 1.0, addv=PETSc.InsertMode.INSERT_VALUES)
-        self._ones.assemble()
+        self.pinned = dict.fromkeys(first_rows(self.matrix, kernel), 1.0)
 
     def update(self) -> None:
         """Compute the reduced matrix from the present values of the full one (collective)."""
@@ -216,6 +211,14 @@ class ReducedMatrix:
 
         subset = PETSc.Mat.Structure.SUBSET_NONZERO_PATTERN
         self.full.ptap(self.elimination.matrix, result=self._product)
+        if self.pinned:
+            rows = list(self.pinned)
+            self.pinned = dict(zip(rows, pin_sizes(self._product, rows), strict=True))
+            low, high = self._ones.getOwnershipRange()
+            for row, size in self.pinned.items():
+                if low <= row < high:
+                    self._ones.setValue(row, row, size, addv=PETSc.InsertMode.INSERT_VALUES)
+            self._ones.assemble()
         self.matrix.zeroEntries()
         self.matrix.axpy(1.0, self._product, subset)
         self.matrix.axpy(1.0, self._ones, subset)

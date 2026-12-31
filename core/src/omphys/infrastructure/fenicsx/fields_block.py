@@ -326,7 +326,7 @@ class _GroupTest:
             # one at most: two flows in a group would both be read, and a field has one solver
             if member.constant is not None and not self._kept:
                 block, parts = first + member.constant, member.constant_parts
-                kernel = attach_constant(problem.A, self.spaces, block, parts)
+                kernel = attach_constant(problem.A, self.spaces, block, parts, singular=False)
                 self._kept.append(kernel)
                 pin_newton(problem, kernel[1])
 
