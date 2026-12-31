@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-31
+
+Only security corrections; results do not change. Who opens models from other people should update.
+
+### Security
+
+- A model from somebody else could run a program when it was opened, previewed or run (0.1.0 to 1.6.1). Now:
+  - a `.msh` file that is not a mesh is refused, where Gmsh would read it as a script; a file of Gmsh options beside a mesh
+    (`part.msh.opt`) is not run;
+  - Python modules in the folder of the model are not loaded by the preview, the reports, the videos and the sweeps with
+    `--jobs`;
+  - files of options of PETSc, dolfinx and FFCx in the folder of the run are not read. Those in the home of the user, and the
+    variables such as `PETSC_OPTIONS`, count as before;
+  - `solver.options` of an eigenvalue step takes only options that start with `eps_`, `pep_` or `st_`, whose values are numbers
+    or words, and none that writes or loads a file (ADR 0051).
+
+### Fixed
+
+- A model file with odd content is refused with a message, and its line and column, where it ended in a Python error, an endless
+  wait or full memory: impossible dates, numbers too large, files that are not UTF-8, a list inside itself, very deep nesting,
+  aliases of aliases, units with a huge power and sweeps of a billion points.
+
 ## [1.6.1] - 2026-12-31
 
 Only corrections of results. Who has small fields, monolithic groups or data that change in time should update.
