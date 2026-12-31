@@ -72,6 +72,10 @@ All notable changes to this project are documented here. The format follows
 - `omphys run` warns before the mesh is made when its sizes ask for more than about 1,000,000 cells, with the number and what
   to check; the run goes on. The same warning is in the `--progress jsonl` stream, and `omphys.interfaces.api.run` takes
   `on_warning`.
+- GUI: the line under the picture of the results says in words how high and how low the field is, and where: the
+  coordinates, and the name of the boundary where the model tells it (an interval, a rectangle or a box). In a transient
+  run it also says when, over all the steps saved; a large run is read for that only with *Same colours at all steps*.
+  With a section it speaks of the part shown, and a mode shape has no values.
 
 ### Changed
 
