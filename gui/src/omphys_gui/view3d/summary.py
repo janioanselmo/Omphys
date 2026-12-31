@@ -5,6 +5,7 @@ It says what the numbers are, and never whether they are safe, right or good.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 from omphys_gui.model.language import tr
@@ -118,11 +119,13 @@ def steps_text(
         words = place_words(place, bounds, field.axes)
         if len(steps) == 1:
             return tr("{0}, at {1}").format(words, label)
-        if len(steps) == len(found) and all(
-            place_words(other, bounds, field.axes) == words for _, other in steps
-        ):
+        if any(place_words(other, bounds, field.axes) != words for _, other in steps):
+            text = tr("{0}, at {1} (also at later steps, not always there)")
+        elif len(steps) == len(found):
             return tr("{0}, at every step").format(words)
-        return tr("{0}, first at {1}").format(words, label)
+        else:
+            text = tr("{0}, at several steps, first at {1}")
+        return text.format(words, label)
 
     highest = where([(f.label, e.highest) for f, e in found if high - e.high <= room])
     lowest = where([(f.label, e.lowest) for f, e in found if e.low - low <= room])
@@ -130,6 +133,23 @@ def steps_text(
     return tr("{0}: highest {1} {2}; lowest {3} {4}.").format(
         about, texts[1], highest, texts[0], lowest
     )
+
+
+def bar_text(
+    field: ResultField, part: Ends, bar: tuple[float, float], shown: Scale, *, steps: bool
+) -> str:
+    """Return what the colour bar is of, where its ends are not those of the part shown.
+
+    ``bar`` has its ends in SI; ``steps`` says that they are over all the steps. A mode shape
+    has no numbers in the text to be taken for others.
+    """
+    if field.modes or not all(map(math.isfinite, bar)):
+        return ""
+    if _values(part.low, part.high, field, shown) == _values(*bar, field, shown):
+        return ""
+    if steps:
+        return tr("The colour bar is for the whole geometry, over all the steps.")
+    return tr("The colour bar is for the whole geometry.")
 
 
 def place_words(place: Place, bounds: Sequence[float], axes: Sequence[str]) -> str:

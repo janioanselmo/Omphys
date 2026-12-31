@@ -9,6 +9,9 @@ import pytest
 from PySide6.QtGui import QAccessible
 from pytestqt.qtbot import QtBot
 
+from omphys_gui.model import language
+from omphys_gui.qt.language import Translator
+from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.view3d import results_widget
 from omphys_gui.view3d.results_widget import ResultsView
 
@@ -85,8 +88,10 @@ def test_the_text_is_of_what_is_shown(view: ResultsView, qtbot: QtBot) -> None:
     said = view.status.text()
     assert said.startswith("Displacement (magnitude), in the part shown: highest 0.05027 mm ")
     assert "tip" not in said
+    assert said.endswith("The colour bar is for the whole geometry.")
     view.position_slider.setValue(100)
     assert "highest 0.1602 mm in several places on tip" in view.status.text()
+    assert "colour bar" not in view.status.text()  # the same numbers
     view.pages.setCurrentWidget(view.line_page)  # the section is of the picture
     assert "(magnitude), in the whole geometry: highest 0.1602 mm" in view.status.text()
 
@@ -141,3 +146,48 @@ def test_the_text_takes_no_width_and_steps_do_not_move_the_picture(
         qtbot.wait(5)
         heights.append(view.canvas.height())
     assert len(set(heights[len(steps) :])) == 1  # once the longest text was seen
+
+
+def test_the_bar_of_all_the_steps_is_told_beside_a_part(view: ResultsView, qtbot: QtBot) -> None:
+    view.open(DATA / "ramped_wall")
+    view.fixed_box.setChecked(True)
+    _wait(qtbot, view)
+    view.section_box.setCurrentIndex(view.section_box.findData("clip"))
+    said = view.status.text()
+    assert "in the part shown: highest 70" in said and "\n" not in said
+    assert said.endswith("The colour bar is for the whole geometry, over all the steps.")
+
+
+@pytest.mark.parametrize("run", ["ramped_wall", "cantilever", "cantilever_modes"])
+def test_the_text_fits_the_smallest_window_in_portuguese(
+    qtbot: QtBot,
+    qapp: Any,
+    complete_schema: dict[str, Any],
+    run: str,
+    request: pytest.FixtureRequest,
+) -> None:
+    translator = Translator(qapp)
+    language.use("pt_BR")
+    qapp.installTranslator(translator)
+    request.addfinalizer(lambda: (language.use("en"), qapp.removeTranslator(translator)))
+    window = MainWindow(schema=complete_schema, live_validation=False, render_3d=False)
+    qtbot.addWidget(window)
+    window.show()
+    assert window.open_results(DATA / run)
+    view = window.results_view
+    _wait(qtbot, view)
+    view.section_box.setCurrentIndex(view.section_box.findData("clip"))
+    said = view.status.text()
+    view.status.setText("")
+    window.resize(1, 1)  # as small as it goes
+    qtbot.wait(50)
+    least = window.width()
+    view.status.setText(said)
+    window.resize(1, 1)
+    qtbot.wait(50)
+    assert window.width() == least
+    assert view.status.width() >= view.status.minimumSizeHint().width()
+    assert view.status.height() >= view.status.heightForWidth(view.status.width())
+    assert not view.status.geometry().intersects(view.pages.geometry())
+    assert view.canvas.height() > 100
+    view.close_view()

@@ -25,7 +25,7 @@ from omphys_gui.model.shown_units import SI, Scale  # noqa: E402
 from omphys_gui.view3d.bar import end_texts  # noqa: E402
 from omphys_gui.view3d.ends import Ends, Place, find_ends  # noqa: E402
 from omphys_gui.view3d.results import FieldRange, Section, cut_of, scan_range  # noqa: E402
-from omphys_gui.view3d.summary import steps_text, summary_text  # noqa: E402
+from omphys_gui.view3d.summary import bar_text, steps_text, summary_text  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data"
 STEADY = Frame(0.0, Path("x.vtu"), "steady")
@@ -145,6 +145,17 @@ def test_a_cut_tells_nothing_of_a_whole_boundary() -> None:
     )
 
 
+def test_the_bar_is_told_only_where_its_numbers_are_others() -> None:
+    mesh = _square(lambda x, _y: x)
+    ends = find_ends(mesh, "temperature", None)
+    assert ends is not None
+    assert bar_text(_field(), ends, (0.0, 1.0), SI, steps=True) == ""
+    assert bar_text(_field(), ends, (0.0, math.nan), SI, steps=False) == ""
+    assert bar_text(_field(modes=True), ends, (0.0, 2.0), SI, steps=False) == ""
+    said = bar_text(_field(), ends, (0.0, 2.0), SI, steps=False)
+    assert said == "The colour bar is for the whole geometry."
+
+
 def test_the_numbers_are_those_beside_the_colour_bar() -> None:
     mesh = _square(lambda x, y: 0.123456 + 7.654321 * x + 0.001 * y)
     low, high = end_texts(0.123456, 0.123456 + 7.654321 + 0.001)
@@ -171,10 +182,15 @@ def test_when_each_end_was_reached() -> None:
     field, known = _steps((1.0, 1.0), (1.0, 9.0), (2.0, 7.0))
     assert steps_text(field, None, known, SI, BOUNDS) == (
         "Over the 3 steps saved: highest 9 K at x = 1 m, at t = 1 s; "
-        "lowest 1 K everywhere, first at t = 0 s."
+        "lowest 1 K everywhere, at t = 0 s (also at later steps, not always there)."
     )
     field, known = _steps((0.0, 5.0), (0.0, 6.0))
     assert "lowest 0 K at x = 0 m, at every step." in steps_text(field, None, known, SI, BOUNDS)
+    # a wall held at 9 K after the start, which solvers do not repeat to the last digit
+    field, known = _steps((0.0, 5.0), (1.0, 9.0), (2.0, 9.0 - 1e-9), (3.0, 9.0))
+    assert "highest 9 K at x = 1 m, at several steps, first at t = 1 s;" in steps_text(
+        field, None, known, SI, BOUNDS
+    )
     field, known = _steps((4.0, 4.0), (4.0, 4.0))
     said = steps_text(field, None, known, SI, BOUNDS)
     assert said == "Over the 2 steps saved: 4 K, the same everywhere."

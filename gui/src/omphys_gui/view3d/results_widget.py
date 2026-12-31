@@ -89,7 +89,7 @@ from omphys_gui.view3d.results import (
     values,
 )
 from omphys_gui.view3d.results_pages import LinePage, LineRequest, ProbePage, QuantityPage
-from omphys_gui.view3d.summary import steps_text, summary_text
+from omphys_gui.view3d.summary import bar_text, steps_text, summary_text
 
 MEMORY_KEPT_KIB = 512 * 1024
 """Frames kept in memory, so an animation and going back and forth do not read them again."""
@@ -1630,6 +1630,10 @@ class ResultsView(QWidget):
         bounds, shown = self.mesh.bounds, display.shown
         ends = self._ends_of(field, display.component, display.section if cut else None)
         said = summary_text(field, display.component, frame, ends, shown, bounds, part=part)
+        if cut and ends is not None:
+            low, high = value_range(self.mesh, field, replace(display, shown=SI))
+            told = bar_text(field, ends, (low, high), shown, steps=display.span is not None)
+            return f"{said} {told}".rstrip()
         if cut or not _has_instants(field):
             return said
         known = self.ranges.get(field.stem)
