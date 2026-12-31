@@ -159,6 +159,8 @@ All notable changes to this project are documented here. The format follows
 - `omphys validate` refuses a probe outside a geometry described in the model file, a line probe with more than 1 000 000
   points, an empty `reference` and `true` where a whole number goes. It warns of a `mesh.max_size` or a time step far too
   small for the model, and of a pattern of `sweep.results` that matches no result.
+- `omphys validate` warns of a parameter set of a battery cell that PyBaMM does not have, with the closest name; only the run
+  found it.
 - Problems of the model file: a wrong name in `regions` or `boundaries` has its own place, a key that is not text (`null:`,
   `1:`) has a plain message, and a location has only keys of the file.
 - GUI: a model file with a number or a date that cannot be read, thousands of digits or of brackets, or a comment that the
