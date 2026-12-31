@@ -349,6 +349,14 @@ def test_a_value_near_zero_is_judged_by_the_size_of_its_quantity() -> None:
     assert found.what.startswith("flow [side]:")
 
 
+def test_the_largest_difference_is_a_part_of_the_size_of_its_quantity() -> None:
+    old = _record({"flow [hot]": [100.0, "W"], "flow [side]": [0.0, "W"], "zero": [0.0, "K"]})
+    new = _record({"flow [hot]": [101.0, "W"], "flow [side]": [2.0, "W"], "zero": [0.0, "K"]})
+
+    assert baseline.largest_difference(old, new) == (0.02, "flow [side]")
+    assert baseline.largest_difference(old, old)[0] == 0.0
+
+
 def test_the_measured_noise_widens_what_is_accepted() -> None:
     new = _record({"a": [1.009, "K"]})
 

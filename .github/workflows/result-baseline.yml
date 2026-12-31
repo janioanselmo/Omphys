@@ -1,0 +1,77 @@
+# The models of the released versions solved with the released image, and compared with the results
+# kept in benchmarks/compatibility/<version>, which were solved on another computer (test C2 of
+# docs/explanation/validation-plan-2-0.md). By hand only: about three hours of one processor, in
+# four jobs. The new results are an artifact; nothing is written to the repository.
+# `Compare` fails if a number is further off than scripts/result_baseline.py accepts, and always
+# says the largest difference of each model: the noise between two computers.
+name: Result baseline
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Released version (X.Y.Z)"
+        type: string
+        default: "1.6.1"
+        required: true
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.version }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  solve:
+    name: Models, part ${{ matrix.part }} of 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the models are read from the tags
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Files of the tags
+        run: uv run --locked python scripts/result_baseline.py prepare "$VERSION" --work "$RUNNER_TEMP/work"
+      - name: Solve
+        env:
+          PART: ${{ matrix.part }}
+        run: >
+          uv run --locked python scripts/result_baseline.py run "$VERSION"
+          --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/results" --part "$PART/4"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }} # what was solved before a failure is kept
+        with:
+          name: part-${{ matrix.part }}
+          path: ${{ runner.temp }}/results/*.json
+          if-no-files-found: error
+          retention-days: 30
+
+  compare:
+    name: Compare
+    needs: solve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: part-*
+          path: ${{ runner.temp }}/${{ inputs.version }}
+          merge-multiple: true
+      - name: Against the results in the repository
+        run: >
+          uv run --locked python scripts/result_baseline.py compare
+          "benchmarks/compatibility/$VERSION" "$RUNNER_TEMP/$VERSION" --largest

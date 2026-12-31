@@ -723,6 +723,18 @@ def _groups(numbers: Numbers) -> dict[str, float]:
     return sizes
 
 
+def largest_difference(old: Mapping[str, Any], new: Mapping[str, Any]) -> tuple[float, str]:
+    """Return the largest difference, as a part of the size of its quantity, and its number."""
+    scales = _groups(old["numbers"])
+    found = [(0.0, "")]
+    for name, (value, *_) in old["numbers"].items():
+        now = new["numbers"].get(name, [None])[0]
+        scale = scales[name.partition(" [")[0]]
+        if value is not None and now is not None and scale:
+            found.append((abs(now - value) / scale, name))
+    return max(found, key=lambda pair: pair[0])
+
+
 def _reason(changes: Sequence[Mapping[str, Any]], case: str, name: str) -> str:
     for change in changes:
         affects = change.get("affects") or {}
@@ -790,7 +802,7 @@ def changes_between(entries: Sequence[Mapping[str, Any]], old: str, new: str) ->
     ]
 
 
-def compare(old: Path, new: Path, relative: float) -> int:
+def compare(old: Path, new: Path, relative: float, largest: bool = False) -> int:
     """Print the differences between two folders of results; return how many are not explained."""
     import yaml
 
@@ -805,6 +817,9 @@ def compare(old: Path, new: Path, relative: float) -> int:
             continue
         records = [json.loads(f.read_text(encoding="utf-8")) for f in (before[case], now[case])]
         found = compare_records(case, records[0], records[1], changes, relative)
+        if largest and records[0]["mesh"] == records[1]["mesh"]:
+            part, name = largest_difference(records[0], records[1])
+            print(f"{case}: at most {part:.1e} of its size {name}".rstrip())
         unexplained = [d for d in found if not d.reason]
         same += not found
         open_ones += len(unexplained)
@@ -861,6 +876,9 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     comparing.add_argument("old", help="version, or a folder of results")
     comparing.add_argument("new")
     comparing.add_argument("--relative", type=float, default=RELATIVE)
+    comparing.add_argument(
+        "--largest", action="store_true", help="say the largest difference of every model"
+    )
     return parser.parse_args(argv)
 
 
@@ -883,7 +901,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         for folder in folders:
             if not folder.is_dir():
                 raise SystemExit(f"no results in {folder}")
-        return 1 if compare(folders[0], folders[1], options.relative) else 0
+        return 1 if compare(folders[0], folders[1], options.relative, options.largest) else 0
     if options.command == "list":
         _list(options.version, options)
         return 0
