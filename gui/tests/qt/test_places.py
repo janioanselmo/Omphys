@@ -240,7 +240,8 @@ def test_a_condition_is_duplicated_with_its_values_and_no_place(window: MainWind
     text = window.document.text
     window.select_path((*path, 0))
     window.tree.setFocus()
-    QTest.keyClick(window.tree, Qt.Key.Key_D, Qt.KeyboardModifier.ControlModifier)
+    both = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+    QTest.keyClick(window.tree, Qt.Key.Key_D, both)
     assert window.selected_path == (*path, 1)
     after = window.document.value(path)
     assert len(after) == count + 1 and dict(after[0]) == first
