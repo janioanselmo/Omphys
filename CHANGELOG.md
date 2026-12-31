@@ -77,6 +77,13 @@ All notable changes to this project are documented here. The format follows
   `rad`.
 - The `feature_angle` of an STL file given by a calculation, as `$(40[deg])`, was read as 0.698 degrees. It is now 40 degrees,
   and a number in radians, as `$(pi/4)`, is refused there.
+- **Adaptive time steps end where the data bend or jump in time** (tables, `if`, `abs`, `min`, `max`), at most 200 times for
+  each value: a pulse shorter than the step was lost, with no message. Fixed steps do not move, and `omphys validate` and
+  `omphys run` now warn when they miss a stretch of the data or count it more than once. A note tells when the clock of a
+  transient step starts again. Adaptive results of models with such data change (ADR 0023).
+- A property given by a table of about 200 points or more no longer fails; values and derivatives are the same.
+- A field whose data go back to zero, such as the potential after a voltage pulse, no longer stops the run with a failed line
+  search.
 - GUI: a library material whose property changes with a quantity that the model does not calculate (AISI 1020 steel, Inconel
   625 and 718, alumina 99.5 %) was reported as missing a value. The message now says why, and what to do.
 - GUI: a solid coloured by a field that jumps between cells no longer has the lines of its mesh drawn over it.
