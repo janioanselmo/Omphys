@@ -10,6 +10,7 @@ from omphys.infrastructure.fenicsx.backend import (
     FenicsxSolverBackend,
     load_formulation,
 )
+from omphys.infrastructure.fenicsx.combination import Combination
 from omphys.infrastructure.fenicsx.components import divergence_note, velocity_read
 from omphys.infrastructure.fenicsx.context import (
     BoundaryIntegrand,
@@ -70,6 +71,7 @@ __all__ = [
     "BoundaryIntegrand",
     "BoundaryQuantities",
     "BoundaryReaction",
+    "Combination",
     "Contact",
     "DerivedField",
     "DerivedFields",

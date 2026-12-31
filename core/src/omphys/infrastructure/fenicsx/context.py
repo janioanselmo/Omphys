@@ -50,6 +50,7 @@ from omphys.domain.study import (
     Step,
     Transient,
 )
+from omphys.infrastructure.fenicsx.combination import Combination
 from omphys.infrastructure.fenicsx.expressions import (
     TableFactor,
     UflScope,
@@ -435,11 +436,22 @@ class DerivedField:
         SI unit of its values, e.g. ``Pa``.
     function : Any
         dolfinx function holding the values, on the physics' mesh.
+    combination : Combination, optional
+        For a value computed from several fields that cannot be negative or has a kink (a
+        norm, a root): those fields and the rule. ``function`` then holds it at the nodes, and
+        the probes, the means of the regions and the values written between the nodes apply
+        the rule where they read (ADR 0079). See :meth:`combined`.
     """
 
     name: str
     unit: str
     function: Any
+    combination: Combination | None = None
+
+    @classmethod
+    def combined(cls, name: str, unit: str, combination: Combination) -> DerivedField:
+        """Return the derived field of a combination, with its values at the nodes."""
+        return cls(name, unit, combination.nodal(), combination)
 
 
 class DerivedFields(Protocol):

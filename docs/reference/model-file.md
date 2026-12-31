@@ -1773,6 +1773,8 @@ report and `manifest.json`: solid mechanics writes `von_mises_stress` (Pa) next
 to the displacement, and a hyperelastic solid also the Cauchy stress components
 `cauchy_stress_<ij>` (Pa); electric currents write `current_density` (A/m², the
 vector −σ∇V), `electric_field` (V/m, −∇V) and `electric_field_norm` (V/m, |∇V|).
+The von Mises stress is computed from the components of the stress where it is read (at a node, a
+probe, the points of a mean), so it is never negative ([theory](../theory/solid-mechanics.md#von-mises-stress)).
 In a transient step they are written once, at the end. Derived fields are also
 sampled on the probes, to `<stem>_<name>_probes.csv` and `manifest.json`. A
 discontinuous derived field (the current density) keeps its jumps: XDMF holds it

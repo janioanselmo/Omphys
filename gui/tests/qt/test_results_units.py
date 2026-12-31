@@ -116,7 +116,7 @@ def test_each_field_has_the_unit_of_its_size(view: ResultsView, qtbot: QtBot) ->
     view.field_box.setCurrentIndex(1)
     qtbot.waitUntil(lambda: not view.busy, timeout=60_000)
     assert view.unit_box.currentText() == "MPa"
-    assert "to 1.1949 MPa" in view.status.text()
+    assert "to 1.18736 MPa" in view.status.text()
     view.field_box.setCurrentIndex(0)
     qtbot.waitUntil(lambda: not view.busy, timeout=60_000)
     assert view.unit_box.currentText() == "\N{MICRO SIGN}m"  # as it was left
@@ -182,7 +182,7 @@ def test_the_report_has_the_units_of_the_window(tmp_path: Path) -> None:
     assert re.search(r"Temperature\s+338\.706\s+343\.15\s+K", text)
     text = page("cantilever", ShownUnits())
     assert re.search(r"Displacement, components\s+-0\.160102\s+0\.00599653\s+mm", text)
-    assert re.search(r"stress\s+0\.00612405\s+1\.1949\s+MPa", text, re.IGNORECASE)
+    assert re.search(r"stress\s+0\.0108759\s+1\.18736\s+MPa", text, re.IGNORECASE)
 
 
 def _pick(box: ShownUnitBox, unit: str) -> None:
@@ -202,7 +202,7 @@ def test_any_unit_is_after_more_and_stays_for_the_next_run(
     assert box.findData("psi") < 0
     box.activated.emit(box.findText("More units..."))
     _pick(box, "psi")
-    assert "to 173.306 psi" in view.status.text()  # 1.194903 MPa
+    assert "to 172.212 psi" in view.status.text()  # 1.187360 MPa
     again = ResultsView(render=False)  # another day
     qtbot.addWidget(again)
     _open(again, qtbot, "cantilever")
