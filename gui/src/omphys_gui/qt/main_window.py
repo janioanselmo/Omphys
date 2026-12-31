@@ -50,6 +50,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from omphys.interfaces import yaml_text
 from omphys_gui.model import (
     builder,
     exchange_edit,
@@ -691,6 +692,12 @@ class MainWindow(QMainWindow):
     def _show_findings(self, findings: tuple[Finding, ...]) -> None:
         """Show the check's findings, with what the geometry preview found besides."""
         self._checked = findings
+        problem = self._document.syntax_problem
+        if problem is not None and (
+            problem.only_forms or not any(f.severity is Severity.ERROR for f in findings)
+        ):  # else the check has said the same
+            wrong = Finding(Severity.ERROR, problem.message, (), problem.line, problem.column)
+            findings = (wrong, *findings)
         if self._only_results:  # there is no model yet: nothing lacks in it
             findings = ()
         if self._document.data is not None:
@@ -967,7 +974,18 @@ class MainWindow(QMainWindow):
                 return False
         try:
             document = ModelDocument.open(path)
-        except (OSError, UnicodeDecodeError) as error:
+        except UnicodeDecodeError as error:
+            problem = yaml_text.file_problem(Path(path))
+            said = (
+                f"{path}: {error}"
+                if problem is None
+                else self.tr("{0}, line {1}: {2}").format(
+                    path, problem.line, in_language(problem.message)
+                )
+            )
+            self.report_error(self.tr("Cannot open {0}").format(said))
+            return False
+        except OSError as error:
             self.report_error(self.tr("Cannot open {0}: {1}").format(path, error))
             return False
         self.set_document(document)
@@ -1000,7 +1018,7 @@ class MainWindow(QMainWindow):
         self._flush_text()
         try:
             written = self._document.save(path)
-        except OSError as error:
+        except (OSError, DocumentError) as error:
             self.report_error(self.tr("Cannot save {0}: {1}").format(path, error))
             return False
         self.log.write(self.tr("Saved {0}").format(written))
@@ -1110,11 +1128,8 @@ class MainWindow(QMainWindow):
         self._text_timer.stop()
         self._nodes = self._outline()
         self._fill_tree()
-        problem = self._document.syntax_problem
-        if problem is not None:  # at once; the check that follows says the same
-            self._show_findings(
-                (Finding(Severity.ERROR, problem.message, (), problem.line, problem.column),)
-            )
+        if self._document.syntax_problem is not None:  # at once, before the check that follows
+            self._show_findings(())
         self._show_selected(force=True)
         self._update_title()
         self._schedule_validation()
@@ -3156,7 +3171,7 @@ class MainWindow(QMainWindow):
             return False
         try:
             written = study.save()
-        except OSError as error:
+        except (OSError, DocumentError) as error:
             self.report_error(self.tr("Cannot save {0}: {1}").format(study.path, error))
             return False
         self.log.write(self.tr("Saved {0}").format(written))

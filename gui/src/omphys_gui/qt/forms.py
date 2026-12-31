@@ -25,11 +25,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from ruamel.yaml import YAML
-from ruamel.yaml.error import YAMLError
 
 from omphys_gui.model import freecad
 from omphys_gui.model.builder import TWO_WAYS, split_values, two_ways
-from omphys_gui.model.document import KeyPath
+from omphys_gui.model.document import KeyPath, SyntaxProblem, read_yaml
 from omphys_gui.model.forms import (
     REMOVE,
     EntryButton,
@@ -40,6 +39,7 @@ from omphys_gui.model.forms import (
     names_value,
 )
 from omphys_gui.model.language import tr
+from omphys_gui.model.messages import in_language
 from omphys_gui.model.titles import plain
 from omphys_gui.model.units import (
     convert,
@@ -663,10 +663,9 @@ class YamlEditor(FieldEditor):
         if not text.strip():
             self._commit(REMOVE)
             return
-        try:
-            value = YAML(typ="rt").load(text)
-        except YAMLError as error:
-            self.error.setText(PROBLEM_MARK + str(error).splitlines()[0])
+        value = read_yaml(text, YAML(typ="rt").load)
+        if isinstance(value, SyntaxProblem):
+            self.error.setText(PROBLEM_MARK + in_language(value.message))
             self.error.setVisible(True)
             return
         self.error.setVisible(False)

@@ -65,6 +65,9 @@ MERGE = "<<"
 
 _MERGED = re.compile(r"(?:^|[\s{,])<<['\"]?\s*:")
 
+_COMMENT_PLACE = re.compile(r"line: (\d+), col: (\d+)")
+"""Of a comment, in an error of ``ruamel.yaml``, counted from 0."""
+
 _KEY_END = re.compile(r"(?:\s+[&!]\S+)*(?:\s+#.*)?\s*$")
 """What may come after the key of a block: an anchor, a tag, a comment."""
 
@@ -81,11 +84,14 @@ class SyntaxProblem:
         1-based line, when known.
     column : int or None
         1-based column, when known.
+    only_forms : bool
+        The text is right, and the check may pass: only the forms cannot take it.
     """
 
     message: str
     line: int | None = None
     column: int | None = None
+    only_forms: bool = False
 
 
 class DocumentError(Exception):
@@ -206,14 +212,23 @@ class ModelDocument:
         Raises
         ------
         DocumentError
-            If the document has no file and no ``path`` is given.
+            If the document has no file and no ``path`` is given, or a file cannot hold the text.
         OSError
             If the file cannot be written; it is as it was.
         """
         target = Path(path) if path is not None else self.path
         if target is None:
             raise DocumentError(tr("the model has no file yet: choose where to save it"))
-        write_whole(target, self._text.encode("utf-8"))
+        try:
+            content = self._text.encode("utf-8")
+        except UnicodeEncodeError as error:
+            line = self._text.count("\n", 0, error.start) + 1
+            raise DocumentError(
+                tr("line {0} has half of a character, which a file cannot have: remove it").format(
+                    line
+                )
+            ) from error
+        write_whole(target, content)
         self.path = target
         self._saved_text = self._text
         return target
@@ -271,7 +286,10 @@ class ModelDocument:
         if self._data is None or "#" not in self._text:
             return ()
         copied = ModelDocument(self._text)
-        copied._write()
+        try:
+            copied._write()
+        except DocumentError:
+            return ()  # an edit is refused, and moves nothing
         kept = {"".join(line.split()) for line in copied.text.splitlines()}
         return tuple(
             number
@@ -282,20 +300,18 @@ class ModelDocument:
     def set_text(self, text: str) -> None:
         """Replace the whole text (the YAML tab); a text that cannot be read is kept as is."""
         self._text = text
-        try:
-            notes, self._anchors = yaml_text.take(text, _yaml())
-            self._bare, self._notes = text, {}
-            if notes:
-                data, style = self._set_notes(text, notes)
-            else:
-                data, style = _load(text)
-        except YAMLError as error:
+        found = read_yaml(text, self._take)
+        if isinstance(found, SyntaxProblem):
             self._data = None
-            self._problem = _syntax_problem(error)
+            self._problem = found
             return
-        self._data = data
-        self._style = style
+        self._data, self._style = found
         self._problem = None
+
+    def _take(self, text: str) -> tuple[Any, _Style]:
+        notes, self._anchors = yaml_text.take(text, _yaml())
+        self._bare, self._notes = text, {}
+        return self._set_notes(text, notes) if notes else _load(text)
 
     def _set_notes(self, text: str, notes: yaml_text.Notes) -> tuple[Any, _Style]:
         """Set apart the comments that keep their place in a rewrite; return the data to edit.
@@ -337,7 +353,10 @@ class ModelDocument:
         """Return the line (from 1) of the text where ``path`` is, or its deepest part there."""
         if not path or self._data is None:
             return None
-        node = _load(self._text)[0]  # an edit leaves the lines of the data out of date
+        found = read_yaml(self._text, _load)  # an edit leaves the lines of the data out of date
+        if isinstance(found, SyntaxProblem):
+            return None
+        node = found[0]
         line = None
         for key in path:
             inside = _child(node, key)
@@ -704,16 +723,20 @@ class ModelDocument:
         DocumentError
             If the text could not be read; the document is as it was.
         """
-        text = _dump(self._data, self._style, self._anchors)
-        if self._notes:
-            notes = yaml_text.follow(self._bare, text, self._notes)
-            self._bare, self._notes = text, notes
-            text = yaml_text.put(text, notes)
-        if not yaml_text.readable(text):  # what is saved can always be opened
+        failure: Exception | None = None
+        try:
+            text = _dump(self._data, self._style, self._anchors)
+            if self._notes:
+                notes = yaml_text.follow(self._bare, text, self._notes)
+                self._bare, self._notes = text, notes
+                text = yaml_text.put(text, notes)
+        except Exception as error:  # noqa: BLE001 (ruamel.yaml raises of every kind)
+            text, failure = "", error
+        if failure is not None or not yaml_text.readable(text):  # what is saved can be opened
             self.set_text(self._text)
             raise DocumentError(
                 tr("this change would leave a file that cannot be read: make it in the YAML tab")
-            )
+            ) from failure
         self._text = text
         if _MERGED.search(text):  # a map does not see what changed in the one it repeats
             self.set_text(text)
@@ -1044,12 +1067,55 @@ def _content_lines(text: str) -> Iterator[tuple[int, str]]:
             yield len(line) - len(content), content
 
 
-def _syntax_problem(error: YAMLError) -> SyntaxProblem:
-    mark = getattr(error, "problem_mark", None) or getattr(error, "context_mark", None)
-    problem = getattr(error, "problem", None) or str(error)
-    if mark is None:
-        return SyntaxProblem(str(problem))
-    return SyntaxProblem(str(problem), mark.line + 1, mark.column + 1)
+def read_yaml[T](text: str, read: Callable[[str], T]) -> T | SyntaxProblem:
+    """Read a text with ``ruamel.yaml``, or say what is wrong with it, whatever it has.
+
+    Parameters
+    ----------
+    text : str
+        The YAML text.
+    read : callable
+        Reads it. It is not given a text that it would take too long to give up: the limits are
+        those of the reader of Omphys, which also says what is wrong where ``ruamel.yaml`` ends
+        in an error of Python (a date that does not exist, a number of thousands of digits).
+    """
+    if (early := yaml_text.early_problem(text)) is not None:
+        return _problem(early)
+    try:
+        return read(text)
+    except Exception as error:  # noqa: BLE001 (ruamel.yaml raises of every kind)
+        mark = getattr(error, "problem_mark", None) or getattr(error, "context_mark", None)
+        if isinstance(error, YAMLError) and mark is not None:
+            said = getattr(error, "problem", None) or str(error)
+            return SyntaxProblem(str(said), mark.line + 1, mark.column + 1)
+        found = yaml_text.problem(text)
+        return _not_editable(error) if found is None else _problem(found)
+
+
+def _problem(said: yaml_text.TextProblem) -> SyntaxProblem:
+    return SyntaxProblem(said.message, said.line, said.column)
+
+
+def _not_editable(error: Exception) -> SyntaxProblem:
+    """Describe a text that is right, but that ``ruamel.yaml`` cannot keep as it is."""
+    places = _COMMENT_PLACE.findall(str(error))
+    if isinstance(error, NotImplementedError) and places:
+        line, column = map(int, places[0])
+        return SyntaxProblem(
+            tr(
+                "the forms cannot keep the comment after a key whose value is on the next line: "
+                "move it to the line above the key"
+            ),
+            line + 1,
+            column + 1,
+            only_forms=True,
+        )
+    return SyntaxProblem(
+        tr("the forms cannot show this text, which can only be changed in the YAML tab"),
+        1,
+        1,
+        only_forms=True,
+    )
 
 
 def _dotted(path: KeyPath) -> str:
