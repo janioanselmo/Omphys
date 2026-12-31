@@ -389,8 +389,6 @@
   "Geometry preview status": "Estado da prévia da geometria",
   "Geometry source: primitive {0}": "Fonte da geometria: primitiva {0}",
   "Geometry source: {0}": "Fonte da geometria: {0}",
-  "Geometry vie&w": "&Vista da geometria",
-  "Geometry, results, sweep and study": "Geometria, resultados, varredura e estudo",
   "Given as": "Dado por",
   "Glasses and ceramics": "Vidros e cerâmicas",
   "Global variable": "Variável global",
@@ -1928,5 +1926,7 @@
   "Expected value": "Valor esperado",
   "Dupl&icate": "Dupl&icar",
   "Add another like it, to be changed": "Adicionar outro igual, para mudar",
-  "Duplicated {0}": "Duplicado: {0}"
+  "Duplicated {0}": "Duplicado: {0}",
+  "Results, sweep and study": "Resultados, varredura e estudo",
+  "The results are ready, in the step Results (Ctrl+6)": "Os resultados estão prontos, na etapa Resultados (Ctrl+6)"
 }

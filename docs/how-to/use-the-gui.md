@@ -590,10 +590,10 @@ same check from a terminal (exit code 0 when the view can draw). The environment
 
 ## The results
 
-When a run ends well, the window passes to the **Results** step, and the tab of the same name
-beside the geometry view opens the first field at its last instant. If you changed the model
-meanwhile, or the cursor is now in a field of the form, only the tab opens and the step stays; after an error,
-nothing moves. *Run → Open results...* (Ctrl+R) opens those of an earlier run: choose the
+When a run ends well, the window passes to the **Results** step, which shows the first field at its last
+instant, in the place of the geometry: the step alone decides what is in the middle. If you changed the model
+meanwhile, or the cursor is now in a field of the form, the step stays, and the foot of the window says that the
+results are ready; after an error, nothing moves. *Run → Open results...* (Ctrl+R) opens those of an earlier run: choose the
 `manifest.json` in its results folder (`results/<model>` beside the model). A folder copied from
 another machine opens too, and so does the folder of one point of a sweep; a
 `sweep.json` opens the [sweep](#sweeps) as a whole.
@@ -900,7 +900,7 @@ F5 runs the whole sweep, several points at once: by default a fourth of the mach
 processors (2 of 8), at most half of them, which is about its cores. *Run → Engine settings...*
 → *Sweep points at once* changes it (`omphys sweep --jobs`); choose 1 for large models, since
 each point takes its own memory. When MPI processes are set and the points are left on
-*automatic*, the points are solved with MPI, one after another. The *Sweep* tab lists its points from the start (waiting, running, done,
+*automatic*, the points are solved with MPI, one after another. The window passes to the step *Results*, where the *Sweep* tab lists its points from the start (waiting, running, done,
 skipped because solved before, failed), and a solved point opens while the others run. With
 several points at once, a point shows only when it ends. At the end:
 
@@ -911,7 +911,7 @@ several points at once, a point shows only when it ends. At the end:
   With more parameters, choose the value kept for each. Where a point failed the curve has a
   gap. *Table* and *Export CSV...* give the values drawn.
 - **a double click** on a row or on a point of the plot (or *Open point*) opens that point's own
-  results in the *Results* tab.
+  results in the *Results* tab beside it. Without a sweep or a study there are no tabs here.
 
 A sweep never adds `vtk` to the model by itself, as every point would write its fields. Without
 them a point shows its tables and probe plots; to see the fields, write
@@ -921,7 +921,7 @@ them a point shows its tables and probe plots; to see the fields, write
 
 A [sensitivity study](run-a-sensitivity-study.md) solves the model for random values of its
 uncertain parameters and says how much each one matters. *Run → New sensitivity study* writes a
-file beside the model (`uq.yaml`) and opens the *Sensitivity* tab; *Open sensitivity study...*
+file beside the model (`uq.yaml`) and opens the *Sensitivity* tab, in the step *Results*; *Open sensitivity study...*
 opens one of the same model. The model file does not change.
 
 - **Study:** the method, the number of samples (the arrows go through the powers of 2 that Sobol

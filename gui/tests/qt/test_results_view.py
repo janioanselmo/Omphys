@@ -207,14 +207,14 @@ def test_a_run_ends_with_its_results(window: MainWindow, qtbot: QtBot) -> None:
     folder = window.document.base_folder
     shutil.copytree(DATA / "heated_plate", folder / "results" / "heated_plate")
     window.run_popen = _engine_that_solved("results/heated_plate/manifest.json")
-    assert window.view_tabs.currentWidget() is window.view
+    assert window.page is window.view
     assert window.run_model()
     # The files the view reads were asked for, in the model and where the user sees it.
     assert list(window.document.value(("output", "formats"))) == ["xdmf", "vtk"]
     assert "formats: [xdmf, vtk]" in (folder / "model.yaml").read_text(encoding="utf-8")
     assert "Added vtk" in window.log.toPlainText()
     qtbot.waitUntil(lambda: window.last_outcome is not None, timeout=30_000)
-    assert window.view_tabs.currentWidget() is window.results_view
+    assert window.page is window.results_view
     wait(qtbot, window.results_view)
     assert "20 to 48.853 \N{DEGREE SIGN}C" in window.results_view.status.toolTip()
     degrees = "\N{DEGREE SIGN}C"
@@ -223,7 +223,7 @@ def test_a_run_ends_with_its_results(window: MainWindow, qtbot: QtBot) -> None:
     assert "Results of heated_plate" in window.log.toPlainText()
     window.new_model()  # another model: these are not its results
     assert window.results_view.results is None
-    assert window.view_tabs.currentWidget() is window.view
+    assert window.page is window.view
 
 
 def _run_to_its_end(window: MainWindow, qtbot: QtBot) -> None:
@@ -241,7 +241,7 @@ def test_a_run_that_ends_well_passes_to_its_results(window: MainWindow, qtbot: Q
     assert window.run_model()
     _run_to_its_end(window, qtbot)
     assert window.step is Step.RESULTS
-    assert window.view_tabs.currentWidget() is window.results_view
+    assert window.page is window.results_view
     window.go_to_step(Step.PHYSICS)
     assert window.selected_path == condition  # where the user was
 
@@ -347,7 +347,7 @@ def test_a_run_that_fails_keeps_the_step(window: MainWindow, qtbot: QtBot) -> No
     assert window.last_outcome is not None
     assert not window.last_outcome.ok
     assert window.step is Step.MATERIALS
-    assert window.view_tabs.currentWidget() is window.view
+    assert window.page is window.view
 
 
 def test_results_that_cannot_be_shown_keep_the_step(window: MainWindow, qtbot: QtBot) -> None:
@@ -376,7 +376,7 @@ def test_open_results_from_the_menu(
     monkeypatch.setattr(window, "ask_results_path", lambda: DATA / "cantilever" / "manifest.json")
     window.results_action.trigger()
     assert window.results_view.field_box.count() == 2
-    assert window.view_tabs.currentWidget() is window.results_view
+    assert window.page is window.results_view
     assert not window.open_results(tmp_path / "manifest.json")
     assert "no run manifest" in window.errors[-1]  # type: ignore[attr-defined]
 

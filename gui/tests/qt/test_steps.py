@@ -90,9 +90,9 @@ def test_what_is_added_by_the_search_is_seen_where_it_goes(window: MainWindow) -
 
 def test_the_results_step_shows_the_results(window: MainWindow) -> None:
     window.go_to_step(Step.RESULTS)
-    assert window.view_tabs.currentWidget() is window.results_view
+    assert window.page is window.results_view
     window.go_to_step(Step.GEOMETRY)
-    assert window.view_tabs.currentWidget() is window.view
+    assert window.page is window.view
 
 
 def test_a_step_without_nodes_has_nothing_selected(window: MainWindow) -> None:

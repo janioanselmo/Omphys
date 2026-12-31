@@ -169,13 +169,13 @@ def test_a_sweep_runs_and_its_points_open(
     window.run_popen = engine(tmp_path, "wall_sweep")
     assert window.run_model()
     panel = window.sweep_panel
-    assert window.view_tabs.currentWidget() is panel
+    assert window.page is panel
     qtbot.waitUntil(lambda: window.last_outcome is not None, timeout=30_000)
     command = window.run_popen.seen[0]  # type: ignore[attr-defined]
     assert command == ["omphys", "sweep", "model.yaml", "--progress", "jsonl"]
     assert window.document.text == before  # vtk is not added to a sweep
     assert panel.results is not None and len(panel.points) == 12
-    assert window.view_tabs.currentWidget() is panel
+    assert window.page is panel
     assert window.step is Step.RESULTS
     assert panel.plot.plot is not None and len(panel.plot.plot.curves) == 3
     assert panel.against_box.currentData() == "L" and panel.curves_box.currentData() == "k"
@@ -186,11 +186,11 @@ def test_a_sweep_runs_and_its_points_open(
     view.activated.emit(view.model().index(5, 0))
     results = window.results_view.results
     assert results is not None and results.folder.name == "point_005"
-    assert window.view_tabs.currentWidget() is window.results_view
+    assert window.page is window.results_view
     assert "does not add vtk" in window.results_view.status.text()
     assert window.results_view.probe_page.isEnabled()
     window.new_model()
-    assert not window.view_tabs.isTabVisible(window.view_tabs.indexOf(panel))
+    assert not window.results_pages.isTabVisible(window.results_pages.indexOf(panel))
 
 
 def test_a_double_click_on_the_plot_opens_the_nearest_point(
@@ -229,7 +229,7 @@ def test_failed_points_stay_with_their_message(
     assert "outside the mesh" in model.index(0, column).data(Qt.ItemDataRole.DisplayRole)
     panel.open_point(panel.points[0])
     assert "Point 0 failed" in panel.table.note.text()
-    assert window.view_tabs.currentWidget() is panel
+    assert window.page is panel
     panel.open_point(panel.points[1])
     assert window.results_view.field_box.count() == 1  # this one was written with vtk
 

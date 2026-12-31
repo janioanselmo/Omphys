@@ -68,7 +68,7 @@ def test_a_run_from_the_window_to_its_results(
     window = _window(qtbot, complete_schema, folder / "model.yaml", settings)
     _run(qtbot, window)
     view = window.results_view
-    assert window.view_tabs.currentWidget() is view
+    assert window.page is view
     qtbot.waitUntil(lambda: not view.busy, timeout=60_000)
     # The field's range, read from the files the engine wrote: the solution is linear.
     assert f"{_wall(14.9, 0.1) - 273.15:.6g} to 200 \N{DEGREE SIGN}C" in view.status.toolTip()

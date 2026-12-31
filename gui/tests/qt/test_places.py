@@ -24,6 +24,8 @@ from omphys_gui.qt.panels import MISSING_ROLE, SEVERITY_MARKS, FieldLabel
 
 from .test_run import fake_engine
 
+DATA = Path(__file__).resolve().parents[1] / "data"
+
 
 @pytest.fixture
 def window(
@@ -239,3 +241,25 @@ def test_a_condition_is_duplicated_with_its_values_and_no_place(window: MainWind
     assert dict(after[1]) == {**first, "boundaries": []}
     window.undo()
     assert window.document.text == text
+
+
+# ---------------------------------------------------- the step decides what is in the middle
+def test_the_step_alone_decides_what_is_in_the_middle(window: MainWindow) -> None:
+    bar = window.results_pages.tabBar()
+    window.go_to_step(Step.RESULTS)
+    assert window.page is window.results_view and window.results_view.isVisible()
+    assert not bar.isVisible()
+    window.whole_tree_action.setChecked(True)
+    window.select_path(("physics", "heat"))
+    assert window.page is window.view and not window.results_view.isVisible()
+    window.whole_tree_action.setChecked(False)
+    assert window.open_results(DATA / "wall_sweep")
+    assert window.step is Step.RESULTS and window.page is window.sweep_panel
+    assert bar.isVisible()
+    window.go_to_step(Step.MESH)
+    window.go_to_step(Step.RESULTS)
+    assert window.page is window.sweep_panel  # where it was
+    window.new_model()
+    assert window.step is Step.GEOMETRY and window.page is window.view
+    window.go_to_step(Step.RESULTS)
+    assert window.page is window.results_view and not bar.isVisible()

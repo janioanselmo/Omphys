@@ -102,8 +102,7 @@ def test_every_command_of_before_has_a_place(window: MainWindow) -> None:
 
 def test_the_view_is_between_the_tree_and_the_forms(window: MainWindow) -> None:
     tree, view, forms = (
-        w.mapTo(window, QPoint(0, 0)).x()
-        for w in (window.model_panel, window.view_tabs, window.tabs)
+        w.mapTo(window, QPoint(0, 0)).x() for w in (window.model_panel, window.middle, window.tabs)
     )
     assert tree < view < forms
 

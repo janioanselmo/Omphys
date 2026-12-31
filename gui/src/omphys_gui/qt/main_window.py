@@ -406,16 +406,19 @@ class MainWindow(QMainWindow):
         self.results_view.run_requested.connect(self.run_model)
         if self._index is not None:
             self.results_view.set_titles(self._index.type_title)
-        self.view_tabs = QTabWidget(self)
-        self.view_tabs.setAccessibleName(self.tr("Geometry, results, sweep and study"))
-        self.view_tabs.addTab(self.view, self.tr("Geometry vie&w"))
-        self.view_tabs.addTab(self.results_view, self.tr("Resu&lts"))
+        self.results_pages = QTabWidget(self)
+        self.results_pages.setAccessibleName(self.tr("Results, sweep and study"))
+        self.results_pages.setDocumentMode(True)
+        self.results_pages.addTab(self.results_view, self.tr("Resu&lts"))
+        self.middle = QStackedWidget(self)
+        self.middle.addWidget(self.view)
+        self.middle.addWidget(self.results_pages)
         self.mesh_check = MeshCheck(self)
         self.saved_views = SavedViews(
             self.results_view,
             lambda: self._document,
             self._build,
-            lambda: self.view_tabs.setCurrentWidget(self.results_view),
+            lambda: self.results_pages.setCurrentWidget(self.results_view),
             self,
         )
         self.report_maker = ReportMaker(
@@ -423,7 +426,7 @@ class MainWindow(QMainWindow):
         )
         self.sweep_panel = SweepPanel(self)
         self.sweep_panel.point_requested.connect(self.open_results)
-        self.view_tabs.addTab(self.sweep_panel, self.tr("S&weep"))
+        self.results_pages.addTab(self.sweep_panel, self.tr("S&weep"))
         self.study_panel = StudyPanel(lambda: self._document, self)
         self.study_panel.run_requested.connect(self.run_study)
         self.study_panel.save_requested.connect(self.save_study)
@@ -432,10 +435,10 @@ class MainWindow(QMainWindow):
         for shows in (self.results_view, self.sweep_panel, self.study_panel):
             shows.units_changed.connect(self._show_units)
         self.study_panel.edited.connect(self._update_title)
-        self.view_tabs.addTab(self.study_panel, self.tr("Sensitivit&y"))
+        self.results_pages.addTab(self.study_panel, self.tr("Sensitivit&y"))
         self._show_sweep_tab(on=False)
         self._show_study_tab(on=False)
-        splitter.addWidget(self.view_tabs)
+        splitter.addWidget(self.middle)
         self.side = SidePanel(self.tabs, splitter, self)
         self.side.toggled.connect(self._side_by_hand)
         self.tabs.currentChanged.connect(lambda _place: self._show_side(by_hand=None))
@@ -545,7 +548,7 @@ class MainWindow(QMainWindow):
         frame = self.style().pixelMetric(self.style().PixelMetric.PM_TitleBarHeight)
         width, height = min(1280, area.width()), min(800, area.height() - frame)
         self.resize(width, height)
-        room = width - self.view_tabs.minimumSizeHint().width() - FORMS_WIDTH * 5 // 4
+        room = width - self.middle.minimumSizeHint().width() - FORMS_WIDTH * 5 // 4
         tree = max(width // 6, min(self.model_panel.wanted_width(), room))
         self.resizeDocks([self.tree_dock], [tree], Qt.Orientation.Horizontal)
         forms = (width - tree) * 2 // 5
@@ -974,7 +977,6 @@ class MainWindow(QMainWindow):
         self.results_view.clear()
         self.sweep_panel.clear()
         self.study_panel.clear()
-        self.view_tabs.setCurrentWidget(self.view)
         self._show_sweep_tab(on=False)
         self._show_study_tab(on=False)
         self._selected = ()
@@ -1111,11 +1113,12 @@ class MainWindow(QMainWindow):
             self.tree.setCurrentIndex(QModelIndex())
         if step is not leaving:
             self._show_side(by_hand=None)
-        if step is Step.RESULTS:
-            only_sweep = self.results_view.results is None and self.sweep_panel.results is not None
-            self.view_tabs.setCurrentWidget(self.sweep_panel if only_sweep else self.results_view)
-        elif leaving is Step.RESULTS:
-            self.view_tabs.setCurrentWidget(self.view)
+
+    @property
+    def page(self) -> QWidget:
+        """What is in the middle: the geometry, the results of a run, a sweep or a study."""
+        shown = self.results_pages if self._step is Step.RESULTS else self.view
+        return self.view if shown is self.view else self.results_pages.currentWidget()
 
     def _first_node(self, step: Step) -> OutlineNode | None:
         """Return what to select on arriving at a step.
@@ -1144,6 +1147,7 @@ class MainWindow(QMainWindow):
         """Mark a step in the bar and show its sections, or the whole tree if it was asked for."""
         self._step = step
         self.step_bar.show_step(step)
+        self._show_page()
         whole = self.whole_tree_action.isChecked()
         self.model_panel.show_step(None if whole else step)
         self._show_tools()
@@ -1154,6 +1158,11 @@ class MainWindow(QMainWindow):
             self.tree.expandToDepth(1)
         else:
             self.tree.expandAll()  # there is room: the conditions are seen without a click
+
+    def _show_page(self) -> None:
+        """Show the results in their step, and the geometry in the others."""
+        results = self._step is Step.RESULTS
+        self.middle.setCurrentWidget(self.results_pages if results else self.view)
 
     def _show_whole_tree(self, on: bool) -> None:
         QSettings().setValue(WHOLE_TREE_KEY, on)
@@ -1245,6 +1254,7 @@ class MainWindow(QMainWindow):
             if step is not self._step:  # in the whole tree, which stays as the user has it
                 self._step = step
                 self.step_bar.show_step(step)
+                self._show_page()
         self._show_selected()
 
     def _show_selected(self, *, force: bool = False) -> None:
@@ -2897,7 +2907,7 @@ class MainWindow(QMainWindow):
             return False
         if sweep:
             self._show_sweep_tab(on=True)
-            self.view_tabs.setCurrentWidget(self.sweep_panel)
+            self._to_the_results(self.sweep_panel)
         return True
 
     def _ready_to_run(self) -> ValidationResult | None:
@@ -3091,11 +3101,11 @@ class MainWindow(QMainWindow):
         self.study_panel.clear()
         self.study_panel.show_study(study)
         self._show_study_tab(on=True)
-        self.view_tabs.setCurrentWidget(self.study_panel)
+        self._to_the_results(self.study_panel)
         self._update_title()
 
     def _show_study_tab(self, *, on: bool) -> None:
-        self.view_tabs.setTabVisible(self.view_tabs.indexOf(self.study_panel), on)
+        self._show_results_tab(self.study_panel, on=on)
 
     def _request_vtk(self) -> None:
         """Make the run write the files the results view reads (ADR 0036 §7)."""
@@ -3175,12 +3185,12 @@ class MainWindow(QMainWindow):
         busy = self._edited_since_the_run()  # before the results are shown: that moves the cursor
         self._run_ended()
         ours = self._run_document is self._document
-        failed_points = 0
+        failed_points, problem = 0, ""
         study = self._run_panel is self.study_panel
         if ours and self._run_panel is not None:
             self._run_panel.end()
         if ours and study:
-            self._study_finished(outcome)
+            problem = self._study_finished(outcome)
         elif ours and outcome.manifest and Path(outcome.manifest).name == SWEEP_FILE:
             self._show_results(Path(outcome.manifest))  # also when some points failed
             failed_points = sum(p.status == FAILED for p in self.sweep_panel.points)
@@ -3190,11 +3200,15 @@ class MainWindow(QMainWindow):
             self.log.write(self.tr("Finished: {0}").format(where))
             self.run_label.setText(self.tr("finished"))
             shown = (SWEEP_FILE, UQ_FILE)
-            problem = ""
             if outcome.manifest and ours and Path(outcome.manifest).name not in shown:
                 problem = self._show_results(Path(outcome.manifest))
-            if ours and not problem and not self.at_start and not busy:
-                self._to_the_results()
+            if ours and not problem and outcome.manifest and not self.at_start:
+                if busy and self._step is not Step.RESULTS:
+                    self.statusBar().showMessage(
+                        self.tr("The results are ready, in the step Results (Ctrl+6)")
+                    )
+                else:
+                    self._to_the_results(self.results_pages.currentWidget())
         elif cancelled:
             self.log.write(self.tr("Run aborted."))
             self.run_label.setText(self.tr("aborted"))
@@ -3224,13 +3238,10 @@ class MainWindow(QMainWindow):
             return
         self._bring(self.log_dock)
 
-    def _to_the_results(self) -> None:
-        """Pass to the last step, with the page of the results that the run has just shown."""
-        page = self.view_tabs.currentWidget()
-        if page is self.view:
-            return  # they could not be shown
+    def _to_the_results(self, page: QWidget) -> None:
+        """Pass to the last step, with this page of the results."""
         self.go_to_step(Step.RESULTS)
-        self.view_tabs.setCurrentWidget(page)
+        self.results_pages.setCurrentWidget(page)  # after it: a saved view brings its own
         if QApplication.focusWidget() is None:  # it was in the form that this closed
             self.tree.setFocus()
 
@@ -3261,8 +3272,9 @@ class MainWindow(QMainWindow):
             now is not None and (now is not field or written != text)
         )
 
-    def _study_finished(self, outcome: RunOutcome) -> None:
-        """Show the indices of a study that ended, or why there are none."""
+    def _study_finished(self, outcome: RunOutcome) -> str:
+        """Show the indices of a study that ended, or why there are none; return why."""
+        problem = ""
         if outcome.manifest and Path(outcome.manifest).name == UQ_FILE:
             problem = self._show_results(Path(outcome.manifest))
             if problem:
@@ -3277,6 +3289,7 @@ class MainWindow(QMainWindow):
             text = self.tr("The engine ended without a result (exit code {0}).")
             lines = [text.format(outcome.process.code), *self._last_lines]
             self.study_panel.show_problem("\n".join(lines))
+        return problem
 
     # ------------------------------------------------------------------ results
     def open_results(self, path: str | Path | None = None) -> bool:
@@ -3288,6 +3301,8 @@ class MainWindow(QMainWindow):
         problem = self._show_results(Path(path))
         if problem:
             self.report_error(problem)
+        else:
+            self._to_the_results(self.results_pages.currentWidget())
         return not problem
 
     def ask_results_path(self) -> Path | None:
@@ -3308,8 +3323,8 @@ class MainWindow(QMainWindow):
         if path.name == SWEEP_FILE or (sweep and (path / SWEEP_FILE).is_file()):
             return self._show_sweep(path)
         try:
-            self.view_tabs.setCurrentWidget(self.results_view)
             results = self.results_view.open(path)
+            self.results_pages.setCurrentWidget(self.results_view)
         except ResultsError as error:
             self.log.write(self.tr("Results: {0}").format(error))
             return str(error)
@@ -3328,7 +3343,7 @@ class MainWindow(QMainWindow):
             self.log.write(self.tr("Results: {0}").format(error))
             return str(error)
         self._show_study_tab(on=True)
-        self.view_tabs.setCurrentWidget(self.study_panel)
+        self.results_pages.setCurrentWidget(self.study_panel)
         self.log.write(self.tr("Study {0}: {1}").format(study.study, study.folder))
         for note in study.notes:
             self.log.write(self.tr("Study: {0}").format(note))
@@ -3342,7 +3357,7 @@ class MainWindow(QMainWindow):
             self.log.write(self.tr("Results: {0}").format(error))
             return str(error)
         self._show_sweep_tab(on=True)
-        self.view_tabs.setCurrentWidget(self.sweep_panel)
+        self.results_pages.setCurrentWidget(self.sweep_panel)
         self.log.write(self.tr("Sweep of {0}: {1}").format(sweep.model, sweep.folder))
         for note in sweep.notes:
             self.log.write(self.tr("Sweep: {0}").format(note))
@@ -3350,7 +3365,19 @@ class MainWindow(QMainWindow):
         return ""
 
     def _show_sweep_tab(self, *, on: bool) -> None:
-        self.view_tabs.setTabVisible(self.view_tabs.indexOf(self.sweep_panel), on)
+        self._show_results_tab(self.sweep_panel, on=on)
+
+    def _show_results_tab(self, page: QWidget, *, on: bool) -> None:
+        """Offer a page of the results; the tabs are seen only when there are two of them."""
+        pages = self.results_pages
+        if not on and pages.currentWidget() is page:
+            pages.setCurrentWidget(self.results_view)
+        pages.setTabVisible(pages.indexOf(page), on)
+        others = (pages.indexOf(each) for each in (self.sweep_panel, self.study_panel))
+        several = any(pages.isTabVisible(place) for place in others)
+        pages.tabBar().setVisible(several)
+        # Else the Tab key would stop at tabs that are not there.
+        pages.setFocusPolicy(Qt.FocusPolicy.TabFocus if several else Qt.FocusPolicy.NoFocus)
 
     def _run_failed(self, message: str) -> None:
         self._run_broke = self._run_document is self._document
