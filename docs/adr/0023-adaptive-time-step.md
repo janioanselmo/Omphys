@@ -222,7 +222,8 @@ and 400.04 K with Crank-Nicolson (71 steps).
   message. `StepController` now keeps the length of the step it proposed. A slab cooled for 10 s with
   the clock at 1e5 s had gone 0.12 s in 4000 steps; it now takes the 491 steps (backward Euler) and 84
   (Crank-Nicolson) of the same slab with the clock at zero, with the same error against the series.
-- **The smallest step** is never below 8 units in the last digit of the latest time of the span
-  (`MIN_ROUNDED`), whatever `min_step` says. Below that a step may end where it starts, or its two
-  halves not be halves. It only counts for a span shorter than about 2e-5 of its latest time, or a
-  `min_step` that small. The message of the run that stops says which limit it met.
+- **The smallest step** is never below 8 units in the last digit of the present time (`MIN_ROUNDED`),
+  whatever `min_step` says. Below that a step may end where it starts, or its two halves not be
+  halves. The time that counts is the one the run is at, not the end of the span: Robertson's problem
+  goes to 1e11 s and starts with steps of 1e-6 s. The message of the run that stops says which
+  limit it met.
