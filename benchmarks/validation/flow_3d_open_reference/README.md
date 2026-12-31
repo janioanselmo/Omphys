@@ -109,7 +109,7 @@ Technology, 2014 (no DOI). Its mesher **Netgen**: J. Schöberl, "NETGEN An advan
 41–52, 1997, [DOI 10.1007/s007910050004](https://doi.org/10.1007/s007910050004).
 
 [`solve_ngsolve.py`](reference_open/solve_ngsolve.py) writes the equations again and shares only the
-data. It uses 72 to 234 hexahedra graded towards the walls, velocity and temperature of order 3 to 6
+data. It uses 72 to 234 hexahedra graded towards the walls, velocity and temperature of order 3 to 5
 and pressure of one order less, the circle to the order of the elements, and solves flow and
 temperature together by Newton's method. Omphys uses tetrahedra with velocity P2, pressure P1 and
 temperature P2, and stabilises the heat it carries (its default). Checks inside NGSolve, finest runs:
