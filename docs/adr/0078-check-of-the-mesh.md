@@ -1,6 +1,6 @@
 # ADR 0078: The interface checks the mesh by running the model again on a finer one
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-30, by the author)
 - **Date:** 2026-12-29
 - **Ticket:** `GUI_MESH_CHECK`
 - **Relates to:** ADR 0075 (mesh levels), ADR 0036 (interface), ADR 0062 (adaptive mesh)
