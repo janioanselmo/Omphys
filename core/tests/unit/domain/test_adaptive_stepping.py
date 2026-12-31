@@ -257,7 +257,7 @@ def test_a_small_step_late_in_the_span_grows_again(start: float, small: float) -
 
 @pytest.mark.parametrize("start", [10.0, 1000.0, 12345.678])
 def test_every_step_that_is_not_shortened_may_grow(start: float) -> None:
-    c = StepController(AdaptiveStepping(1e-3), 1.0, 1.0, start + 1)
+    c = StepController(AdaptiveStepping(1e-3), 1.0, 1.0, start)
     for k in range(200):
         c.step = before = 1e-7 * (1 + k / 200)
         now = start + k * 1e-4
@@ -276,7 +276,7 @@ def test_a_shortened_step_of_the_length_of_an_earlier_whole_one_does_not_grow() 
 def test_the_smallest_step_moves_the_time_and_so_do_its_halves() -> None:
     span = TimeSpan(start=q("1e6 s"), end=q("1000001 s"), step=q("0.1 s"))
     c = StepController.over(AdaptiveStepping(min_step=q("1e-14 s")), span)
-    assert c.min_step == MIN_ROUNDED * math.ulp(1000001.0)
+    assert c.min_step == MIN_ROUNDED * math.ulp(1e6)
     c.step = c.min_step
     now = span.times[0]
     new = c.propose(now, span.times[1])
@@ -284,6 +284,17 @@ def test_the_smallest_step_moves_the_time_and_so_do_its_halves() -> None:
     c.fail(new - now)
     assert c.exhausted
     assert "the rounding of the time" in c.why_stopped(now, failure="why")
+
+
+def test_the_digits_count_where_the_time_is() -> None:
+    """A long span does not raise the smallest step at its start (Robertson's problem)."""
+    span = TimeSpan(start=q("0 s"), end=q("1e11 s"), step=q("1e10 s"))
+    c = StepController.over(
+        AdaptiveStepping(min_step=q("1e-12 s"), initial_step=q("1e-6 s")), span
+    )
+    assert c.min_step == 1e-12
+    assert c.propose(0.0, 1e10) == 1e-6
+    assert c.propose(1e9, 1e10) - 1e9 == c.min_step == MIN_ROUNDED * math.ulp(1e9)
 
 
 def test_it_says_where_the_limit_comes_from() -> None:
