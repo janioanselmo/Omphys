@@ -111,7 +111,7 @@
       "home": false,
       "map": "heat",
       "low": "37",
-      "high": "88 °C",
+      "high": "90 °C",
       "model": "examples/bio/rf_ablation",
       "title": [
         "Heating liver with a needle",
@@ -122,8 +122,8 @@
         "Corte por uma agulha no fígado: quente em torno da ponta exposta, com uma linha branca em volta do tecido danificado."
       ],
       "text": [
-        "Electric current, heat, blood and thermal damage in one model. The white line bounds the damaged tissue after 120 s at 22 V: 0.738 cm³.",
-        "Corrente elétrica, calor, sangue e dano térmico num só modelo. A linha branca limita o tecido danificado depois de 120 s a 22 V: 0,738 cm³."
+        "Electric current, heat, blood and thermal damage in one model. The white line bounds the damaged tissue after 120 s at 22 V: 0.676 cm³.",
+        "Corrente elétrica, calor, sangue e dano térmico num só modelo. A linha branca limita o tecido danificado depois de 120 s a 22 V: 0,676 cm³."
       ],
       "quantity": [
         "temperature",

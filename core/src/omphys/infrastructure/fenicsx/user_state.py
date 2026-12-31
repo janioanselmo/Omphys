@@ -94,6 +94,10 @@ Euler and :math:`b \Delta t \gg 1`, the variable goes to equilibrium with the
 locks. No scheme is refused, since a field may read a state without an exchange
 (a conductivity): :meth:`UserStateVariable.finish` notes the measured difference
 when it passes :data:`BALANCE_LIMIT`. The eliminated variables conserve it.
+
+**Between the nodes.** With elements of degree 2 or more, a steep variable that is positive at its
+nodes may be negative between them. :meth:`UserStateVariable.finish` notes it when an expression
+of the model reads the variable there (:mod:`~omphys.infrastructure.fenicsx.below_nodes`).
 dolfinx, ufl and numpy are imported inside the functions.
 """
 
@@ -111,6 +115,7 @@ from omphys.domain.physics import PhysicsSetup, StateCoupling, StateScheme, Stat
 from omphys.domain.physics.state import unknown_until_solved
 from omphys.domain.shared import Identifier, Quantity, si_symbol
 from omphys.domain.study import Transient
+from omphys.infrastructure.fenicsx.below_nodes import BelowNodes, warning
 from omphys.infrastructure.fenicsx.components import components_over
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.expressions import UflScope, to_ufl
@@ -298,6 +303,10 @@ class UserStateVariable:
     """Whether an equation reads it between its nodes, at the usual quadrature points."""
     at_nodes: bool = False
     """Whether an equation reads it at its nodes (:attr:`nodal`)."""
+    nodal_readers: set[str] = field(default_factory=set)
+    """Labels of the physics whose equations read it at its nodes (:attr:`nodal`)."""
+    below: BelowNodes | None = None
+    """What looks for negative values between its nodes, where there may be any."""
     begun: float = 0.0
     """Start of the span, in s."""
     _time: float = 0.0
@@ -448,11 +457,11 @@ class UserStateVariable:
         """
         if self.eliminated:
             self._keep(time)
-            self.begun = time
-            return
-        self._sample(time, u)
-        self._record(time)
+        else:
+            self._sample(time, u)
+            self._record(time)
         self.begun = time
+        self._look(time)
 
     def advance(self, time: float, u: Any) -> None:
         """Integrate from the last recorded instant to ``time`` (s), ``u`` the solution there.
@@ -464,6 +473,7 @@ class UserStateVariable:
         """
         if self.eliminated:
             self._take(time)
+            self._look(time)
             return
         dt = time - self._time
         self._sample(time, u)
@@ -477,6 +487,12 @@ class UserStateVariable:
             self.function.x.array[self.dofs] = values
             self.function.x.scatter_forward()
         self._record(time)
+        self._look(time)
+
+    def _look(self, time: float) -> None:
+        """Look for negative values between the nodes, at ``time`` (s)."""
+        if self.below is not None:
+            self.below.look(time, self.function.x.array)
 
     def _keep_highest(self) -> None:
         """Raise the stored values to those of the expression where it is higher."""
@@ -542,6 +558,8 @@ class UserStateVariable:
         arrays = [None if f is None else f.x.array.copy() for f in held]
         values = {name: getattr(self, name) for name in _MARCHED}
         values["unbalanced"] = None if self.unbalanced is None else self.unbalanced.copy()
+        if self.below is not None:
+            values["below"] = self.below.seen
         if self.eliminated:
             values["base_time"] = float(self.anchor.value)
         return arrays, values
@@ -555,6 +573,8 @@ class UserStateVariable:
                 function.x.array[:] = array
         for name in _MARCHED:
             setattr(self, name, values[name])
+        if self.below is not None:
+            self.below.seen = values["below"]
         if self.eliminated:
             self.anchor.value = values["base_time"]
         if self.unbalanced is not None:  # advanced in place; the snapshot may serve again
@@ -593,9 +613,13 @@ class UserStateVariable:
         self.largest = max(self.largest, float(np.max(np.abs(values), initial=0.0)))
 
     def finish(self) -> None:
-        """Note in the context's notes an exchange that was not conserved (every process)."""
+        """Note in the context's notes what went wrong with the variable (every process).
+
+        That is an exchange that was not conserved, and negative values between its nodes.
+        """
         import numpy as np
 
+        self._finish_below()
         if self.eliminated:
             self._finish_eliminated()
             return
@@ -614,6 +638,12 @@ class UserStateVariable:
             "lost at a point, and a fast exchange can stop the field from changing. "
             f"{ADVICE_IMPLICIT if not self.implicit else ADVICE_QUASI_STATIC} (ADR 0042)"
         )
+
+    def _finish_below(self) -> None:
+        """Note negative values between the nodes, where an expression reads them."""
+        dip = None if self.below is None else self.below.seen.dip
+        if dip is not None and _read_between(self):
+            self.context.notes.append(warning(self.name, str(self.spec.physics), self.unit, dip))
 
     def _finish_eliminated(self) -> None:
         """Note an exchange whose stored values are not what the forms read (every process).
@@ -745,6 +775,7 @@ def exchange_measure(
         variable.between = True
         return context.dx(chosen)
     variable.at_nodes = True
+    variable.nodal_readers.add(str(context.setup.label))
     return variable.nodal(chosen)
 
 
@@ -816,6 +847,7 @@ def reaction_measure(
     if at_nodes:
         for variable in read(term):
             variable.at_nodes = True
+            variable.nodal_readers.add(str(context.setup.label))
         return variables[0].nodal(where)
     for variable in variables:  # also where only another term of the exchange reads it
         if chosen & set(variable.regions):
@@ -887,6 +919,9 @@ def prepare_user_states(
             eliminated=eliminated,
             base=fem.Function(space) if eliminated else None,
             exchanges=eliminated and _may_exchange(model, spec),
+            below=BelowNodes(space, cells, pure=si_symbol(spec.unit) in ("", "1"))
+            if step is not None and _may_dip(spec, degree)
+            else None,
         )
         previous = (states or {}).get(state_key(str(setup.label), name))
         if previous is not None:
@@ -931,6 +966,40 @@ def _may_exchange(model: SimulationModel, spec: StateVariableSpec) -> bool:
     readers = [p for p in model.physics if not p.quasi_static]
     found = _expressions([readers, model.materials, model.couplings] if readers else [])
     return any(str(spec.name) in e.variables for e in found)
+
+
+def _may_dip(spec: StateVariableSpec, degree: int) -> bool:
+    """Whether the variable may be negative between positive nodes, and that be read.
+
+    Not with elements of degree 0 or 1. A maximum is read as the larger of its interpolant and
+    of the present value of its expression, and one that a source brings (ADR 0061) only in an
+    exchange linear in it, whose balance is followed.
+    """
+    return degree > 1 and spec.maximum is None and not spec.origin
+
+
+def _read_between(variable: UserStateVariable) -> bool:
+    """Whether some expression of the model reads the variable between its nodes.
+
+    The rates of the state variables of its degree on its physics read it at the nodes, and so
+    do the sources and the equations of :attr:`UserStateVariable.nodal_readers`.
+    """
+    if variable.between:
+        return True
+    model, spec = variable.context.model, variable.spec
+    readers: list[Any] = [
+        getattr(model, f.name)
+        for f in fields(model)
+        if f.name not in ("physics", "state_variables")
+    ]
+    for setup in model.physics:
+        at_nodes = str(setup.label) in variable.nodal_readers
+        skipped = ("interface", "sources", "specification") if at_nodes else ("interface",)
+        readers.extend(getattr(setup, f.name) for f in fields(setup) if f.name not in skipped)
+    for other in model.state_variables:
+        if (other.physics, other.degree) != (spec.physics, spec.degree):
+            readers.append(other)
+    return any(variable.name in e.variables for e in _expressions(readers))
 
 
 def _values_read(root: Any) -> set[str]:

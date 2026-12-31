@@ -7,7 +7,7 @@
   "strip": {
    "h2": {
     "elements": 608,
-    "elapsed_s": 3.63,
+    "elapsed_s": 9.303,
     "temperature": {
      "bottom": 120.0,
      "carbon": 204.7797245339574,
@@ -37,19 +37,19 @@
      "away_top_y": 0.0026603507085774395
     },
     "von_mises": {
-     "bottom": 166036005.47482914,
-     "carbon": 151294586.7722968,
-     "stainless": 90606746.6798156,
-     "top": 134478638.91053972,
-     "away_bottom": 167006913.13639992,
-     "away_carbon": 151449342.00991595,
-     "away_stainless": 90741598.45611982,
-     "away_top": 134029538.69371533
+     "bottom": 166036029.1874966,
+     "carbon": 151294494.16287655,
+     "stainless": 90606406.91420785,
+     "top": 134478658.97625893,
+     "away_bottom": 167006895.0199093,
+     "away_carbon": 151449293.8529533,
+     "away_stainless": 90741409.1085118,
+     "away_top": 134029386.02829477
     }
    },
    "h1": {
     "elements": 2438,
-    "elapsed_s": 4.887,
+    "elapsed_s": 19.949,
     "temperature": {
      "bottom": 120.0,
      "carbon": 204.77961492239234,
@@ -79,19 +79,19 @@
      "away_top_y": 0.002660337918760332
     },
     "von_mises": {
-     "bottom": 167144586.9935994,
-     "carbon": 152021930.17976755,
-     "stainless": 91318116.12239455,
-     "top": 133617756.45839609,
-     "away_bottom": 167386525.3563946,
-     "away_carbon": 151746461.78353706,
-     "away_stainless": 91052957.61782104,
-     "away_top": 133396506.09838757
+     "bottom": 167144585.36882403,
+     "carbon": 152021927.23904273,
+     "stainless": 91318107.01557422,
+     "top": 133617752.2525502,
+     "away_bottom": 167386523.8721622,
+     "away_carbon": 151746457.15239105,
+     "away_stainless": 91052946.87483571,
+     "away_top": 133396502.4644381
     }
    },
    "h0.5": {
     "elements": 9608,
-    "elapsed_s": 5.31,
+    "elapsed_s": 14.623,
     "temperature": {
      "bottom": 119.99999999999994,
      "carbon": 204.779621149246,
@@ -121,21 +121,21 @@
      "away_top_y": 0.0026603375711060097
     },
     "von_mises": {
-     "bottom": 167492101.26422784,
-     "carbon": 151800841.44532457,
-     "stainless": 91115781.1808757,
-     "top": 133360135.09369506,
-     "away_bottom": 167484764.7281223,
-     "away_carbon": 151741468.35806713,
-     "away_stainless": 91058650.07739969,
-     "away_top": 133357131.7030591
+     "bottom": 167492101.2314652,
+     "carbon": 151800841.2540556,
+     "stainless": 91115780.58094446,
+     "top": 133360134.81303743,
+     "away_bottom": 167484764.65373263,
+     "away_carbon": 151741468.5018322,
+     "away_stainless": 91058650.5115188,
+     "away_top": 133357132.6145937
     }
    }
   },
   "cylinder": {
    "h2": {
     "elements": 46,
-    "elapsed_s": 2.701,
+    "elapsed_s": 9.37,
     "temperature": {
      "bore": 400.0000000000001,
      "stainless": 306.2884491368585,
@@ -153,16 +153,16 @@
      "outside_z": -1.0761554383334885e-15
     },
     "von_mises": {
-     "bore": 1251239253.6564279,
-     "stainless": 862725683.2521536,
-     "carbon": 486859482.28228986,
-     "outside": 493438334.9228737
+     "bore": 1251881778.1173007,
+     "stainless": 862133495.2292849,
+     "carbon": 487357421.3393141,
+     "outside": 493756602.3999468
     },
     "reaction_z": 1525873.5623452538
    },
    "h1": {
     "elements": 134,
-    "elapsed_s": 2.601,
+    "elapsed_s": 5.742,
     "temperature": {
      "bore": 400.0,
      "stainless": 306.28956441206503,
@@ -180,16 +180,16 @@
      "outside_z": 3.9857005082511655e-12
     },
     "von_mises": {
-     "bore": 1251688975.238066,
-     "stainless": 861658171.5143858,
-     "carbon": 487376780.10169435,
-     "outside": 493570928.6910844
+     "bore": 1252070955.2807875,
+     "stainless": 861637519.6455002,
+     "carbon": 487212531.589293,
+     "outside": 493668866.8585368
     },
     "reaction_z": 1525873.5283985306
    },
    "h0.5": {
     "elements": 490,
-    "elapsed_s": 3.288,
+    "elapsed_s": 14.351,
     "temperature": {
      "bore": 399.9999999999999,
      "stainless": 306.28961215654874,
@@ -207,10 +207,10 @@
      "outside_z": -1.1464157950650432e-13
     },
     "von_mises": {
-     "bore": 1252624218.6744838,
-     "stainless": 861596084.1831717,
-     "carbon": 487247946.36664575,
-     "outside": 493610427.01011384
+     "bore": 1252676592.488385,
+     "stainless": 861601726.5332481,
+     "carbon": 487249075.26393634,
+     "outside": 493636490.95667225
     },
     "reaction_z": 1525873.5254787228
    }
@@ -218,7 +218,7 @@
   "joint": {
    "h2": {
     "elements": 1428,
-    "elapsed_s": 4.066,
+    "elapsed_s": 10.517,
     "temperature": {
      "carbon_far": 306.710228617594,
      "carbon_bore": 306.64432781821506,
@@ -248,14 +248,14 @@
      "stainless_far_z": 0.0006211640916447965
     },
     "von_mises": {
-     "carbon_far": 70854746.93736354,
-     "carbon_bore": 64640123.40264657,
-     "carbon_outside": 83747046.64560236,
-     "carbon_near": 80608544.92121139,
-     "stainless_near": 65063626.19466456,
-     "stainless_bore": 229572131.8460228,
-     "stainless_outside": 186379716.66442552,
-     "stainless_far": 193071664.93166533
+     "carbon_far": 70858534.33326179,
+     "carbon_bore": 64652288.83619748,
+     "carbon_outside": 83766149.8348961,
+     "carbon_near": 80421590.07170126,
+     "stainless_near": 64600400.717839554,
+     "stainless_bore": 229624033.78781146,
+     "stainless_outside": 186398195.03503862,
+     "stainless_far": 193080620.3576772
     },
     "reaction_z": 1.6919730114750564e-06,
     "mean_hoop": {
@@ -265,7 +265,7 @@
    },
    "h1": {
     "elements": 5536,
-    "elapsed_s": 5.015,
+    "elapsed_s": 21.74,
     "temperature": {
      "carbon_far": 306.71031541453794,
      "carbon_bore": 306.64442814836775,
@@ -295,14 +295,14 @@
      "stainless_far_z": 0.0006211642810793862
     },
     "von_mises": {
-     "carbon_far": 71016047.9425174,
-     "carbon_bore": 64804178.26638171,
-     "carbon_outside": 83689016.53959695,
-     "carbon_near": 80760206.11363631,
-     "stainless_near": 65024986.397899136,
-     "stainless_bore": 229766771.84429932,
-     "stainless_outside": 186221740.7972459,
-     "stainless_far": 193459515.80341646
+     "carbon_far": 71016371.83513227,
+     "carbon_bore": 64805375.97072066,
+     "carbon_outside": 83693433.15478246,
+     "carbon_near": 80694743.28971295,
+     "stainless_near": 64850289.20774599,
+     "stainless_bore": 229794236.58367458,
+     "stainless_outside": 186221586.5554748,
+     "stainless_far": 193462626.71198338
     },
     "reaction_z": -2.3796178538759705e-06,
     "mean_hoop": {
@@ -312,7 +312,7 @@
    },
    "h0.5": {
     "elements": 21678,
-    "elapsed_s": 8.728,
+    "elapsed_s": 19.287,
     "temperature": {
      "carbon_far": 306.71032477918436,
      "carbon_bore": 306.64442405054365,
@@ -342,14 +342,14 @@
      "stainless_far_z": 0.0006211642754956865
     },
     "von_mises": {
-     "carbon_far": 71062588.06342486,
-     "carbon_bore": 64818550.35018514,
-     "carbon_outside": 83691394.1209274,
-     "carbon_near": 80764804.88922353,
-     "stainless_near": 64892837.499901876,
-     "stainless_bore": 230027062.27411667,
-     "stainless_outside": 186177704.24221584,
-     "stainless_far": 193577420.12001392
+     "carbon_far": 71062692.04215038,
+     "carbon_bore": 64819047.75239734,
+     "carbon_outside": 83692714.25291897,
+     "carbon_near": 80746652.28598215,
+     "stainless_near": 64849337.57346957,
+     "stainless_bore": 230028974.4693415,
+     "stainless_outside": 186177845.2335004,
+     "stainless_far": 193577930.90078178
     },
     "reaction_z": 5.2083496484556235e-06,
     "mean_hoop": {
@@ -359,7 +359,7 @@
    },
    "h0.5_continuous": {
     "elements": 21678,
-    "elapsed_s": 8.045,
+    "elapsed_s": 40.358,
     "temperature": {
      "carbon_far": 306.71032477918436,
      "carbon_bore": 306.64442405054365,
@@ -389,14 +389,14 @@
      "stainless_far_z": 0.0006211642754956865
     },
     "von_mises": {
-     "carbon_far": 71064208.51450263,
-     "carbon_bore": 64822040.38765169,
-     "carbon_outside": 83690496.04469572,
-     "carbon_near": 80745047.86858413,
-     "stainless_near": 64841867.93309021,
-     "stainless_bore": 230040045.93357047,
-     "stainless_outside": 186178738.42811388,
-     "stainless_far": 193579571.48144782
+     "carbon_far": 71064212.84954661,
+     "carbon_bore": 64822015.205798656,
+     "carbon_outside": 83690479.57060823,
+     "carbon_near": 80745319.12665667,
+     "stainless_near": 64843838.568983465,
+     "stainless_bore": 230039697.1135715,
+     "stainless_outside": 186178746.56851795,
+     "stainless_far": 193579567.71306607
     },
     "reaction_z": 5.2083496484556235e-06,
     "mean_hoop": {
@@ -408,7 +408,7 @@
   "pad": {
    "h5": {
     "elements": 1292,
-    "elapsed_s": 3.061,
+    "elapsed_s": 22.094,
     "temperature": {
      "bottom_centre": 200.03287873264708,
      "plate_centre": 214.75627081188537,
@@ -446,19 +446,19 @@
      "pad_side_z": 2.9771984009891778e-05
     },
     "von_mises": {
-     "bottom_centre": 61265129.87623179,
-     "plate_centre": 29451264.24865571,
-     "plate_beside": 60416520.80397709,
-     "plate_top": 42806768.65023876,
-     "pad_middle": 212952120.2419228,
-     "pad_centre": 227290864.0149253,
-     "pad_top": 286737479.728437,
-     "pad_side": 138189430.56253198
+     "bottom_centre": 61851145.437350504,
+     "plate_centre": 33465278.867149983,
+     "plate_beside": 62237710.942830905,
+     "plate_top": 42975994.129185975,
+     "pad_middle": 211459539.43451017,
+     "pad_centre": 227444355.2400101,
+     "pad_top": 287308027.5602911,
+     "pad_side": 143102285.29861543
     }
    },
    "h2.5": {
     "elements": 4901,
-    "elapsed_s": 5.463,
+    "elapsed_s": 12.786,
     "temperature": {
      "bottom_centre": 200.0333266918255,
      "plate_centre": 214.7553426929361,
@@ -496,19 +496,19 @@
      "pad_side_z": 2.9603088027224105e-05
     },
     "von_mises": {
-     "bottom_centre": 58670014.27438366,
-     "plate_centre": 32843527.221909873,
-     "plate_beside": 57770865.04316436,
-     "plate_top": 42151846.61561077,
-     "pad_middle": 207179541.4198549,
-     "pad_centre": 218621096.83835614,
-     "pad_top": 294928001.5259038,
-     "pad_side": 144118741.85849333
+     "bottom_centre": 58708455.93911029,
+     "plate_centre": 33404476.592327796,
+     "plate_beside": 57563056.70078016,
+     "plate_top": 42233650.142320566,
+     "pad_middle": 207977832.3877889,
+     "pad_centre": 218708961.37678212,
+     "pad_top": 295026131.36927766,
+     "pad_side": 151083081.34426236
     }
    },
    "h1.5": {
     "elements": 18536,
-    "elapsed_s": 22.946,
+    "elapsed_s": 87.308,
     "temperature": {
      "bottom_centre": 200.03345968429835,
      "plate_centre": 214.75588358202157,
@@ -546,19 +546,19 @@
      "pad_side_z": 2.9548513084896512e-05
     },
     "von_mises": {
-     "bottom_centre": 58381224.665745504,
-     "plate_centre": 34682917.145585224,
-     "plate_beside": 57359493.08110387,
-     "plate_top": 42142827.8257288,
-     "pad_middle": 209732642.21399954,
-     "pad_centre": 219655837.9151394,
-     "pad_top": 299291921.36556596,
-     "pad_side": 144104761.75803334
+     "bottom_centre": 58386907.308939815,
+     "plate_centre": 34852846.244752534,
+     "plate_beside": 57353634.13054308,
+     "plate_top": 42174443.60821448,
+     "pad_middle": 209665589.32963666,
+     "pad_centre": 219696702.76870802,
+     "pad_top": 299298766.54690063,
+     "pad_side": 146296530.15260822
     }
    },
    "h2.5_edge0.25": {
     "elements": 13735,
-    "elapsed_s": 12.217,
+    "elapsed_s": 30.945,
     "temperature": {
      "bottom_centre": 200.03299731462005,
      "plate_centre": 214.75674399799323,
@@ -596,14 +596,14 @@
      "pad_side_z": 2.9547602899343053e-05
     },
     "von_mises": {
-     "bottom_centre": 58745577.74518508,
-     "plate_centre": 33172831.65830635,
-     "plate_beside": 57018654.24554898,
-     "plate_top": 41828186.18361585,
-     "pad_middle": 205925883.68667337,
-     "pad_centre": 217719145.51150158,
-     "pad_top": 293655472.58325136,
-     "pad_side": 143801426.07949555
+     "bottom_centre": 58772915.15277599,
+     "plate_centre": 33753022.47220511,
+     "plate_beside": 56800366.174990155,
+     "plate_top": 41854905.580234095,
+     "pad_middle": 206953507.1900126,
+     "pad_centre": 217812790.60996336,
+     "pad_top": 293752287.4453766,
+     "pad_side": 147252300.24358806
     }
    }
   }

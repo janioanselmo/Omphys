@@ -26,10 +26,11 @@ pressure P1; the default) or 3.
 - Periodic sides (`constraints:`, ADR 0052), by a translation or a rotation, for a flow solved on its
   own: a representative cell of a porous medium, a repeated section, a sector.
 
-- Large 3D flows: `solver: {linear_solver: iterative}`, for a flow on its own (ADR 0077).
+- Large 3D flows: `solver: {linear_solver: iterative}`, for a flow on its own (ADR 0077) or in a
+  monolithic group with heat and species (ADR 0080).
 
-Not yet (each refused by `omphys validate`, with what to do instead): the iterative solver in a
-coupled group or with periodic sides, periodic sides in a coupled group, events, state variables, co-simulation and eigenvalue steps.
+Not yet (each refused by `omphys validate`, with what to do instead): the iterative solver in the
+segregated loop or with periodic sides, periodic sides in a coupled group, events, state variables, co-simulation and eigenvalue steps.
 
 ## Install
 

@@ -22,7 +22,8 @@ stationary loads.
   initial-displacement stiffness ``K_u`` equals ``K_sigma`` to ``O(t^2)`` (observed
   slope 2), while without ``K_u`` the difference is ``O(t)`` (slope 1).
 - Refusals: no geometric stiffness (heat), an unsupported body.
-- A pressure keeps its direction (a dead load): a thin ring pressed from outside gives
+- ``pressure_direction: fixed``, a dead load (the other: ``test_solid_following_pressure.py``): a
+  thin ring pressed from outside gives
   ``4 E' I / R^3``, not the 3 of a fluid, and the validation and the run say so.
 
 Each check also holds under ``mpirun -n 2``.
@@ -490,6 +491,7 @@ materials:
 physics:
   solid:
     type: solid_mechanics
+    options: {pressure_direction: fixed}
     discretization: {degree: 2}
     boundary_conditions:
       - {type: prescribed_displacement, boundaries: cut_x, displacement_x: 0 m}
@@ -513,4 +515,6 @@ def test_a_pressure_keeps_its_direction_and_the_run_says_so(
     # The load is on the outer radius and presses the wall through: 1 + h / R in all.
     assert factor * (1 + thickness / radius) / unit == pytest.approx(4, rel=5e-3)
     notes = report.manifest["engine"]["notes"]
-    assert sum("the pressure keeps its direction" in note for note in notes) == 1, notes
+    said = [note for note in notes if "the pressure keeps its direction" in note]
+    assert len(said) == 1, notes
+    assert "pressure_direction: follows_surface" in said[0]

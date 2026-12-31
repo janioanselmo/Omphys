@@ -1,7 +1,7 @@
 {
  "code": "Omphys",
  "versions": {
-  "omphys": "main of 2026-12-30, 2b2aca2b (dolfinx 0.11.0, WSL2)"
+  "omphys": "main of 2026-12-30, 2b2aca2b; ring_fluid and shell_fluid with ADR 0081 (dolfinx 0.11.0, WSL2)"
  },
  "runs": {
   "ring": {
@@ -1290,6 +1290,52 @@
      "strain@0.16": 2.9674264674590543,
      "kinetic@0.2": 0.6355839917572158,
      "strain@0.2": 2.4817208442542134
+    }
+   }
+  },
+  "ring_fluid": {
+   "h4": {
+    "elements": 82,
+    "elapsed_s": 6.91,
+    "values": {
+     "factor_1": 3.6880541787567007
+    }
+   },
+   "h2": {
+    "elements": 402,
+    "elapsed_s": 4.715,
+    "values": {
+     "factor_1": 3.6852377345826794
+    }
+   },
+   "h1": {
+    "elements": 1565,
+    "elapsed_s": 8.076,
+    "values": {
+     "factor_1": 3.685097621301248
+    }
+   }
+  },
+  "shell_fluid": {
+   "h20": {
+    "elements": 342,
+    "elapsed_s": 46.532,
+    "values": {
+     "factor_1": 37.811392377002235
+    }
+   },
+   "h10": {
+    "elements": 1218,
+    "elapsed_s": 17.231,
+    "values": {
+     "factor_1": 34.90119557093997
+    }
+   },
+   "h7": {
+    "elements": 2538,
+    "elapsed_s": 14.81,
+    "values": {
+     "factor_1": 34.7616605048381
     }
    }
   }

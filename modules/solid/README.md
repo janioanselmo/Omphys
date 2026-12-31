@@ -19,7 +19,8 @@ component) and `pressure` (Pa, normal, positive pushes); sources `body_force`
 (N/m³) and `gravity` (m/s², with the density). Vector components are named after
 the model's coordinates (`traction_x`, `displacement_r`, ...). Lagrange P1
 (default) or P2 (`discretization: {degree: 2}`, ADR 0017). Outputs: the
-displacement, the derived field `von_mises_stress` (Pa, L2-projected) and, per
+displacement, the derived field `von_mises_stress` (Pa, from the L2-projected components of
+the stress, ADR 0079) and, per
 boundary and component, the consistent `reaction_force_<axis>` (N, or N/m in
 plane 2D).
 

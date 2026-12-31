@@ -140,7 +140,7 @@ omphys run examples/solid/cantilever/model.yaml
 ok  examples/solid/cantilever/model.yaml: 834 cells, 502 vertices
     solid: Lagrange P2 elements
     solid.displacement: -0.000160152 to 5.99807e-06 m
-    solid.von_mises_stress: 9803.72 to 1.20707e+06 Pa
+    solid.von_mises_stress: 10508.5 to 1.20822e+06 Pa
     solid.reaction_force_x through clamped: 5.96865e-08 N/m
     solid.reaction_force_x through tip: 0 N/m
     solid.reaction_force_y through clamped: 1000 N/m
@@ -153,7 +153,7 @@ ok  examples/solid/cantilever/model.yaml: 834 cells, 502 vertices
   −0.160152 mm, is the downward deflection at the tip; the small positive one
   (6 µm) is the horizontal displacement of the upper fibre at the tip, as the
   section rotates.
-- The von Mises stress peaks at 1.207 MPa, at the corners of the clamp.
+- The von Mises stress peaks at 1.208 MPa, at the corners of the clamp.
 - Reactions are reported per boundary and component, in N/m because the model
   is plane 2D (per metre of depth). A reaction is the force the surroundings
   exert on the body: +1000 N/m (upward) at the clamp, and −1000 N/m at the tip,

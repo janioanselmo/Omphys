@@ -271,3 +271,37 @@ def test_newton_that_does_not_converge_names_the_way_out(
     print(said)
     assert "linear_solver: iterative has no continuation" in said
     assert "transient step" in said
+
+
+def test_a_large_3d_flow_points_to_the_iterative_solver(
+    write_model: Callable[[str, str], Path], shared_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only with the direct solver, in 3D, from the limit on, where the other one is taken."""
+    from omphys.infrastructure.fenicsx import fields as module
+
+    def advice(name: str, solver: str, **parts: Any) -> list[str]:
+        text = _model(name, solver, **{**parts, "inertia": "false"})
+        report = run(write_model(name, text), shared_dir / name)
+        assert report.ok and report.result is not None, [str(p) for p in report.problems]
+        return [n for n in report.result.info.get("notes", ()) if "unknowns in 3D" in n]
+
+    assert advice("small", "direct", **CUBE) == []
+    monkeypatch.setattr(module, "LARGE_3D", 100)
+    [note] = advice("large", "direct", **CUBE)
+    print(note)
+    assert note.startswith("physics flow: ") and "linear_solver: iterative" in note
+    assert advice("chosen", "iterative", **CUBE) == []
+    assert advice("plane", "direct", **LAYERS) == []
+    periodic = CUBE["conditions"].replace("boundaries: walls", "boundaries: rest")
+    sides = "sides: {lid: zmax, left: xmin, right: xmax, rest: [ymin, ymax, zmin]}}"
+    joined = {
+        **CUBE,
+        "boundaries": "[lid, left, right, rest]",
+        "source": "{primitive: box, size: [1 m, 1 m, 1 m], " + sides,
+        "conditions": periodic,
+        "size": (
+            "0.25 m}\nconstraints: {x: {type: periodic, source: left, target: right, "
+            "translation: [1 m, 0 m, 0 m]}}\n#"
+        ),
+    }
+    assert advice("periodic", "direct", **joined) == []
