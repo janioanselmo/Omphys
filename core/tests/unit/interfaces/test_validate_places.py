@@ -164,3 +164,23 @@ def test_suspect_value_is_a_warning(
 def test_two_patterns_can_meet(first: str, second: str, expected: bool) -> None:
     assert can_meet(first, second) is expected
     assert can_meet(second, first) is expected
+
+
+def test_name_that_the_step_file_does_not_have() -> None:
+    location, message = refused(
+        "thermal/layered_plate", "insulation: Insulation", "insulation: X9"
+    )
+    assert location == ("geometry", "source", "regions", "insulation")
+    assert message == "nothing in layers.step is named X9"
+
+
+@pytest.mark.parametrize(
+    "source", ["cad: gone.step", "unit: mm\n    cad: gone.stl", "mesh: gone.msh"]
+)
+def test_places_are_read_even_without_the_file(source: str) -> None:
+    folder = EXAMPLES / "thermal/layered_plate"
+    text = (folder / "model.yaml").read_text(encoding="utf-8")
+    text = text.replace("cad: layers.step", source).replace("{z: 0 m}", "{z: convection}")
+    [problem] = validate_text(text, folder).problems
+    assert problem.location[:4] == ("geometry", "source", "boundaries", "heated")
+    assert "length" in problem.message
