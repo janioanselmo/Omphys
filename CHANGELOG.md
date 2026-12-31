@@ -98,6 +98,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Adaptive steps grow again after a small step late in the span. The rounding of the time made the controller take such a step
+  for one cut to land on an output instant, and it stayed that small to the end: a slow run, with no message. Runs that
+  did not meet this take the same steps as before (ADR 0023).
+- An adaptive step is never shorter than the digits of the time can tell (8 units in the last one). The error of a run that
+  stops at `min_step` says where that limit comes from and, when the error estimate is the cause, what to look for.
 - In the window in Portuguese, the errors, warnings and notes of a run are in Portuguese too: in the log, the check of the
   mesh, the sweeps and the uncertainty studies. The terminal and the manifest stay in English.
 - **Small fields were wrong with `linear_solver: iterative`, without a warning (0.1.0 to 1.6.0).** The solver stopped at an

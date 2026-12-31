@@ -444,3 +444,17 @@ def test_a_linear_solid_that_strains_too_much(folder: Path) -> None:
 def test_elements_of_degree_1_in_a_solid(folder: Path) -> None:
     [note] = _notes(folder, _beam("200 GPa", degree=1))
     assert "elements of degree 1 are stiff in bending" in note
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_a_physics_on_a_piece_that_one_process_does_not_have(folder: Path, held: bool) -> None:
+    """The check is collective: with two processes, one has no cell of the piece."""
+    model = _two(_heat(FLUX, *([FIXED] if held else [])), "10 mm")
+    model["geometry"]["source"]["shapes"]["t"]["size"] = ["1 mm", "1 mm"]
+    model["geometry"]["source"]["boundaries"]["q"] = "t.ymin"
+    model["mesh"] = {"max_size": "1 mm"}
+    model["physics"]["u"]["regions"] = "b"
+    if held:
+        assert not any("absolute zero" in note for note in _notes(folder, model))
+    else:
+        assert "nothing fixes the temperature of region b" in _refusal(folder, model)

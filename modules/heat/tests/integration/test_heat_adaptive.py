@@ -217,6 +217,31 @@ def test_slab_hits_the_output_instants(
     assert field.time == 10.0
 
 
+@pytest.mark.parametrize("scheme", ["backward_euler", "crank_nicolson"])
+def test_a_late_start_takes_the_same_steps(
+    scheme: str, write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """The first steps are small, and their end is rounded at 1e5 s: they grow all the same.
+
+    One of them used to stay for the rest of the span: 4000 steps in the first 0.12 s.
+    """
+    counts, centre = [], []
+    for start in (0, 100_000):
+        name = f"alate_{scheme}_{start}"
+        step = (
+            f"{{type: transient, span: {{start: {start} s, end: {start + 10} s, step: 5 s}}, "
+            f"scheme: {scheme}, adaptive: {{tolerance: 1e-4, max_step: 1 s}}}}"
+        )
+        report = run(write_model(name, SLAB.format(name=name, step=step)), shared_dir / name)
+        assert report.ok, [str(p) for p in report.problems]
+        counts.append(report.manifest["engine"]["time_steps"])
+        rows = (shared_dir / name / "main_heat_probes.csv").read_text(encoding="utf-8")
+        centre.append(float(rows.splitlines()[-1].split(",")[-1]))
+    assert counts[1] == pytest.approx(counts[0], abs=2)
+    assert centre[1] == pytest.approx(centre[0], abs=1e-4)
+    assert centre[1] == pytest.approx(_fourier_centre(10.0), abs=0.5)
+
+
 LUMPED = """\
 schema_version: 1
 name: {name}
@@ -377,3 +402,23 @@ def test_continuation_is_off_in_adaptive_steps_and_a_last_resort_at_min_step() -
     assert stepper.continued[0] == pytest.approx(0.01)  # first success: at min_step
     assert stepper.newton.continuation is False  # turned off again after the step
     assert stats.failed >= 1
+
+
+def test_a_solve_that_always_fails_stops_where_the_time_is_rounded() -> None:
+    """At 1e6 s a step of 1e-10 s, the default limit of a span of 1 s, does not move the time."""
+    from dolfinx import fem, mesh
+    from mpi4py import MPI
+
+    from omphys.domain.shared import Quantity
+    from omphys.domain.study import AdaptiveStepping, TimeSpan
+    from omphys.infrastructure.fenicsx.transient import _march_adaptive
+
+    space = fem.functionspace(mesh.create_unit_interval(MPI.COMM_WORLD, 4), ("Lagrange", 1))
+    state = fem.Function(space)
+    state.x.array[:] = 1.0
+    span = TimeSpan(
+        start=Quantity.parse("1e6 s"), end=Quantity.parse("1000001 s"), step=Quantity.parse("1 s")
+    )
+    stepper = _Decay(state, 0.0)
+    with pytest.raises(SimulationError, match=r"the rounding of the time allows.*too large a"):
+        _march_adaptive(stepper, Transient(span, adaptive=AdaptiveStepping()), state, 1.0, None)

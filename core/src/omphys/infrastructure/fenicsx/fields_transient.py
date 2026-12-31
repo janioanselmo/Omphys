@@ -679,7 +679,7 @@ def march(
     controller = None
     first = times[1] - times[0]
     if step.adaptive is not None:
-        controller = StepController(step.adaptive, step.span.step.si_value, step.span.duration)
+        controller = StepController.over(step.adaptive, step.span)
         stepper.continuation = False  # a step that fails is retried smaller (ADR 0023)
         first = min(first, controller.step)
     stepper.start(times[0], first)
@@ -724,10 +724,7 @@ def _adaptive_steps(
                 controller.step = controller.min_step
                 continue
             if controller.exhausted:
-                msg = (
-                    f"adaptive time step fell below min_step ({controller.min_step:g} s) at "
-                    f"t = {now:g} s after a failed solve: {failure}"
-                )
+                msg = controller.why_stopped(now, failure=failure)
                 raise SimulationError(msg) from failure
             continue
         stepper.continuation = False
@@ -738,11 +735,7 @@ def _adaptive_steps(
             continue
         stepper.levels = kept
         if controller.exhausted:
-            msg = (
-                f"adaptive time step fell below min_step ({controller.min_step:g} s) at "
-                f"t = {now:g} s: the error estimate {relative:.3g} stays above the tolerance "
-                f"{controller.tolerance:g}"
-            )
+            msg = controller.why_stopped(now, error=relative)
             raise SimulationError(msg)
 
 

@@ -2903,7 +2903,7 @@ def _march_adaptive(
 
     assert step.adaptive is not None
     span = step.span
-    controller = StepController(step.adaptive, span.step.si_value, span.duration)
+    controller = StepController.over(step.adaptive, span)
     inertial = [m for m in members if m.inertia is not None]
     # Step doubling for the others, all of them (quasi-static ones too) when a member has a
     # first time derivative; with only inertial members (and quasi-static ones), one solve.
@@ -2986,10 +2986,7 @@ def _march_adaptive(
                         controller.step = controller.min_step
                         continue
                     if controller.exhausted:
-                        msg = (
-                            f"adaptive time step fell below min_step ({controller.min_step:g} s) "
-                            f"at t = {now:g} s after a failed solve: {error}"
-                        )
+                        msg = controller.why_stopped(now, failure=error)
                         raise SimulationError(msg, error.location) from error
                     continue
                 if rescue:
@@ -3037,11 +3034,7 @@ def _march_adaptive(
                     continue
                 restore(start)
                 if controller.exhausted:
-                    msg = (
-                        f"adaptive time step fell below min_step ({controller.min_step:g} s) "
-                        f"at t = {now:g} s: the error estimate {error_estimate:.3g} stays above "
-                        f"the tolerance {controller.tolerance:g}"
-                    )
+                    msg = controller.why_stopped(now, error=error_estimate)
                     raise SimulationError(msg)
             if number % step.output_every == 0 or number == last:
                 write(target)
