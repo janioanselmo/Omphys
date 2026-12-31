@@ -266,8 +266,14 @@ In `modules/chemistry/tests`; the simulations are in `integration/` and also run
   | --- | --- | --- |
   | Space, P1, L2 norm, h = 1/32 | 1.99, 1.99, 1.99 | 2.5e-3, 1.2e-3, 2.7e-2 |
   | Space, P2, L2 norm, h = 1/16 | 2.95, 2.95, 2.95 | 1.6e-4, 7.8e-5, 1.6e-3 |
+  | Space, coupling in 3D, P1, h = 1/16 | 1.91, 1.92, 1.91 | 2.4e-2, 1.1e-2, 2.5e-1 |
+  | Space, coupling in 3D, P2, h = 1/8 | 2.97, 2.96, 2.99 | 3.0e-3, 1.5e-3, 3.0e-2 |
+  | Space, coupling in `2d_axisymmetric`, P1, h = 1/32 | 1.99, 1.99, 1.99 | 2.7e-3, 1.3e-3, 2.9e-2 |
+  | Space, coupling in `2d_axisymmetric`, P2, h = 1/16 | 3.01, 3.01, 3.01 | 1.5e-4, 7.5e-5, 1.5e-3 |
   | Backward Euler, Δt = 0.025 s | 1.03, 1.01, 1.02 | 4.7e-3, 5.3e-3, 6.3e-2 |
   | Crank-Nicolson, Δt = 0.025 s | 2.01, 1.95, 1.99 | 5.9e-5, 3.8e-5, 6.2e-4 |
+  | Backward Euler, adaptive, tolerance 1e-4 | 0.51, 0.51, 0.51 of the tolerance (expected 1/2) | 2.2e-3, 2.4e-3, 2.9e-2 |
+  | Crank-Nicolson, adaptive, tolerance 1e-7 | 0.62, 0.65, 0.63 of the tolerance (expected 2/3) | 4.5e-6, 4.2e-6, 5.5e-5 |
 
 - **A ⇌ B with diffusion in a slab** (`test_reversible_slab.py`). With $w = k (c_A - c_B / K)$ and
   $m^2 = k / D_A + k / (K D_B)$, $w = w_0 \cosh(m (L - x)) / \cosh(m L)$. With P2 and 100 cells the
