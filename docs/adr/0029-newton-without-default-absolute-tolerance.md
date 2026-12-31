@@ -51,3 +51,30 @@ groups) `SolverSettings.absolute_floor` gives the old `1e-10`.
   by the relative or the step test; one whose steps stay above 1e-8 of the
   solution at round-off (condition number above about 1e8) needs an explicit
   `absolute_tolerance`.
+
+## Addendum: nor has any other solver one (2026-12-31)
+
+The two uses that kept the old `1e-10` had the same defect, from 0.1.0 to 1.6.0. They have no
+absolute test either now, unless the step gives `absolute_tolerance`, which applies as before.
+
+- **The iterative linear solver** (`ksp_atol`). PETSc measures the preconditioned residual, which is
+  about the error in the units of the field: 1e-10 m, V or mol/m³. A steel beam of 10 × 2 mm under
+  10 Pa was 30 % off, and below that kept no displacement at all; two species that read each other
+  at 1 mol/m³ came out 72 % off, or failed. The solve now stops by `relative_tolerance` alone. It
+  always starts from zero, so the tolerance is relative to the load, and a load of zero ends at once.
+- **The check of each physics of a coupled group.** In a monolithic group Newton's method stops by
+  the norm of all the rows, which one physics may dominate, and a row below 1e-10 then passed
+  unsolved, with the direct solver too: 1 nV across a heated body left the potential at zero
+  inside it. In a segregated group no wrong field was found with the direct solver: the change of
+  each field is tested too.
+
+A row may still be asked for less than its round-off (`relative_tolerance: 1e-13`), which the floor
+used to hide for data of ordinary size. It is now accepted at `1e-13` of the size of the terms it
+adds up, `‖ Σⱼ |Jᵢⱼ| |uⱼ| ‖`, which follows the problem's own scale; it is computed only
+for a group whose rows are not converged otherwise.
+
+Measured, against the direct solver at a tight tolerance: one relative error at every load from
+1e7 to 1e-6 Pa (4e-7) and from 1 to 1e-15 mol/m³ (1e-7), where it grew to 1; no failure with
+`relative_tolerance` from 1e-8 to 1e-15 (conjugate gradients, GMRES, field split); a nonlinear
+problem started on its solution stays there. Fields small only next to an absolute level, such as a
+warming of 1e-6 K at 300 K, are still bounded by `relative_tolerance` times that level.

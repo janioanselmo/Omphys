@@ -198,7 +198,9 @@ def petsc_options(settings: SolverSettings) -> dict[str, Any]:
 
     ``fieldsplit`` is for the block system of a monolithic coupled group
     (:mod:`~omphys.infrastructure.fenicsx.fieldsplit`); a physics solved on its
-    own gets the iterative solver's options.
+    own gets the iterative solver's options. Without an ``absolute_tolerance`` in the
+    study, ``ksp_atol`` is zero: a Krylov solve stops by ``ksp_rtol`` alone, whatever the
+    size of the field (ADR 0029).
     """
     if settings.linear_solver is LinearSolver.DIRECT:
         return {"ksp_type": "preonly", "pc_type": "lu", "pc_factor_mat_solver_type": "mumps"}

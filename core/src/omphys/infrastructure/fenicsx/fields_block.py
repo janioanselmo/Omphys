@@ -73,6 +73,7 @@ from omphys.infrastructure.fenicsx.fields import (
     attach_constant,
     relative_step,
 )
+from omphys.infrastructure.fenicsx.fields_member import FieldsMember
 from omphys.infrastructure.fenicsx.mixed_member import ROUND_OFF, MixedMember
 from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
 from omphys.infrastructure.fenicsx.regular import pin_newton
@@ -373,19 +374,26 @@ class _GroupTest:
         noise = [0.0] * len(own)
         if marching and iteration:
             for k, (first, w) in enumerate(zip(self.firsts, self.weights, strict=True)):
-                sizes = self._rows(snes, iteration, first, w, marching)[1]
-                total = snes.comm.tompi4py().allreduce(float(sizes @ sizes))
-                noise[k] = ROUND_OFF * math.sqrt(total)
+                noise[k] = self._round_off(snes, iteration, first, w)
         self._judge(own, noise)
-        if agree and not self.solved and not self._judged_by_data:
-            self._judged_by_data = True  # nothing left to change: judged by the data too
-            self._scales = _data_scales(
-                self._scales,
-                self._zero,
-                lambda: [m.residual_norm(linearised=True) for m in self.members],
-            )
+        if agree and not self.solved:  # nothing left to change: judged by the data too
+            if not self._judged_by_data:
+                self._judged_by_data = True
+                self._scales = _data_scales(
+                    self._scales,
+                    self._zero,
+                    lambda: [m.residual_norm(linearised=True) for m in self.members],
+                )
+            for k, (first, w) in enumerate(zip(self.firsts, self.weights, strict=True)):
+                if not isinstance(self.members[k], FieldsMember | MixedMember):
+                    noise[k] = max(noise[k], self._round_off(snes, iteration, first, w))
             self._judge(own, noise)
         return int(reasons.CONVERGED_FNORM_RELATIVE) if agree and self.solved else 0
+
+    def _round_off(self, snes: Any, iteration: int, block: int, weight: Any) -> float:
+        """Return the norm of a block's rows that is round-off of all their terms."""
+        sizes = self._rows(snes, iteration, block, weight, True)[1]
+        return ROUND_OFF * math.sqrt(snes.comm.tompi4py().allreduce(float(sizes @ sizes)))
 
     def _rows(
         self, snes: Any, iteration: int, block: int, weight: Any, whole: bool
