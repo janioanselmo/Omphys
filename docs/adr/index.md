@@ -91,5 +91,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0083-whole-body-in-the-saved-views
 0084-iterative-solver-of-a-matrix-that-is-not-symmetric
 0086-checks-of-a-solution-and-of-its-result
+0087-linear-solver-on-a-graphics-card
 template
 ```

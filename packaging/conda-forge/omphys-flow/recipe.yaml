@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_flow-${{ version }}.tar.gz
-  sha256: 7bd8caa41199e49863fe5d748cf60ed9f532714e26f5273e38aa6fa7b1fc25c5
+  sha256: 165e43fe17349f261727f9f286b29cf2c75bf887667d4e840a93680e376822d6
 
 build:
   noarch: python
