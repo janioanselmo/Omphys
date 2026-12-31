@@ -98,6 +98,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 | Buckling of a square plate, side 50 times the thickness | Exact (thin plate) | −2.8 %; −5.5 % at 25 times; −0.06 % extrapolated to a thin plate | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_plate_buckling.py) |
 | Buckling of a pressed plate with a hole and of a narrow beam, 3D, cells as large as the thickness | Program (NGSolve) | load factors 0.51 % and 0.52 %; frequencies of the plate 0.23 %. With cells of 4 times the thickness: 11 % and 3 % | By hand: [solids](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md) |
 | Thin pipe under a fluid from outside, wall of 1/25, 1/50 and 1/100 of the radius | Exact (thin wall) | −0.19 %, −0.048 %, −0.012 % | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_following_pressure.py) |
+| Frequencies of a thin ring under a fluid, wall of 1/100 of the radius, up to two thirds of the critical pressure | Exact (thin wall) | square of the frequency: −0.03 % (first mode), −0.06 % (with four waves) | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_following_pressure.py) |
 | The pipe of 1/25; a short one in 3D with its ends kept round, cells of 7 mm | Program (NGSolve) | 2·10⁻⁶ with cells of 1 mm; 0.25 % (0.65 % with 10 mm) | By hand: [solids](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md) |
 | Rubber tube blown up, bore +88 %, cells of a twentieth of the wall | Exact | displacement 5·10⁻⁷, stress 0.03 %, pressure 0.07 % | By hand: [solids](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md) |
 | Large strains: Cook's membrane, 1 mm; a bar twisted by 90° in 3D, 1.5 mm; Poisson's ratio 0.3 and 0.4999 | Program (NGSolve) | membrane: displacement 7·10⁻⁵, stress 0.04 %; bar: displacement 0.14 %, force 0.11 %, stress 0.34 %, but 3.0 % on an edge | By hand: [solids](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md) |
@@ -110,11 +111,9 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 - *Weak:* degree 1 in bending (above); the stress at a sharp inner corner has no limit and depends on the mesh.
 - *Weak:* a nearly incompressible solid in motion (`formulation: mixed` with inertia): when a support moves or the body heats, the
   pressure of the first steps is off by up to 19 % and the reaction force by up to 4 %. The validation and the run warn.
-- *Weak:* `pressure_direction: fixed` in a `buckling` step under a fluid, which was the only one up to version 1.6.0: a thin pipe
-  pressed from outside buckles at three quarters of the load that the step gives. The validation and the run warn. The default
-  there is now `follows_surface`, which gives the right one.
-- *Weak:* natural frequencies with `prestress: previous` under a fluid keep the direction of the pressure unless
-  `follows_surface` is given. The validation and the run warn.
+- *Weak:* `pressure_direction: fixed` under a fluid, in a `buckling` step or in frequencies with `prestress: previous`, which was the
+  only one up to version 1.6.0: a thin pipe pressed from outside buckles, and its first frequency reaches zero, at three
+  quarters of the load found. The validation and the run warn. The default is now `follows_surface`, which gives the right one.
 - *Refused:* `follows_surface`, also as the default, with a pressure that varies, or on a surface with a free edge.
 - *Weak:* thin 3D parts: the critical load and the frequencies converge slowly with cells larger than the thickness (above).
 - *Not verified:* against an experiment; what happens past the critical load.
