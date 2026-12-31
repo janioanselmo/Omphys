@@ -114,8 +114,8 @@ of the segregated loop; or below ``absolute_tolerance``, if given; or at the
 round-off of the row's own terms, :func:`round_off_norms`), measured with
 :func:`~omphys.infrastructure.fenicsx.blocks.block_norms`; a row that is not
 converged gets more Newton iterations (at most :data:`ROW_RETRIES` more runs,
-from the accepted state and without the continuation; a run that cannot
-improve ends them). A group with a physics of several fields, or with one solved
+from the accepted state, with whole steps and without the continuation; a run
+that fails ends them). A group with a physics of several fields, or with one solved
 in a mixed space, has other scales and one test for all its rows
 (:mod:`~omphys.infrastructure.fenicsx.fields_block`).
 At the first instant of a transient step the quasi-static members are solved
@@ -1454,9 +1454,11 @@ class _Block:
         a row that does not meet it is measured against its data too
         (:func:`_data_scales`), and accepted at the round-off of its own terms
         (:func:`round_off_norms`). The extra runs start from a state Newton's method
-        has already accepted, so they run without the continuation: one that
-        fails (a line search that cannot reduce a residual at round-off) leaves
-        the fields as they were and ends the retries.
+        has already accepted, so they run without the continuation and take whole
+        steps: where a row is at round-off and larger than the others in its units,
+        a line search on the norm of all of them would refuse the step that the
+        others still need. One that fails leaves the fields as they were and ends
+        the retries.
 
         Raises
         ------
@@ -1482,6 +1484,7 @@ class _Block:
             for retry in range(ROW_RETRIES + 1):
                 if retry:
                     self.newton.continuation = False
+                    self.newton.full_steps = True
                 stuck = False
                 try:
                     iterations += self.newton.solve()
@@ -1505,6 +1508,7 @@ class _Block:
                 self._not_converged(relative, rtol)
         finally:
             self.newton.continuation = continuation
+            self.newton.full_steps = False
         statistics.iterations += iterations
         statistics.largest = max(statistics.largest, iterations)
         statistics.residuals.update(
