@@ -2365,6 +2365,11 @@ def solve_cluster(
             if transient:
                 report_entry["quantity_series"] = powers.report()
     notes = [n for member in members.values() for n in member.context.notes]
+    notes += [
+        m.system.schur.work.note(m.label)
+        for m in members.values()
+        if isinstance(m, FieldsMember) and m.system.schur is not None
+    ]
     matrices = [(m.label, r) for m in members.values() for r in m.context.matrices]
     constraints = [m.periodic.entry for m in members.values() if m.periodic is not None]
     return ClusterResult(
@@ -2392,6 +2397,8 @@ def _linear_report(solver: SolverSettings, blocks: Sequence[_Block]) -> dict[str
         entry["method"] = "lu (mumps)"
     elif solver.linear_solver is LinearSolver.ITERATIVE:
         entry["krylov"], entry["preconditioner"] = "gmres", "gamg"
+        if any(getattr(block, "saddle", None) is not None for block in blocks):  # ADR 0080
+            entry["krylov"], entry["preconditioner"] = "fgmres", "block triangle"
     else:
         entry["krylov"] = "fgmres"
         entry["fieldsplit_type"] = solver.split.type.value

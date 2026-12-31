@@ -402,9 +402,7 @@ def test_a_flow_that_reads_what_it_carries_is_a_coupled_group(tmp_path: Path) ->
 @pytest.mark.parametrize(
     "step", ["type: stationary", "type: transient, scheme: bdf2, span: {end: 2 s, step: 1 s}"]
 )
-def test_a_monolithic_group_needs_the_direct_solver(
-    step: str, solver: str, tmp_path: Path
-) -> None:
+def test_the_solvers_of_a_monolithic_group(step: str, solver: str, tmp_path: Path) -> None:
     text = f"{{{step}, coupling_strategy: monolithic, solver: {{linear_solver: {solver}}}}}"
     report = _validate(tmp_path, viscosity=VISCOSITY, step=text)
     if solver == "direct":
@@ -412,13 +410,8 @@ def test_a_monolithic_group_needs_the_direct_solver(
         assert not report.warnings
         return
     [problem] = report.problems
-    if solver == "iterative":
-        assert problem.message == (
-            "study main, step 1: physics flow: linear_solver iterative solves it on its own "
-            "only, and the same step solves heat, species, which it reads or is read by; use "
-            "direct, or, if it reads none of them, give it a step of its own before theirs "
-            "(ADR 0077)"
-        )
+    if solver == "iterative":  # the group is the flow and the heat; the species only reads it
+        assert problem.message == APART.format("species")
         return
     assert problem.message == (
         f"study main, step 1: physics flow: linear_solver {solver} is not available for a "
@@ -427,11 +420,29 @@ def test_a_monolithic_group_needs_the_direct_solver(
     )
 
 
+APART = (
+    "study main, step 1: physics flow: linear_solver iterative solves it on its own, or in one "
+    "group with coupling_strategy: monolithic, and the same step solves {} apart, which it reads "
+    "or is read by; use direct, or, if it reads none of them, give it a step of its own before "
+    "theirs (ADR 0077, ADR 0080)"
+)
+ITERATIVE = "solver: {linear_solver: iterative}"
+
+
+def test_an_iterative_group(tmp_path: Path) -> None:
+    """One Newton's method for the flow and the heat; not the segregated loop (ADR 0080)."""
+    step = f"{{type: stationary, physics: [flow, heat], coupling_strategy: %s, {ITERATIVE}}}"
+    report = _validate(tmp_path, viscosity=VISCOSITY, step=step % "monolithic")
+    assert report.ok, report.problems
+    [problem] = _validate(tmp_path, viscosity=VISCOSITY, step=step % "segregated").problems
+    assert problem.message == APART.format("heat")
+
+
 def test_an_iterative_flow_has_a_step_of_its_own(tmp_path: Path) -> None:
     """Also apart from what only reads it, whose matrix needs another solver (ADR 0077)."""
-    solver = "solver: {linear_solver: iterative}"
+    solver = ITERATIVE
     [problem] = _validate(tmp_path, step=f"{{type: stationary, {solver}}}").problems
-    assert "the same step solves" in problem.message
+    assert problem.message == APART.format("heat, species")
     apart = (
         f"{{type: stationary, physics: [flow], {solver}}}, {{type: stationary, physics: [heat]}}"
     )
@@ -702,3 +713,23 @@ state_variables:
         "(ADR 0025, ADR 0042)"
     )
     assert problem.location == ("state_variables", "dose", "rate")
+
+
+def test_an_iterative_group_with_a_field_that_jumps(tmp_path: Path) -> None:
+    """Only physics with one scalar, continuous field join it (ADR 0080)."""
+    path = tmp_path / "model.yaml"
+    model = CONTACT.replace(
+        "dynamic_viscosity: 1 mPa*s",
+        'dynamic_viscosity: {expression: "1[mPa*s]*300[K]/temperature"}',
+    )
+    step = f"{{type: stationary, coupling_strategy: monolithic, {ITERATIVE}}}"
+    path.write_text(
+        f"{model}{JOINED['heat']}studies:\n  main: {{steps: [{step}]}}\n", encoding="utf-8"
+    )
+    message = (
+        "study main, step 1: physics flow: linear_solver iterative takes only physics with one "
+        "scalar, continuous field in its coupled group, not heat; use direct (ADR 0080)"
+    )
+    messages = [p.message for p in validate(path).problems]
+    print(messages)
+    assert message in messages
