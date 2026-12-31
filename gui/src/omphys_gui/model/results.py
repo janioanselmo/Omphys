@@ -120,15 +120,14 @@ class ResultField:
         return self.vector and (self.unit == "m" or (self.modes and self.name == "displacement"))
 
     def quantity(self, component: int | None = None) -> str:
-        """Return the field's name in words, with the component of a vector."""
+        """Return the field's name in words, with the component of a vector.
+
+        The name alone is its magnitude; that of a velocity is its speed.
+        """
+        if self.vector and component is None and self.name == "velocity":
+            return tr("speed")
         text = field_words(self.name)
-        if self.vector:
-            text = (
-                tr("{0} magnitude").format(text)
-                if component is None
-                else f"{text} {'xyz'[component]}"
-            )
-        return text
+        return f"{text} {'xyz'[component]}" if self.vector and component is not None else text
 
     def title(self, component: int | None = None, unit: str = "") -> str:
         """Return the title of the colour bar: the field, the component and the unit.
@@ -167,6 +166,15 @@ class RunResults:
     def model(self) -> str:
         """The model's name."""
         return str(_mapping(self.manifest.get("model")).get("name") or self.folder.name)
+
+    @property
+    def axisymmetric(self) -> bool:
+        """Whether the geometry is half a section of a body that turns about an axis."""
+        content = _mapping(_mapping(self.manifest.get("model")).get("content"))
+        if content:
+            return _mapping(content.get("geometry")).get("space") == "2d_axisymmetric"
+        regions = _mapping(_mapping(self.manifest.get("geometry")).get("regions"))
+        return any("revolved_volume_m3" in _mapping(region) for region in regions.values())
 
     def file(self, name: object) -> Path:
         """Return where a file the manifest names is now: in the results folder."""

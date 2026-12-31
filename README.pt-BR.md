@@ -34,9 +34,9 @@ O que ele acrescenta:
 
 - **Sua própria EDP no arquivo de modelo.** A física `pde` recebe uma equação escalar em
   *forma de coeficientes* ou *forma geral* (fluxo, fonte, armazenamento), escrita como
-  expressões com unidades, conferidas contra o campo e traduzidas para UFL pelo módulo. Uma
-  forma fraca restrita está planejada ([ADR 0026](docs/adr/0026-generic-pde.md)), ainda não
-  disponível. Veja a [referência da `pde`](docs/reference/pde.md).
+  expressões com unidades, conferidas contra o campo e traduzidas para UFL pelo módulo. A
+  equação também pode ser escrita numa *forma fraca* restrita ([ADR 0026](docs/adr/0026-generic-pde.md)).
+  Veja a [referência da `pde`](docs/reference/pde.md).
 - **Biotransferência de calor** (`omphys-bio`): equação de Pennes com dano térmico de
   Arrhenius, volume da lesão (volume danificado) informado em cada execução e SAR como
   fonte, dada ou derivada do aquecimento Joule ([teoria](docs/theory/bioheat.md)).
@@ -76,7 +76,7 @@ por scripts, pela linha de comando ou pelo Python, sem interface gráfica.
 | Licença | Código aberto (BSD-3-Clause) | Código aberto (LGPL / GPL) |
 | Problema descrito em | Um arquivo de texto YAML, rodado pela linha de comando ou pela API Python | Um documento do FreeCAD, montado na interface ou por script Python |
 | Transferência de calor, mecânica dos sólidos, acoplamento termomecânico | Sim | Sim |
-| Equações escritas pelo usuário | Forma de coeficientes e forma geral; forma fraca planejada | Não (equações prontas) |
+| Equações escritas pelo usuário | Forma de coeficientes, forma geral e forma fraca restrita | Não (equações prontas) |
 
 ## Arquitetura em resumo
 

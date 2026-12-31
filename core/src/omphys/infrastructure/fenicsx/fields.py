@@ -67,7 +67,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -79,6 +79,7 @@ from omphys.application.ports.simulation import (
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.study import (
+    LinearSolver,
     SolverSettings,
     Stationary,
     Step,
@@ -140,6 +141,16 @@ WITHOUT_CONTINUATION = (
     "finer mesh or a lower Reynolds number"
 )
 """What to do when Newton's method fails with the iterative solver in a stationary step."""
+
+LARGE_3D = 40_000
+"""Unknowns of a 3D system from which a run with the direct solver points to the iterative one,
+where the physics takes it. In the flows of ADR 0077 the direct solver took 0.8 to 1.0 GB there,
+about twice the memory of the iterative one, in a similar time."""
+
+LARGE_3D_GROUP = 80_000
+"""As :data:`LARGE_3D`, for a monolithic group with a flow. In the heated cube of ADR 0080, with
+82 392 unknowns, the direct solver took 1.51 GB and the iterative one 0.66 GB, in a time a third
+longer; with 75 189, at a lower Rayleigh number, in half the time."""
 
 LOOSE_STEP = 1.0e-6
 """Largest relative step of an evolving field accepted when a line search ends the solve."""
@@ -692,6 +703,55 @@ def check_fields(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Sol
     return step.solver
 
 
+def size_note(
+    model: SimulationModel, setup: PhysicsSetup, step: Step, spaces: Sequence[Any]
+) -> str | None:
+    """Point to the iterative solver in a large 3D system that goes to the direct one (ADR 0077).
+
+    ``None`` if it is not large, or if the iterative solver does not take this physics or step.
+    """
+    if not isinstance(step, Stationary | Transient) or spaces[0].mesh.topology.dim < 3:
+        return None
+    if (
+        step.solver.linear_solver is not LinearSolver.DIRECT
+        or not setup.interface.iterative_fields
+    ):
+        return None
+    unknowns = sum(s.dofmap.index_map.size_global * s.dofmap.index_map_bs for s in spaces)
+    if unknowns < LARGE_3D:
+        return None
+    iterative = replace(step.solver, linear_solver=LinearSolver.ITERATIVE)
+    if model.several_fields_refusals(setup, replace(step, solver=iterative)):
+        return None
+    return (
+        f"physics {setup.label}: {unknowns} unknowns in 3D with the direct solver, whose memory "
+        "and time grow much faster than the mesh; from about "
+        f"{LARGE_3D} unknowns, solver: {{linear_solver: iterative}} gives the same answer in less "
+        "memory, at low and moderate Reynolds numbers (ADR 0077)"
+    )
+
+
+def group_size_note(
+    model: SimulationModel, setups: Sequence[PhysicsSetup], step: Step, spaces: Sequence[Any]
+) -> str | None:
+    """As :func:`size_note`, for a monolithic group (ADR 0080); ``spaces`` are all its fields'."""
+    if (
+        not isinstance(step, Stationary | Transient)
+        or step.solver.linear_solver is not LinearSolver.DIRECT
+        or spaces[0].mesh.topology.dim < 3
+    ):
+        return None
+    unknowns = sum(s.dofmap.index_map.size_global * s.dofmap.index_map_bs for s in spaces)
+    if unknowns < LARGE_3D_GROUP or not any(model.takes_iterative(s, step) for s in setups):
+        return None
+    return (
+        f"physics {', '.join(str(s.label) for s in setups)} (monolithic): {unknowns} unknowns in "
+        "3D with the direct solver, whose memory and time grow much faster than the mesh; from "
+        f"about {LARGE_3D_GROUP} unknowns, solver: {{linear_solver: iterative}} gives the same "
+        "answer in less memory, at low and moderate Reynolds and Rayleigh numbers (ADR 0080)"
+    )
+
+
 def solve_fields(
     formulation: Any,
     model: SimulationModel,
@@ -764,6 +824,8 @@ def solve_fields(
         forms.constraint = block_elimination(context, forms.spaces, forms.bcs)
     if forms.constraint is not None:
         context.notes.extend(forms.constraint.notes)
+    if advice := size_note(model, setup, step, forms.spaces):
+        context.notes.append(advice)
     if notes is not None:
         notes.extend(note for note in context.notes if note not in notes)
     stems = [stem, *(f"{stem}_{n}" for n in forms.names[1:])]

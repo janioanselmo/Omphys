@@ -83,6 +83,7 @@ from omphys.infrastructure.fenicsx.fields import (
 from omphys.infrastructure.fenicsx.fields_transient import project_fields, stepping_forms
 from omphys.infrastructure.fenicsx.nonlinear import ADVICE, MAX_PSEUDO_STEPS
 from omphys.infrastructure.fenicsx.probes import ProbePoints
+from omphys.infrastructure.fenicsx.saddle import SaddleSolver, without_linear_options
 from omphys.infrastructure.fenicsx.state_elimination import StateElimination
 
 _TINY = 1e-300
@@ -217,7 +218,11 @@ class FieldsMember(_Member):
             self.system = _with_states(self.system, elimination)
         rows = stationary_residuals(self.system, self.functions)
         self.residual = rows
-        self.control = FieldControl(self.system, [0.0] * len(rows))
+        saddle = None
+        if self.system.schur is not None:
+            saddle = SaddleSolver(self.context, self.system, self.functions[0])
+            options = without_linear_options(options)
+        self.control = FieldControl(self.system, [0.0] * len(rows), saddle)
         self.newton = stationary_newton(
             self.context,
             self.system,

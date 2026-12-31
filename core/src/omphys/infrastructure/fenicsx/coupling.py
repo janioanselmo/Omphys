@@ -213,7 +213,8 @@ class CouplingTable:
     regions : tuple of Identifier, optional
         Where it is read, if not on every region of the coupling (a table of one material).
     constant : bool, optional
-        The value is a constant and ``limits`` its ``valid_for`` range, not a table.
+        The value is a constant or an expression and ``limits`` its ``valid_for`` range, not a
+        table.
     """
 
     name: str

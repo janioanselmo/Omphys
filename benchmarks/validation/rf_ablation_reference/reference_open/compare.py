@@ -51,7 +51,7 @@ OMPHYS_RUNS = {
     "middle_be5": "middle mesh, Euler 5 s",
     "middle_be2.5": "middle mesh, Euler 2.5 s",
     "middle_be1.25": "middle mesh, Euler 1.25 s",
-    "example": "the example as it ships",
+    "example": "the example up to 1.6",
 }
 FINEST = "fine_cn1"
 EXACT_RUNS = ("exact_tube", "exact_isothermal", "exact_uniform_2", "exact_uniform_1")

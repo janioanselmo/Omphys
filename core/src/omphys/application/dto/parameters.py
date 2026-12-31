@@ -40,6 +40,7 @@ from omphys.domain.sweep import (
     check_parameter_name,
     evaluate,
     quantity_text,
+    radians_of,
     substitute,
 )
 
@@ -50,6 +51,8 @@ STATES_KEY = "state_variables"
 STATE_EXPRESSIONS = ("rate", "maximum")
 """Keys of a state variable (ADR 0042, 0068) that are expressions written as plain text."""
 EVENTS_KEY = "events"
+FEATURE_ANGLE: Location = ("geometry", "source", "feature_angle")
+"""The one angle whose bare number is in degrees; any other is in rad, or needs its unit."""
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -144,6 +147,7 @@ def resolve_parameters(data: Any, overrides: Mapping[str, Quantity] | None = Non
         else _walk(value, (key,), values, problems)
         for key, value in data.items()
     }
+    problems.extend(_radians_for_degrees(data, raw, values, resolved))
     if used:
         resolved[PARAMETERS_KEY] = {p.name: quantity_text(p.value) for p in used}
     if problems:
@@ -161,6 +165,37 @@ def resolve_parameters(data: Any, overrides: Mapping[str, Quantity] | None = Non
         for place, _ in _angular(places, (), values, {**angles, name: 1.0}):
             angular.setdefault(place, (wrong[0], wrong[1].si_value))
     return Resolution(resolved, tuple(used), tuple(declared), sweep, angular=angular)
+
+
+def _at(data: Any, location: Location) -> Any:
+    """Return what a document has at a place, ``None`` when it has nothing."""
+    for key in location:
+        data = data.get(key) if isinstance(data, dict) else None
+    return data
+
+
+def _radians_for_degrees(
+    data: Any, raw: Mapping[Any, Any], values: Mapping[str, Quantity], resolved: Any
+) -> Iterator[Problem]:
+    """Refuse a calculated number that is in radians, as ``$(pi/4)``, where degrees are read."""
+    text = _at(data, FEATURE_ANGLE)
+    if not isinstance(text, str) or isinstance(_at(resolved, FEATURE_ANGLE), str):
+        return  # a plain number, or a value with its unit
+    radians: dict[str, float] = {}
+    for name, given in (*raw.items(), ("", text)):
+        found = REFERENCE.match(given) if isinstance(given, str) else None
+        if found is None:
+            radians[str(name)] = angle_power(values[str(name)].si_unit)
+        elif found["name"] is not None:
+            radians[str(name)] = radians[found["name"]]
+        else:
+            radians[str(name)] = radians_of(found["expression"], values, radians)
+    if radians[""]:
+        msg = (
+            f"{text} is a number in radians, and one without a unit is read in degrees here: "
+            "give the angle its unit, as in 40 deg or $(2*20[deg])"
+        )
+        yield Problem(msg, FEATURE_ANGLE)
 
 
 def _angles(raw: Mapping[Any, Any], values: Mapping[str, Quantity]) -> dict[str, float]:

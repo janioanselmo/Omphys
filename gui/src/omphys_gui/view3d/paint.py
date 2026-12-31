@@ -9,6 +9,7 @@ beside the drawing always gives the names.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 
@@ -30,6 +31,32 @@ class Paint:
     ink: str
     names: tuple[str, ...]
 
+    @property
+    def marks(self) -> Mapping[str, str]:
+        """The colours of the conditions, by family (:mod:`omphys_gui.model.symbols`).
+
+        Each has a contrast of 4.5 or more with the background, on which its symbol is drawn. The
+        symbol tells them apart, and the colour only helps.
+        """
+        return _LIGHT_MARKS if self.paper == "white" else _DARK_MARKS
+
+
+_LIGHT_MARKS = {
+    "held": "#00695c",
+    "load": "#b71c1c",
+    "flow": "#1255a8",
+    "heat": "#a84300",
+    "electric": "#6a1b9a",
+    "other": "#37474f",
+}
+_DARK_MARKS = {
+    "held": "#5fd9c3",
+    "load": "#ff9086",
+    "flow": "#8ab8ff",
+    "heat": "#ffb74d",
+    "electric": "#dcaeff",
+    "other": "#d5dde1",
+}
 
 LIGHT = Paint(
     "white",

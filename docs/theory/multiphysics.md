@@ -367,7 +367,10 @@ the stress of the fully restrained thermal strain. The solid formulation
 computes **σ**\* for its hypothesis: 3D and axisymmetric, (3λ + 2μ)αΔT**I**
 (the hoop strain included); plane strain, the in-plane part (3λ + 2μ)αΔT**I**₂,
 with σ_zz = λ tr**ε** − (3λ + 2μ)αΔT; plane stress, (2λ\* + 2μ)αΔT**I**₂ =
-EαΔT/(1 − ν)**I**₂. The coupling does not import the solid module: the solid
+EαΔT/(1 − ν)**I**₂. α is a constant, a table in the
+temperature or an expression of the temperature, the position and the fields of other physics. In every form it is
+the secant coefficient from T_ref: it multiplies the whole T − T_ref and is not integrated (a tangent coefficient
+has to be [converted](../how-to/compute-thermal-stress.md)). The coupling does not import the solid module: the solid
 publishes an *eigenstrain* function in its context's `store` (key
 `solid.eigenstrain`), which takes a 3×3 strain and the test function and
 returns σ\*:ε(**v**); it also records the strain, so the von Mises stress
@@ -388,6 +391,9 @@ Measured serial and with `mpirun -n 2` (same numbers),
 | Bar clamped at both ends (3D): σ_xx = −EαΔT, lateral strain (1 + ν)αΔT | von Mises EαΔT to 5e-15, reaction on each end ∓EαΔT A to 3e-16, lateral displacement (1 + ν)αΔT to 1e-9 |
 | Thick cylinder, logarithmic T(r) (axisymmetric, plane strain, P2): Timoshenko and Goodier §150 | u_r within 1.3e-6 relative at five radii, bore to outside (mesh 2.5 mm); u_z ≤ 3.6e-11 m |
 | Transient heat (T uniform, rising linearly), quasi-static plane-stress solid | u = αΔT(t) **x** to 1e-9 at every instant (t = 0 to 2 s, Δt = 0.5 s) |
+| α = A(1 + bθ), θ = T − T_ref, as an expression (`test_thermal_expansion_expression.py`): free bar, strain A θ(1 + bθ); bar between supports with T linear along it, σ = −E A(Θ/2 + bΘ²/3) | 4e-14 and 2e-14 relative (P2), both strategies and with the temperature of an earlier step; same with the law as a table; drift of the energy with inertia 5e-14 |
+| α = A exp(θ/150 K), bar between supports: expression; tables of 11 and 21 points | 2e-14 relative (P2, cells of 50 mm); 1.5e-3 and 3.5e-4 (second order in the spacing of the table) |
+| Coupled MMS with α = A(1 + bθ) | P1 rate 2.01, P2 rate 3.09; both strategies identical |
 | Coupled MMS (plane strain, T and **u** manufactured, sources as expressions) | P1 rate 1.96, P2 rate 3.09 (pointwise, 16 points off the nodes); both strategies identical |
 
 **Joints.** The terms are integrated cell by cell, so the temperature may jump on an interface

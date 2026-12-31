@@ -48,9 +48,9 @@ prescribed 0.02 mm); plane strain is alike, see
 | --- | --- | --- | --- | --- | --- |
 | Reaction at `pulled` | 712 021.0 N/m | 2e-14 | +2.8e-4 | +7.0e-5 | +1.8e-5 |
 | Displacements, eight components, largest | | 3e-10 | 3.6e-4 | 8.8e-5 | 2.3e-5 |
-| Von Mises, four points away from the hole, largest | | 1.1e-8 | 3.2e-3 | 1.9e-4 | 1.6e-4 |
-| Von Mises at the top of the hole (the maximum) | 82.634 MPa | −1.9e-7 | −7.4e-3 | −2.0e-3 | −5.1e-4 |
-| Von Mises at the side of the hole | 30.829 MPa | −4.3e-7 | −1.5e-2 | −4.2e-3 | −2.0e-3 |
+| Von Mises, four points away from the hole, largest | | 1.1e-8 | 3.1e-3 | 1.9e-4 | 1.6e-4 |
+| Von Mises at the top of the hole (the maximum) | 82.634 MPa | −1.9e-7 | −7.5e-3 | −2.0e-3 | −5.1e-4 |
+| Von Mises at the side of the hole | 30.829 MPa | −4.3e-7 | −1.5e-2 | −4.3e-3 | −2.0e-3 |
 
 **Where the difference comes from.** Omphys's cells are straight, so its hole is a polygon of
 16, 32 and 63 chords per quarter (counted in the meshes). NGSolve was also run on the same
@@ -60,7 +60,7 @@ polygons; against them:
 | --- | --- | --- | --- |
 | Reaction | +8.2e-6 | +8.9e-7 | +1.1e-7 |
 | Displacements away from the hole, largest | 9.8e-6 | 1.0e-6 | 1.3e-7 |
-| Von Mises away from the hole, largest | 2.2e-3 | 2.3e-4 | 9.8e-5 |
+| Von Mises away from the hole, largest | 2.2e-3 | 2.3e-4 | 9.7e-5 |
 
 - **No discrepancy:** on the same geometry the two codes agree to 1.1e-7 in the reaction.
   Over 99 % of the reaction's difference from the circle at 0.25 mm is the straight cells, an error of

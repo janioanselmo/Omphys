@@ -6,6 +6,83 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `linear_solver: iterative` takes a monolithic group of a flow with heat and species, as in natural convection: half a heated
+  cube with 273 666 unknowns took 1.7 GB, where the direct solver does not fit 152 247 in 6 GB. For low and moderate Rayleigh
+  numbers; a system that does not reach its tolerance stops the run (ADR 0080, #755).
+- A run says when a 3D flow with 40 000 unknowns or more, or a 3D monolithic group with a flow and 80 000 or more, was solved
+  with the direct solver where `linear_solver: iterative` is available (ADR 0077 and ADR 0080, #751).
+- `thermal_expansion_coefficient` takes an expression of the temperature, the position and the fields of other physics. As in
+  a table, it is the secant coefficient from `reference_temperature`.
+- A run warns when a state variable of the model file, positive at the nodes of its elements, is negative between them
+  (elements of degree 2 or more on a mesh too coarse for a steep variable, such as an Arrhenius dose): which variable, how
+  much, when and what to do. Results do not change (ADR 0042).
+- GUI: *New here? Start with three questions*, on the start page: what to calculate (how hot a part gets, how much it bends,
+  how much current it carries), its shape (bar, rod or pipe) and its material make a complete model, ready to run, with its
+  sizes and loads as named parameters.
+- GUI: a run without a material opens the library, with only the materials that the model can have, and goes on after the
+  choice. An example says that it is complete, with the button that runs it, and the *Mesh* step says that the mesh is made by
+  itself.
+- GUI: the geometry view shows where the conditions are, with a symbol, a colour and, for a force, a pressure or a velocity,
+  arrows in the direction they act. One click hides them.
+- GUI: a right-click on a face or a region of the geometry (or the menu key on its name in the list) adds the conditions and
+  sources that fit there, or edits those there are. A face without a name gets one on the way.
+- GUI: a click on the picture of a result reads the value there, from the shape functions of the element and not from the
+  colour; the place can be typed too. *Largest and smallest* marks where they are (#733).
+- GUI: *Check mesh...* runs the same model again on a finer mesh and says how much each number changed. It never says that a
+  result is right (ADR 0078, #731).
+- GUI: a model with changes not saved comes back after a crash: the next start offers to recover it. The copy stays on the
+  computer, away from the user's file (#729).
+- GUI: *Export...* writes the picture shown or the animation, plain or for a presentation, horizontal, square or vertical.
+  The shade of a presentation only darkens the colours, and the bar shows by how much (#756).
+- GUI: the whole body of an axisymmetric result, cut open; slow motion for a mode shape; a camera that goes around a solid;
+  round numbers on the colour bar of a saved picture, with the true least and largest value (#758).
+- GUI: a saved view keeps the speed of its animation, `pictures_per_second` (ADR 0082, #753).
+- Example `bio/electroporation_tumor`, also in the gallery: a tumor under the skin between two plates, in 3D, with four
+  tissues whose conductivities rise with the field, next to a published curve.
+- Modules can declare the `symbol` of a boundary condition (`x-omphys-symbol` in the schema), and `api.constant_in` reads a
+  constant value of a model file in a unit.
+
+### Changed
+
+- **Behaviour change: linear buckling under a `pressure`** (ADR 0081, #754). In a `buckling` step of `linear_elastic` the
+  pressure now turns with the surface, as that of a fluid, unless the model says otherwise. Versions 1.1.0 to 1.6.0 kept its
+  direction, which is on the unsafe side for a wall under a fluid: a long thin pipe pressed from outside got 4 E'I/R³ instead
+  of 3 E'I/R³, a third too much load. The validation and the run note it. A pressure on a surface with a free edge, or one
+  that varies, now stops the buckling step with advice. To get the earlier factors: `options: {pressure_direction: fixed}`;
+  for a force on a free end, `traction`. Natural frequencies with `prestress: previous` keep the direction, as before, with a
+  warning.
+- **The von Mises stress moves a little.** It is taken from the components of the stress where it is read, in place of a
+  projection of its root (ADR 0079, #736). In our examples the largest value changes by less than 1 %, but for a corner where
+  the exact stress has no limit.
+- The example `bio/rf_ablation` uses a finer mesh and elements of degree 2: its peak temperature is 0.1 °C from the converged
+  answer of an independent program, and its lesion within about 0.5 %; it was 9.2 % too large (#745).
+- In a `$(...)`, an angle added to or compared with a number without a unit (`a + 30`), or converted by hand (`a*pi/180`), is
+  refused with what to write instead. The same holds in an expression that uses a parameter that is an angle.
+- GUI: the page of the results has two rows of controls in place of five, with groups that open one at a time, so the picture
+  is larger (#743).
+- GUI: a flat geometry is framed with room round it for the symbols.
+
+### Fixed
+
+- `linear_solver: iterative` solves matrices that are not symmetric (an advection, a partition, a coefficient that depends on
+  the unknown, most equations of one's own): it measures the symmetry and takes GMRES instead of conjugate gradients, which
+  gave up with "did not converge". Symmetric problems keep their iterations and results. A system that is given up now says
+  to use `linear_solver: direct` (ADR 0084).
+- The von Mises stress of a solid is no longer negative, nor wrong, where it passes through zero, as at the neutral axis of a
+  beam (ADR 0079, #736).
+- A parameter that is an angle (`a: 30 deg`) can be used in a calculation, `$(2*a)` or `$(sin(a))`, and in an expression; it
+  stopped with "empty unit brackets". So did a count. The result keeps the angle, and sweeps and manifests write its unit,
+  `rad`.
+- The `feature_angle` of an STL file given by a calculation, as `$(40[deg])`, was read as 0.698 degrees. It is now 40 degrees,
+  and a number in radians, as `$(pi/4)`, is refused there.
+- GUI: a library material whose property changes with a quantity that the model does not calculate (AISI 1020 steel, Inconel
+  625 and 718, alumina 99.5 %) was reported as missing a value. The message now says why, and what to do.
+- GUI: a solid coloured by a field that jumps between cells no longer has the lines of its mesh drawn over it.
+- GUI: a cut written by hand in a saved view is drawn exactly where the file says; it was rounded to 1 % (#753).
+- GUI: a check of the mesh that is killed leaves no copy of the model behind (#753).
+
 ## [1.6.0] - 2026-12-31
 
 ### Added

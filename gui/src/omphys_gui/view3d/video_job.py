@@ -25,29 +25,35 @@ from omphys_gui.model.language import tr, use
 from omphys_gui.model.results import ResultField, ResultsError, RunResults, open_results
 from omphys_gui.model.shown_units import shown_in
 from omphys_gui.model.video import (
-    SWING_PICTURES,
     VideoError,
     VideoJob,
+    arc_place,
     choose_encoder,
     durations,
     ffmpeg_command,
+    time_texts,
 )
+from omphys_gui.view3d.presentation import GROUND, Studio
 from omphys_gui.view3d.results import (
+    DISPLACEMENT,
+    BarKind,
     Display,
     FieldRange,
     ResultsScene,
     Section,
+    attach_displacement,
     automatic_scale,
     load_deformable,
     load_frame,
     scan_range,
+    section,
 )
 
 COLOUR_SAMPLES = 400_000
 """Pixels, over all the pictures, that the 256 colours of a GIF are chosen from."""
 
 TEXT_HEIGHT = 720
-"""Height of a picture, in pixels, at which its text has the size it has in the window."""
+"""Shorter side of a picture, in pixels, at which its text is as large as in the window."""
 
 
 def say(**message: Any) -> None:
@@ -59,6 +65,8 @@ def field_range(job: VideoJob, field: ResultField) -> FieldRange | None:
     """Return the range all the pictures share; ``None`` for a mode shape, which has its own."""
     if field.modes:
         return None
+    if job.span is None and job.format == "picture":
+        return None  # its own, as in the window
     if job.span is not None:
         limits = {component: (low, high) for component, low, high in job.span}
         return FieldRange(limits, max(abs(v) for v in limits[None]))
@@ -89,8 +97,15 @@ class Drawing:
         self.notes: list[str] = []
         self.count = 0
         """Pictures drawn so far."""
-        self.expected = SWING_PICTURES if found.modes else len(job.frames)
+        self.swings = found.modes and job.format != "picture"
+        self.arc = job.arc if job.format != "picture" else 0.0
+        self.expected = len(job.frames)
         """Pictures there will be, if every instant can be read."""
+        if self.swings:
+            # A camera that moves sees each oscillation from other places.
+            self.expected = job.swing_pictures * (job.swings if self.arc else 1)
+        elif self.arc and len(job.frames) == 1:
+            self.expected = job.arc_pictures
 
     def __iter__(self) -> Iterator[Any]:
         """Draw each picture as a ``PIL.Image`` of the job's size."""
@@ -103,9 +118,15 @@ class Drawing:
         plotter = pv.Plotter(off_screen=True, window_size=[job.width, job.height])
         plotter.enable_anti_aliasing("ssaa")
         try:
-            scene = ResultsScene(plotter, text_scale=job.height / TEXT_HEIGHT)
+            scene = self._scene(plotter)
             for _ in self._draw(scene, span):
-                plotter.renderer.ResetCameraClippingRange()  # the geometry moved
+                if self.arc and scene.studio is not None:
+                    of = self.expected - (0 if job.arc_back else 1)  # back is the first again
+                    scene.studio.go(
+                        arc_place(self.count / max(of, 1), self.arc, back=job.arc_back)
+                    )
+                plotter.renderer.ResetCameraClippingRange()  # the geometry or the camera moved
+                plotter.render()
                 picture = np.asarray(plotter.screenshot(return_img=True))[..., :3]
                 self.count += 1
                 say(phase="pictures", done=self.count, of=self.expected)
@@ -113,16 +134,30 @@ class Drawing:
         finally:
             plotter.close()
 
+    def _scene(self, plotter: Any) -> ResultsScene:
+        job = self.job
+        size = job.text * min(job.width, job.height) / TEXT_HEIGHT
+        bar: BarKind = "picture" if job.bar else "none"
+        if job.look == "plain":
+            return ResultsScene(plotter, size, bar=bar)
+        studio = Studio(plotter)
+        studio.swings = self.swings
+        studio.head, studio.arc = job.head, self.arc
+        return ResultsScene(plotter, size, GROUND, studio, bar)
+
     def _draw(self, scene: ResultsScene, span: FieldRange | None) -> Iterator[None]:
         """Bring the scene to each picture in turn."""
         job, field = self.job, self.field
         moved = None
-        if job.warp is not None or field.modes:
+        if job.warp is not None or self.swings:
             moved = self.results.displacement_for(field)
             if moved is None:
                 raise ResultsError(tr("no displacement was written with {0}").format(field.name))
-        kind, axis, fraction = job.section
+        cut = Section(*job.section)  # type: ignore[arg-type]
         placed = False
+        labels = [frame.label for frame in field.frames]
+        if not field.modes and len(labels) > 1:
+            labels = list(time_texts([frame.value for frame in field.frames]))
         for place in job.frames:
             frame = field.frames[place]
             try:
@@ -134,35 +169,60 @@ class Drawing:
                 self.expected -= 1
                 continue
             warp = job.warp
-            if warp is None and field.modes:
+            if warp is None and self.swings:
                 warp = automatic_scale(mesh, field)
             display = Display(
                 job.component,
-                Section(kind, axis, fraction),  # type: ignore[arg-type]
+                cut,
                 warp,
-                job.arrows and not field.modes,  # they do not swing with the shape
+                job.arrows and not self.swings,  # they do not swing with the shape
                 span,
-                streamlines=job.streamlines and not field.modes,
-                equal_values=0 if field.modes else job.equal_values,
+                streamlines=job.streamlines and not self.swings,
+                equal_values=0 if self.swings else job.equal_values,
                 shown=shown_in(field.unit, job.unit),
             )
+            if scene.studio is not None and not placed and warp and not field.modes:
+                scene.studio.reach = self._end(moved, warp, cut)
             if job.camera is not None and not placed:
                 self._place_camera(scene.plotter, job.camera)
                 placed = True
+            if self.arc and (cut.kind == "slice" or (_flat(mesh) and cut.kind != "turn")):
+                raise ResultsError(tr("only a solid can be seen from around it"))
             scene.show(mesh, field, display, keep_camera=placed)
             placed = True
-            scene.caption(frame.label)
-            if not field.modes:
-                yield
+            if job.label:
+                scene.caption(labels[place])
+            if not self.swings:
+                for _ in range(self.expected if len(job.frames) == 1 else 1):
+                    yield
                 continue
-            for picture in range(SWING_PICTURES):
-                scene.swing(math.cos(2.0 * math.pi * picture / SWING_PICTURES))
+            for picture in range(self.expected):
+                scene.swing(math.cos(2.0 * math.pi * picture / job.swing_pictures))
                 yield
+
+    def _end(self, moved: ResultField | None, warp: float, cut: Section) -> Any:
+        """Return where the body is in the last picture: it must not grow out of the frame."""
+        import numpy as np
+
+        if moved is None or len(self.job.frames) < 2:
+            return None
+        try:
+            mesh = load_frame(moved, moved.frames[self.job.frames[-1]])
+        except ResultsError:
+            return None
+        attach_displacement(mesh, moved)
+        if not cut.plane:
+            mesh = section(mesh, cut)
+        return np.asarray(mesh.points + warp * mesh.point_data[DISPLACEMENT])
 
     @staticmethod
     def _place_camera(plotter: Any, camera: tuple[float, ...]) -> None:
         plotter.camera_position = [camera[0:3], camera[3:6], camera[6:9]]
         plotter.camera.view_angle = camera[9]
+
+
+def _flat(mesh: Any) -> bool:
+    return bool(mesh.bounds[4] == mesh.bounds[5])
 
 
 def write_gif(job: VideoJob, pictures: Drawing, output: Path) -> None:
@@ -189,6 +249,8 @@ def write_gif(job: VideoJob, pictures: Drawing, output: Path) -> None:
     if not files:
         return
     found = np.concatenate(samples)
+    if job.look == "presentation":  # else most of the 256 would go to its large ground
+        found = np.unique(found & 0xFC, axis=0) + 2
     found = np.resize(found, (math.ceil(len(found) / 1000), 1000, 3))
     colours = Image.fromarray(found).quantize(255, Image.Quantize.MEDIANCUT, kmeans=1)
     known = (colours.getpalette() or [])[: 3 * 255]
@@ -212,12 +274,38 @@ def write_gif(job: VideoJob, pictures: Drawing, output: Path) -> None:
     )
 
 
+def write_picture(_job: VideoJob, pictures: Drawing, output: Path) -> None:
+    """Write the one picture there is."""
+    for picture in pictures:
+        picture.save(output, "PNG", optimize=True)
+
+
 def write_png(_job: VideoJob, pictures: Drawing, output: Path) -> None:
     """Write numbered pictures (``0001.png``...) into the folder ``output``."""
     output.mkdir()
     digits = max(4, len(str(pictures.expected)))
     for number, picture in enumerate(pictures, start=1):
         picture.save(output / f"{number:0{digits}d}.png")
+
+
+def _again(pictures: Drawing, times: int, output: Path) -> Iterator[bytes]:
+    """Give the pictures as bytes, then again from the disk, where they wait in the meantime."""
+    if times < 2:
+        yield from (picture.tobytes() for picture in pictures)
+        return
+    size = 0
+    with output.with_name("swing").open("w+b") as waiting:
+        for picture in pictures:
+            drawn = picture.tobytes()
+            size = len(drawn)
+            waiting.write(drawn)
+            yield drawn
+        for time in range(2, times + 1):
+            waiting.seek(0)
+            while drawn := waiting.read(size) if size else b"":
+                pictures.count += 1
+                yield drawn
+            say(phase="writing", done=time, of=times)
 
 
 def write_mp4(job: VideoJob, pictures: Drawing, output: Path) -> None:
@@ -248,8 +336,9 @@ def write_mp4(job: VideoJob, pictures: Drawing, output: Path) -> None:
         )
         assert process.stdin is not None
         try:
-            for picture in pictures:
-                process.stdin.write(picture.tobytes())
+            times = job.swings if pictures.swings and not pictures.arc else 1
+            for picture in _again(pictures, times, output):
+                process.stdin.write(picture)
             process.stdin.close()
         except OSError:
             pass  # it ended early: its exit code and its message say why
@@ -265,7 +354,7 @@ def write_mp4(job: VideoJob, pictures: Drawing, output: Path) -> None:
             raise VideoError(tr("ffmpeg failed: {0}").format(why))
 
 
-WRITERS = {"gif": write_gif, "png": write_png, "mp4": write_mp4}
+WRITERS = {"picture": write_picture, "gif": write_gif, "png": write_png, "mp4": write_mp4}
 
 
 def main(arguments: list[str] | None = None) -> int:

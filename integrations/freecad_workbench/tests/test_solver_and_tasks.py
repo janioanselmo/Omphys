@@ -73,7 +73,12 @@ def test_physics_and_coupling_properties_default_to_todays_behaviour() -> None:
 
 def test_the_solid_options_start_at_the_modules_defaults() -> None:
     options = catalog.solver_options("solid_mechanics")
-    assert [o.property for o in options] == ["MaterialModel", "Formulation", "StressField"]
+    assert [o.property for o in options] == [
+        "MaterialModel",
+        "Formulation",
+        "StressField",
+        "PressureDirection",
+    ]
     obj: Any = _FakeObject()
     proxy = solver_module.Proxy(obj)
     for option in options:

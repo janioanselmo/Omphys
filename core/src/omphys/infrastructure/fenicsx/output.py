@@ -20,6 +20,9 @@ also in the VTX file at its own degree), VTK as a discontinuous field of the
 geometry's degree (each cell its own nodal values, as point data, which FreeCAD
 reads).
 
+A field computed from several others where it is read (ADR 0079) is written with its own value at
+each place a file holds: the node, or the cell's midpoint.
+
 A field in H(curl) or H(div) (Nédélec or Raviart-Thomas elements: an electric field) has a
 continuous tangential or normal component only, and its degrees of freedom are moments, not
 values. None of the three formats takes such an element, and nodal values shared between
@@ -33,11 +36,13 @@ dolfinx is imported lazily.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
 
 from omphys.domain.results import OutputFormat
+from omphys.infrastructure.fenicsx.combination import Combination
 
 DEFAULT_FORMATS = (OutputFormat.XDMF,)
 """Formats written when the model does not choose: XDMF alone."""
@@ -333,8 +338,13 @@ class FieldOutput:
         if self._xdmf is not None:
             self._xdmf.close()
 
-    def write(self, field: Any, at: float = 0.0) -> None:
-        """Write ``field`` (a function of the space given) at time ``at`` in s."""
+    def write(self, field: Any, at: float = 0.0, combination: Combination | None = None) -> None:
+        """Write ``field`` (a function of the space given) at time ``at`` in s.
+
+        With a ``combination`` (ADR 0079), whose values at the nodes ``field`` holds, a file that
+        needs other places gets the combined values there, not ``field`` interpolated.
+        """
+        fill = _interpolate if combination is None else _combine(combination)
         if self._copy is not None and self._formats:
             self._copy.interpolate(field)
             field = self._copy
@@ -344,16 +354,31 @@ class FieldOutput:
         if self._xdmf is not None:
             written = field
             if self._cellwise is not None:
-                self._cellwise.interpolate(field)
+                fill(self._cellwise, field)
                 written = self._cellwise
             self._xdmf.write_function(written, at)
         if self._vtk is not None:
             written = field
             if self._nodal is not None:
-                self._nodal.interpolate(field)
+                fill(self._nodal, field)
                 written = self._nodal
             self._vtk.write_function(written, at)
         self._instants += 1
+
+
+def _interpolate(target: Any, field: Any) -> None:
+    """Interpolate ``field`` into ``target``."""
+    target.interpolate(field)
+
+
+def _combine(combination: Combination) -> Callable[[Any, Any], None]:
+    """Return a function that sets a target to the combined values at its nodes."""
+
+    def fill(target: Any, field: Any) -> None:
+        del field
+        combination.interpolate_into(target)
+
+    return fill
 
 
 def _nodal_function(

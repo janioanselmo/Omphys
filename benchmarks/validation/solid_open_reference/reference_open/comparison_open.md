@@ -2,7 +2,7 @@
 
 Written by `reference_open/compare.py` from `exact_solids.py`, `results_ngsolve.json`
 (ngsolve 6.2.2608, netgen-mesher 6.2.2608, netgen-occt 7.8.1, ngsolve-openblas 0.3.33, numpy 2.5.5)
-and `results_omphys.json` (main of 2026-12-30, 2b2aca2b (dolfinx 0.11.0, WSL2)).
+and `results_omphys.json` (main of 2026-12-30, 2b2aca2b; ring_fluid and shell_fluid with ADR 0081 (dolfinx 0.11.0, WSL2)).
 Every column after the yardstick is that run minus the yardstick, relative to it; components of a
 displacement or of a stress, relative to the largest component at that point over the
 instants, and energies to the largest. NGSolve runs: `p` order, `l` levels of refinement at the
@@ -29,6 +29,46 @@ Yardstick: NGSolve p6_h20.
 | Omphys h4 | 82 |  |
 | Omphys h2 | 402 |  |
 | Omphys h1 | 1565 |  |
+
+## The same pipe, the pressure follows the wall
+
+Yardstick: NGSolve p6_h20.
+
+| Largest difference | NGSolve p4_h20 | Published | Omphys h4 | Omphys h2 | Omphys h1 |
+| --- | --- | --- | --- | --- | --- |
+| Load factor | +1.5e-06 | +2.0e-03 | +8.0e-04 | +4.0e-05 | +1.9e-06 |
+
+| Quantity (SI) | Yardstick | NGSolve p4_h20 | Published | Omphys h4 | Omphys h2 | Omphys h1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `factor_1` | 3.6850905 | +1.5e-06 | +2.0e-03 | +8.0e-04 | +4.0e-05 | +1.9e-06 |
+
+| Run | Elements | Unknowns |
+| --- | --- | --- |
+| NGSolve p4_h20 | 26 | 530 |
+| NGSolve p6_h20 | 26 | 1106 |
+| Omphys h4 | 82 |  |
+| Omphys h2 | 402 |  |
+| Omphys h1 | 1565 |  |
+
+## Short pipe, the pressure follows the wall (3D)
+
+Yardstick: NGSolve p5_h30.
+
+| Largest difference | NGSolve p4_h30 | Published | Omphys h20 | Omphys h10 | Omphys h7 |
+| --- | --- | --- | --- | --- | --- |
+| Load factor | +4.8e-05 | -3.4e-02 | +9.0e-02 | +6.5e-03 | +2.5e-03 |
+
+| Quantity (SI) | Yardstick | NGSolve p4_h30 | Published | Omphys h20 | Omphys h10 | Omphys h7 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `factor_1` | 34.675494 | +4.8e-05 | -3.4e-02 | +9.0e-02 | +6.5e-03 | +2.5e-03 |
+
+| Run | Elements | Unknowns |
+| --- | --- | --- |
+| NGSolve p4_h30 | 359 | 15423 |
+| NGSolve p5_h30 | 359 | 28503 |
+| Omphys h20 | 342 |  |
+| Omphys h10 | 1218 |  |
+| Omphys h7 | 2538 |  |
 
 ## Narrow cantilever that buckles sideways (3D)
 

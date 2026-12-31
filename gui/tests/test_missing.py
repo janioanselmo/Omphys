@@ -11,7 +11,7 @@ import pytest
 from ruamel.yaml import YAML
 
 from omphys_gui.model.document import NEW_MODEL, KeyPath
-from omphys_gui.model.missing import explained
+from omphys_gui.model.missing import explained, without_material
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.validation import Finding, Severity, ValidationResult, validate
 
@@ -180,3 +180,92 @@ def _places(value: Any, path: KeyPath = ()) -> list[KeyPath]:
     else:
         items = list(enumerate(value)) if isinstance(value, list) else []
     return [p for key, inner in items for p in ((*path, key), *_places(inner, (*path, key)))]
+
+
+def test_the_materials_to_ask_for_and_what_each_must_have(
+    index: SchemaIndex, examples: Path
+) -> None:
+    folder = examples / "multiphysics" / "thermal_stress_bar"
+    data = _read(folder / "model.yaml")
+    data["materials"] = {}
+    _, found = _check(index, data, folder)
+    asked = without_material(found, data)
+    assert list(asked) == ["bar"]
+    assert asked["bar"] >= {"thermal_conductivity", "youngs_modulus", "poissons_ratio"}
+    shape = Finding(Severity.MISSING, "Add a shape", ("geometry", "source"))
+    assert not without_material((*found, shape), data), "the geometry comes first"
+    wrong = Finding(Severity.ERROR, "2 kg is not a length", ("mesh", "max_size"))
+    assert not without_material((wrong, *found), data), "and so does what is wrong"
+
+
+BEAM = """
+schema_version: 1
+name: beam
+geometry:
+  space: 2d
+  regions: [beam]
+  boundaries: [wall]
+  source:
+    shapes: {beam: {primitive: rectangle, size: [1 m, 5 cm]}}
+    regions: {beam: beam}
+    boundaries: {wall: beam.xmin}
+mesh: {max_size: 1 cm}
+materials:
+  m: {library: LIBRARY, regions: beam}
+physics:
+  s: {type: solid_mechanics_plane_stress, boundary_conditions: [{type: fixed, boundaries: wall}]}
+studies: {s: {steps: [{type: stationary}]}}
+"""
+
+
+@pytest.mark.parametrize(
+    "library",
+    [
+        "metals/carbon_steel_aisi_1020",
+        "metals/inconel_625",
+        "metals/inconel_718",
+        "ceramics/alumina_995",
+    ],
+)
+def test_a_value_of_the_library_that_varies_is_not_a_blank(
+    index: SchemaIndex, tmp_path: Path, library: str
+) -> None:
+    data = YAML(typ="safe").load(BEAM.replace("LIBRARY", library))
+    _, found = _check(index, data, tmp_path)
+    about = {item.path[-1]: item for item in found if item.path[:1] == ("materials",)}
+    young = about["youngs_modulus"]
+    assert young.severity is Severity.ERROR and young.message == (
+        'The value of "Young\'s modulus" in "m" changes with the temperature, which no physics '
+        "of the model calculates. Give it one value in this material, or choose another material."
+    )
+    assert "is tabulated in temperature" in young.detail
+    assert not [item for item in found if item.message.startswith("Fill in")]
+
+    # What it says to do works: one value here, or another material.
+    one = {"youngs_modulus": "200 GPa", "poissons_ratio": 0.3, "density": "4 g/cm^3"}
+    data["materials"]["m"]["properties"] = {name: one[str(name)] for name in about}
+    raw, found = _check(index, data, tmp_path)
+    assert not [i for i in raw if i.severity is Severity.ERROR], found
+    data["materials"]["m"] = {"library": "metals/copper", "regions": "beam"}
+    raw, _ = _check(index, data, tmp_path)
+    assert not [i for i in raw if i.severity is Severity.ERROR]
+
+
+def test_a_property_that_the_library_lacks_is_still_to_fill_in(
+    index: SchemaIndex, tmp_path: Path
+) -> None:
+    data = YAML(typ="safe").load(BEAM.replace("LIBRARY", "fluids/water"))
+    _, found = _check(index, data, tmp_path)
+    assert 'Fill in "Young\'s modulus"' in {item.message for item in found}
+
+
+def test_a_value_that_a_coupling_cannot_read_is_told_alike(index: SchemaIndex) -> None:
+    said = (
+        "coupling c (material x/y: electrical_conductivity) reads temperature, which no other "
+        "physics of the model solves; fields: electric_potential"
+    )
+    path = ("materials", "m", "properties", "electrical_conductivity")
+    item = Finding(Severity.ERROR, said, path)
+    data = {"materials": {"m": {"library": "x/y", "regions": "a"}}}
+    (found,) = explained((item,), index, data, lambda _path: None)
+    assert found.severity is Severity.ERROR and "changes with the temperature" in found.message

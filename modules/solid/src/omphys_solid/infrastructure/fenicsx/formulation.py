@@ -34,10 +34,11 @@ traction (not a net force: that is zero by symmetry).
 The von Mises stress, :math:`\sigma_{vm} = \sqrt{\tfrac32 \mathbf{s} : \mathbf{s}}`
 with :math:`\mathbf{s}` the deviatoric part of the 3D stress tensor (with
 :math:`\sigma_{zz} = \lambda (\varepsilon_{xx} + \varepsilon_{yy})` in plane strain,
-0 in plane stress, and :math:`\sigma_{\theta\theta}` when axisymmetric), is projected
-(:math:`L^2`) onto continuous Lagrange elements of the displacement's degree (or,
-with ``stress_field: discontinuous``, discontinuous ones of one degree less, see
-below) and written as the derived field ``von_mises_stress`` (Pa).
+0 in plane stress, and :math:`\sigma_{\theta\theta}` when axisymmetric), is the derived
+field ``von_mises_stress`` (Pa). The components of the stress are projected (:math:`L^2`)
+onto continuous Lagrange elements of the displacement's degree (or, with ``stress_field:
+discontinuous``, discontinuous ones of one degree less, see below), and the root is taken
+where a value is read: at the nodes, at a probe, at the quadrature points of a mean (ADR 0079).
 
 Eigenstrains (inelastic strains such as the thermal strain
 :math:`\alpha (T - T_{ref}) \mathbf{I}`) come from couplings (ADR 0018): the
@@ -278,7 +279,7 @@ pressure (the P1 unknown) stays continuous.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
@@ -296,14 +297,18 @@ from omphys.infrastructure.fenicsx import (
     NonlinearTerms,
 )
 from omphys.infrastructure.fenicsx.blocks import BrokenField, contact_interfaces
-from omphys.infrastructure.fenicsx.context import WeightedMeasure
+from omphys.infrastructure.fenicsx.combination import Combination
+from omphys.infrastructure.fenicsx.context import LoadStiffness, WeightedMeasure
 from omphys.infrastructure.fenicsx.near_nullspace import Mode
 from omphys.infrastructure.fenicsx.supports import RigidMotions
 from omphys_solid.domain import ELASTIC_INTERFACE, components
 from omphys_solid.domain.solid_mechanics import (
     ELASTIC_CONSTANTS,
+    OPEN_SURFACE,
     adaptive_poisson_refusal,
     fixed_pressure_warning,
+    following_pressure_note,
+    follows_surface,
     poisson_needs,
     pressure_start_warning,
     stiffness_needs,
@@ -854,17 +859,6 @@ class SolidFenicsxFormulation:
             ]
         )
 
-    def von_mises(self, context: FenicsxContext, u: Any, lam: Any, mu: Any) -> Any:
-        """Von Mises equivalent stress, in Pa, as a UFL expression."""
-        import ufl
-
-        if self.hyperelastic(context.setup):
-            sigma = self.cauchy(context, u, *self.lame(context, reduced=False))
-        else:
-            sigma = self.stress_3d(context, u, lam, mu)
-        s = ufl.dev(sigma)
-        return ufl.sqrt(1.5 * ufl.inner(s, s))
-
     def _vector(
         self,
         context: FenicsxContext,
@@ -906,8 +900,9 @@ class SolidFenicsxFormulation:
         size = len(axes)
         self._publish_eigenstrain(context)
         mixed = self.mixed(setup)
-        if warning := fixed_pressure_warning(setup, context.step):
-            context.notes.append(f"physics {setup.label}: {warning}")
+        for say in (fixed_pressure_warning, following_pressure_note):
+            if text := say(setup, context.step):
+                context.notes.append(f"physics {setup.label}: {text}")
         if mixed:  # displacement and pressure on one Taylor-Hood space (ADR 0037)
             if warning := pressure_start_warning(context.model, setup, context.step):
                 context.notes.append(f"physics {setup.label}: {warning}")
@@ -1106,6 +1101,40 @@ class SolidFenicsxFormulation:
         u, v = self._displacements(setup, space)
         gu, gv = self.gradient_3d(context, u), self.gradient_3d(context, v)
         return ufl.inner(sigma, gu.T * gv) * self.volume(context)
+
+    def load_stiffness(
+        self, context: FenicsxContext, setup: PhysicsSetup, space: Any
+    ) -> LoadStiffness | None:
+        r"""Build the stiffness of the pressures that follow the surface (ADR 0081).
+
+        :math:`k_p(u, v) = \int p \, (\nabla \cdot u \, n - \nabla u^T n) \cdot v \, ds`, the
+        derivative at :math:`u = 0` of :math:`p J F^{-T} n \cdot v` (:meth:`_follower`). Only
+        derivatives along the surface are left in it. In plane stress the change of the
+        thickness of the plate, of the size of the strain, is left out with the other terms
+        of that size (the initial displacement). ``None`` without such a pressure.
+        """
+        import ufl
+
+        if not follows_surface(setup, context.step):
+            return None
+        u, v = self._displacements(setup, space)
+        gu = self.gradient_3d(context, u)
+        normal = ufl.FacetNormal(context.mesh)
+        flat = normal.ufl_shape[0] == 2
+        n3 = ufl.as_vector([normal[0], normal[1], 0]) if flat else normal
+        v3 = ufl.as_vector([v[0], v[1], 0]) if flat else v
+        turned = ufl.dot(ufl.tr(gu) * n3 - ufl.dot(gu.T, n3), v3)
+        # A polynomial on each side of a cell, although its factors are not: exact at this degree.
+        geometric = context.mesh.geometry.cmaps[0].degree
+        quadrature = 2 * self.element_degree(context) + 2 * geometric
+        form: Any = 0
+        for condition in setup.boundary_conditions:
+            if str(condition.type) == "pressure":
+                pressure = context.value(condition.parameters.value("pressure"))
+                form += (
+                    pressure * turned * with_degree(context.ds(condition.boundaries), quadrature)
+                )
+        return LoadStiffness(form, OPEN_SURFACE)
 
     def _displacements(self, setup: PhysicsSetup, space: Any) -> tuple[Any, Any]:
         """Trial and test displacements on ``space`` (their part of a mixed one)."""
@@ -1389,7 +1418,10 @@ class SolidFenicsxFormulation:
     def derived_fields(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
     ) -> list[DerivedField]:
-        """Return the von Mises stress, projected onto :meth:`stress_element`.
+        """Return the von Mises stress, from components projected onto :meth:`stress_element`.
+
+        It is computed from the components where it is read (ADR 0079): the root of a projection
+        cannot be negative, the projection of a root can.
 
         A hyperelastic setup also gets the components of the Cauchy stress
         (``cauchy_stress_<ij>``, module docstring), and in plane stress the
@@ -1402,7 +1434,6 @@ class SolidFenicsxFormulation:
         import ufl
 
         hyperelastic = self.hyperelastic(setup)
-        derived: list[DerivedField] = []
         stretch = None
         if self.mixed(setup):
             displacement, p = ufl.split(u)
@@ -1427,41 +1458,30 @@ class SolidFenicsxFormulation:
             else:
                 sigma = self.stress_3d(context, u, lam, mu)
             pressure = None
-        fixed = hyperelastic or self.follows_fields(context)
-        quadrature = 2 * degree + QUADRATURE_EXTRA if fixed else None
-        element = self.stress_element(setup, degree)
-        deviator = ufl.dev(sigma)
-        von_mises = ufl.sqrt(1.5 * ufl.inner(deviator, deviator))
-        prefix = f"omphys_vm_{setup.label}_"
+        written = cauchy_components(context)
+        if self.plane_stress:  # sigma_zz = 0 by construction
+            written.pop("zz")
+        expressions = [sigma[i, j] for i, j in written.values()]
+        if stretch is not None:
+            expressions.append(stretch)
         joints = contact_interfaces(setup)
         if joints and not self.discontinuous(setup):
-            stress = project_by_group(context, joints, von_mises, degree, prefix, quadrature)
+            projected = project_by_group(context, joints, expressions, degree)
         else:
-            stress = project(context, von_mises, element, prefix, quadrature)
-        derived.append(DerivedField("von_mises_stress", "Pa", stress))
+            element = self.stress_element(setup, degree)
+            projected = project_together(context, expressions, element)
+        stresses = dict(zip(written, projected, strict=False))
+        root = Combination(tuple(stresses.values()), von_mises_rule(tuple(written.values())))
+        derived = [DerivedField.combined("von_mises_stress", "Pa", root)]
         if pressure is not None:
             derived.append(pressure)
         if stretch is not None:
-            field = project(context, stretch, element, f"omphys_l3_{setup.label}_", quadrature)
-            derived.append(DerivedField(STRETCH, "", field))
+            derived.append(DerivedField(STRETCH, "", projected[-1]))
         if hyperelastic:
-            written = cauchy_components(context)
-            if self.plane_stress:  # sigma_zz = 0 by construction
-                written.pop("zz")
-            for name, (i, j) in written.items():
-                derived.append(
-                    DerivedField(
-                        f"cauchy_stress_{name}",
-                        "Pa",
-                        project(
-                            context,
-                            sigma[i, j],
-                            element,
-                            f"omphys_cauchy_{name}_{setup.label}_",
-                            quadrature,
-                        ),
-                    )
-                )
+            derived += [
+                DerivedField(f"cauchy_stress_{name}", "Pa", stress)
+                for name, stress in stresses.items()
+            ]
         return derived
 
 
@@ -1591,108 +1611,120 @@ def cauchy_components(context: FenicsxContext) -> dict[str, tuple[int, int]]:
     return {"xx": (0, 0), "yy": (1, 1), "xy": (0, 1), "zz": (2, 2)}
 
 
-def project(
-    context: FenicsxContext,
-    expression: Any,
-    element: Any,
-    prefix: str,
-    quadrature_degree: int | None = None,
-) -> Any:
-    """L2 projection of a scalar UFL expression onto a space of the mesh.
+def von_mises_rule(places: Sequence[tuple[int, int]]) -> Callable[..., Any]:
+    """Return the von Mises stress as a function of the components at ``places`` of the tensor.
 
-    ``quadrature_degree`` fixes the quadrature of the right-hand side (UFL's
-    estimate otherwise; it is far too high for the rational stresses of
-    hyperelasticity).
+    Components not listed are zero. It is written with differences and squares, so its values
+    are never negative and a uniform pressure cancels exactly.
+    """
 
-    Solved with conjugate gradients and a Jacobi preconditioner (a mass
-    matrix), which runs in parallel without a direct solver. The integrals
-    are over the plane section, unweighted, on axisymmetric models too.
+    def rule(*values: Any) -> Any:
+        stress = dict(zip(places, values, strict=True))
+        a, b, c = (stress.get((i, i), 0.0) for i in range(3))
+        shear = sum(value**2 for (i, j), value in stress.items() if i != j)
+        return (0.5 * ((a - b) ** 2 + (b - c) ** 2 + (c - a) ** 2) + 3.0 * shear) ** 0.5
+
+    return rule
+
+
+def project_together(
+    context: FenicsxContext, expressions: Sequence[Any], element: tuple[str, int]
+) -> list[Any]:
+    """L2 projections of scalar UFL expressions onto one space of the mesh, as functions.
+
+    The right-hand sides come from one form and the mass matrix is assembled once. Their
+    quadrature has the degree of the displacement forms, enough for the products of polynomials;
+    UFL's estimate is far too high for the rational stresses of hyperelasticity. The integrals are
+    over the plane section, unweighted, on axisymmetric models too.
 
     Raises
     ------
     SimulationError
-        If the solver does not converge.
+        If a solve does not converge.
     """
     import ufl
-    from dolfinx import fem
 
     dx = ufl.dx(domain=context.mesh)
-    rhs_dx = dx if quadrature_degree is None else dx(degree=quadrature_degree)
-    return _solve_projection(
-        fem.functionspace(context.mesh, element),
-        expression,
-        dx,
-        rhs_dx,
-        prefix,
-        context.entity_maps or None,
-    )
+    return _project(context, context.mesh, expressions, element, dx)
 
 
 def project_by_group(
     context: FenicsxContext,
     interfaces: Sequence[Identifier],
-    expression: Any,
+    expressions: Sequence[Any],
     degree: int,
-    prefix: str,
-    quadrature_degree: int | None = None,
-) -> Any:
-    """L2 projection that is continuous except across ``interfaces`` (ADR 0020).
+) -> list[Any]:
+    """L2 projections that are continuous except across ``interfaces`` (ADR 0020).
 
-    :func:`project` onto continuous Lagrange elements on each group of regions joined by
+    :func:`project_together` onto continuous Lagrange elements on each group of regions joined by
     other faces, gathered without loss in discontinuous elements on the whole mesh.
     """
     import ufl
     from dolfinx import fem
 
     broken = BrokenField(context, interfaces)
-    whole = fem.Function(fem.functionspace(context.mesh, ("DG", degree)))
+    space = fem.functionspace(context.mesh, ("DG", degree))
     cells = ufl.Measure("dx", domain=context.mesh, subdomain_data=context.cell_tags)
     parts = []
-    for index, group in enumerate(broken.contexts):
+    for group in broken.contexts:
         dx = cells(tuple(context.region_tag(r) for r in group.regions()))
-        space = group.function_space(("Lagrange", degree))
-        rhs_dx = dx if quadrature_degree is None else dx(degree=quadrature_degree)
-        parts.append(
-            _solve_projection(
-                space, expression, dx, rhs_dx, f"{prefix}{index}_", context.entity_maps
-            )
-        )
-    return broken.gather(parts, whole)
+        parts.append(_project(context, group.submesh, expressions, ("Lagrange", degree), dx))
+    return [
+        broken.gather(of_groups, fem.Function(space)) for of_groups in zip(*parts, strict=True)
+    ]
 
 
-def _solve_projection(
-    space: Any,
-    expression: Any,
+def _project(
+    context: FenicsxContext,
+    mesh: Any,
+    expressions: Sequence[Any],
+    element: tuple[str, int],
     dx: Any,
-    rhs_dx: Any,
-    prefix: str,
-    entity_maps: list[Any] | None = None,
-) -> Any:
-    """Solve the mass matrix of ``space`` for the projection of ``expression`` (see project)."""
-    import ufl
-    from dolfinx.fem.petsc import LinearProblem
+) -> list[Any]:
+    """Project ``expressions`` onto ``element`` on ``mesh`` over ``dx`` (see project_together).
 
+    Conjugate gradients with a Jacobi preconditioner solve the mass matrix, in parallel too,
+    without a direct solver.
+    """
+    import numpy as np
+    import ufl
+    from dolfinx import fem, la
+    from dolfinx.fem import petsc
+    from petsc4py import PETSc
+
+    together = fem.functionspace(mesh, (*element, (len(expressions),)))
+    space, first = together.sub(0).collapse()
     w, q = ufl.TrialFunction(space), ufl.TestFunction(space)
-    problem = LinearProblem(
-        w * q * dx,
-        expression * q * rhs_dx,
-        entity_maps=entity_maps,
-        petsc_options={
-            "ksp_type": "cg",
-            "pc_type": "jacobi",
-            "ksp_rtol": 1e-12,
-            "ksp_atol": 1e-30,
-            "ksp_max_it": 2000,
-        },
-        petsc_options_prefix=prefix,
-    )
-    solution = problem.solve()
-    result = solution[0] if isinstance(solution, tuple) else solution
-    reason = problem.solver.getConvergedReason()
-    if reason < 0:
-        msg = f"projection did not converge (PETSc reason {reason})"
-        raise SimulationError(msg)
-    return result
+    matrix = petsc.assemble_matrix(context.form(w * q * dx))
+    matrix.assemble()
+    quadrature = 2 * (element[1] + (element[0] == "DG")) + QUADRATURE_EXTRA
+    load = ufl.inner(ufl.as_vector(list(expressions)), ufl.TestFunction(together))
+    loads = fem.assemble_vector(context.form(load * dx(degree=quadrature)))
+    loads.scatter_reverse(la.InsertMode.add)
+    solver = PETSc.KSP().create(mesh.comm)
+    solver.setOperators(matrix)
+    solver.setType(PETSc.KSP.Type.CG)
+    solver.getPC().setType(PETSc.PC.Type.JACOBI)
+    solver.setTolerances(rtol=1e-12, atol=1e-30, max_it=2000)
+    solution, right = matrix.createVecs()
+    owned = np.asarray(first).ravel()[: space.dofmap.index_map.size_local]
+    found = []
+    try:
+        for index in range(len(expressions)):
+            right.setArray(loads.array[owned + index])
+            function = fem.Function(space)
+            solver.solve(right, solution)
+            reason = solver.getConvergedReason()
+            if reason < 0:
+                msg = f"projection did not converge (PETSc reason {reason})"
+                raise SimulationError(msg)
+            function.x.array[: len(owned)] = solution.getArray(readonly=True)
+            function.x.scatter_forward()
+            found.append(function)
+    finally:
+        for item in (solver, solution, right, matrix):
+            item.destroy()
+    return found
 
 
 def _check_axes(
