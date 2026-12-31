@@ -1166,7 +1166,7 @@ class FenicsxSolverBackend:
         level = free_level(context, forms, terms, unknown, constants)
         if level is not None and notes is not None:
             notes.extend(note for note in context.notes if note not in notes)
-        if isinstance(step, Stationary) and forms.primary is None:
+        if _at_rest(step, setup) and forms.primary is None:
             equation = ufl.action(forms.a, unknown) - forms.L
             if terms is not None:
                 equation += terms.form
@@ -1828,7 +1828,7 @@ class FenicsxSolverBackend:
                     held()
                 except SimulationError as error:
                     raise SimulationError(f"physics {label}: {error}") from error
-        if isinstance(step, Stationary):  # the contacts join the groups: nothing of them here
+        if _at_rest(step, setup):  # the contacts join the groups: nothing of them here
             _require_level(
                 context,
                 [
@@ -2629,6 +2629,11 @@ def _refuse_time_in_bilinear_form(context: FenicsxContext, forms: LinearForms) -
             "terms"
         )
         raise SimulationError(msg)
+
+
+def _at_rest(step: Step, setup: PhysicsSetup) -> bool:
+    """Whether the step solves the physics without storage: no old value fixes its field."""
+    return isinstance(step, Stationary) or (isinstance(step, Transient) and setup.quasi_static)
 
 
 def _require_level(context: FenicsxContext, blocks: Sequence[Block]) -> None:

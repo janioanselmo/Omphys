@@ -178,7 +178,6 @@ from omphys.domain.study import (
     CouplingStrategy,
     LinearSolver,
     SolverSettings,
-    Stationary,
     Step,
     StepController,
     StepStatistics,
@@ -1911,7 +1910,7 @@ def solve_cluster(
             member.others = [f for m in others for f in (*m.solved_functions, m.u)]
             member.starts = [partial(_started, others, states, more) for more in (False, True)]
         member.compile(old, rate, old_time, theta, _member_options(options), elimination, bdf2)
-        if isinstance(step, Stationary):
+        if member.quasi_static:  # stationary, or without storage in a transient step
             _require_level(member, members, groups, strategy)
         check = _support_check(member)
         if check is None:

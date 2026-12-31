@@ -1068,6 +1068,8 @@ class FenicsxContext:
         self._field_conditions: list[FieldCondition] = []  # essential values that read fields
         self._used_properties: list[str] = []  # material properties the forms asked for
         self._optional_properties: set[str] = set()  # those with a default
+        self.fixed: list[Any] = []
+        """The dolfinx constants of :meth:`constant`: their values never change in a step."""
         self.entity_maps: list[Any] = []
         """dolfinx entity maps of the sub-meshes the forms' spaces live on (ADR 0020, J2).
 
@@ -1413,7 +1415,9 @@ class FenicsxContext:
         """Return a dolfinx constant holding the SI value of a quantity."""
         from dolfinx import default_scalar_type, fem
 
-        return fem.Constant(self.mesh, default_scalar_type(value.si_value))
+        constant = fem.Constant(self.mesh, default_scalar_type(value.si_value))
+        self.fixed.append(constant)
+        return constant
 
     @cached_property
     def coordinates(self) -> dict[str, Any]:

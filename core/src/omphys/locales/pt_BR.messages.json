@@ -1046,6 +1046,7 @@
   "the solution shows that the auxiliary field is known with its constant in {0:names}, the opposite of what its coefficients gave at the start": "a solução mostra que o campo auxiliar é conhecido com a constante em {0}, o contrário do que os coeficientes davam no início",
   "the solution shows that the auxiliary field is known with its constant, the opposite of what its coefficients gave at the start": "a solução mostra que o campo auxiliar é conhecido com a constante, o contrário do que os coeficientes davam no início",
   "nothing fixes the {0} of {1:list}: only fluxes and sources act there, so any constant may be added to it and a stationary step has no single solution": "nada fixa o valor de {0} ({1}): ali só agem fluxos e fontes, então qualquer constante pode ser somada e um passo estacionário não tem solução única",
+  "nothing fixes the {0} of {1:list}: only fluxes and sources act there and the physics stores nothing in time, so any constant may be added to it and a transient step has no single solution at any instant": "nada fixa o valor de {0} ({1}): ali só agem fluxos e fontes e a física não armazena nada no tempo, então qualquer constante pode ser somada e um passo transiente não tem solução única em nenhum instante",
   "region {0}": "região {0}",
   "the piece of region {0} at {1:point}": "o pedaço da região {0} em {1}",
   "Give {0:said} there": "Dê ali {0}",

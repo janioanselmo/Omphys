@@ -150,7 +150,6 @@ class PdeFenicsxFormulation:
     def stationary(self, context: FenicsxContext, setup: PhysicsSetup) -> LinearForms:
         """Build ``a(u, v) = L(v)`` and the Dirichlet conditions."""
         import ufl
-        from dolfinx import default_scalar_type, fem
 
         form = _form(setup)
         for finding in symmetry_rule(setup, context.step):  # the validation says it too
@@ -159,7 +158,7 @@ class PdeFenicsxFormulation:
         space = context.function_space(("Lagrange", self.element_degree(context)))
         u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
         terms = self._terms(context, setup, u, v, nonlinear=False)
-        zero = fem.Constant(context.mesh, default_scalar_type(0.0))
+        zero = context.constant(Quantity.dimensionless(0))
         a: Any = zero * u * v * context.dx()
         for term in terms.a:
             a = a + term
