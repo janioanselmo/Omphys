@@ -1,11 +1,12 @@
-"""Save the animation of a field: the dialog that asks how, and the row that follows it."""
+"""Save a picture or the animation of a field: the dialog that asks how, and the row for it."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -22,23 +23,31 @@ from PySide6.QtWidgets import (
 from omphys_gui.model.language import tr
 from omphys_gui.model.results import ResultField
 from omphys_gui.model.video import (
+    ARC,
+    LARGE_TEXT,
     NO_FFMPEG,
     SIZE_LIMITS,
-    SWING_PICTURES,
+    SIZES,
+    SPEEDS,
+    Look,
     VideoFormat,
     VideoJob,
     VideoOutcome,
     choose_frames,
     export_video,
     find_ffmpeg,
+    whole_swings,
 )
 from omphys_gui.qt.following import JobRow
 from omphys_gui.qt.numbers import WholeBox
 from omphys_gui.qt.panels import CompactBox
 
+OTHER = "other"
+"""The size that is written by hand."""
+
 
 class VideoDialog(QDialog):
-    """Ask for the format, the steps, the speed, the size and the file.
+    """Ask for the look, the format, the steps, the speed, the size and the file.
 
     Parameters
     ----------
@@ -52,25 +61,57 @@ class VideoDialog(QDialog):
         The step or mode on the screen; the mode is the one that swings.
     rate : int
         The pictures per second proposed.
+    plays : bool, optional
+        Whether the field has an animation; without one only a picture can be saved.
+    solid : bool, optional
+        Whether what is shown is a solid, or is one in the presentation (``turns``): the camera
+        can go around it, also where there is no animation.
+    turns : bool, optional
+        Whether half a section is shown, which the presentation turns about its axis.
     """
 
     def __init__(
-        self, parent: QWidget | None, folder: Path, field: ResultField, shown: int, rate: int
+        self,
+        parent: QWidget | None,
+        folder: Path,
+        field: ResultField,
+        shown: int,
+        rate: int,
+        *,
+        plays: bool = True,
+        solid: bool = False,
+        turns: bool = False,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(self.tr("Save the animation"))
+        self.setWindowTitle(self.tr("Save a picture or a video"))
         self._field = field
         self._shown = shown
+        self._turns = turns
+        self._solid = solid or turns
+        self._still = not plays
         self._folder = folder.resolve()
         self._ffmpeg = find_ffmpeg()
 
+        self.look_box = CompactBox(self)
+        self.look_box.addItem(self.tr("Plain: as in the window, on white"), "plain")
+        self.look_box.addItem(self.tr("Presentation: dark, with light and shade"), "presentation")
+        self.look_box.setToolTip(
+            self.tr(
+                "The presentation has colours of its own, which its colour bar shows. A solid "
+                "gets a gentle shade; what is flat keeps the exact colours of the bar"
+            )
+        )
         self.format_box = CompactBox(self)
-        for text, kind in (
+        self.format_box.addItem(self.tr("PNG, the picture shown"), "picture")
+        animated = (
             (self.tr("GIF (256 colours, plays anywhere)"), "gif"),
             (self.tr("MP4 (needs ffmpeg)"), "mp4"),
             (self.tr("PNG, a folder with a picture for each step"), "png"),
-        ):
+        )
+        for text, kind in animated if plays or self._solid else ():
             self.format_box.addItem(text, kind)
+        if plays:
+            self.format_box.setCurrentIndex(1)
         labels = [frame.label for frame in field.frames]
         self.first_box, self.last_box = CompactBox(self), CompactBox(self)
         for box in (self.first_box, self.last_box):
@@ -78,11 +119,57 @@ class VideoDialog(QDialog):
         self.last_box.setCurrentIndex(len(labels) - 1)
         self.every_box = self._number(1, max(len(labels) - 1, 1), 1)
         self.rate_box = self._number(1, 30, rate)
+        self.speed_box = CompactBox(self)
+        for text, name in (
+            (self.tr("Usual"), "usual"),
+            (self.tr("Slow motion: half"), "half"),
+            (self.tr("Slow motion: a quarter"), "quarter"),
+        ):
+            self.speed_box.addItem(text, SPEEDS[name])
+        self.speed_box.setToolTip(
+            self.tr("Slower with more pictures in each oscillation, so it does not jump")
+        )
+        self.around_box = QCheckBox(self.tr("Tu&rn slowly around the body"), self)
+        self.around_box.setToolTip(
+            self.tr(
+                "The camera goes a little to one side and back, while the light and the floor "
+                "stand still. In the presentation look"
+            )
+        )
+        self.seconds_box = self._number(1 if self._still else 0, 600, 8 if self._still else 0)
+        self.seconds_box.setSuffix(self.tr(" s"))
+        if self._still:
+            self.rate_box.setValue(30)  # nothing but the camera moves
+        else:
+            self.seconds_box.setSpecialValueText(self.tr("one oscillation"))
+            self.seconds_box.setToolTip(
+                self.tr(
+                    "The mode swings again until about this time, always a whole number of times"
+                )
+            )
+        self.size_box = CompactBox(self)
+        for text, name in (
+            (self.tr("Usual"), "usual"),
+            (self.tr("Horizontal"), "horizontal"),
+            (self.tr("Square"), "square"),
+            (self.tr("Vertical"), "vertical"),
+            (self.tr("Other"), OTHER),
+        ):
+            self.size_box.addItem(text, name)
         self.width_box = self._number(*SIZE_LIMITS, 1280)
         self.height_box = self._number(*SIZE_LIMITS, 720)
         for side in (self.width_box, self.height_box):
             side.setSingleStep(2)
-        self.path_edit = QLineEdit(str(self._folder / f"{field.stem}.gif"), self)
+        self.text_box = CompactBox(self)
+        for text, name in (
+            (self.tr("Usual"), "usual"),
+            (self.tr("Large, to be seen on a phone"), "large"),
+            (self.tr("None: no label and no colour bar"), "none"),
+        ):
+            self.text_box.addItem(text, name)
+        self.path_edit = QLineEdit(
+            str(self._folder / f"{field.stem}.{'gif' if plays else 'png'}"), self
+        )
         self.path_edit.setMinimumWidth(320)
         self.browse_button = QPushButton(self.tr("&Browse..."), self)
         self.browse_button.setAutoDefault(False)
@@ -100,49 +187,63 @@ class VideoDialog(QDialog):
         to.setBuddy(self.last_box)
         by.setBuddy(self.height_box)
         steps = self._row(self.first_box, to, self.last_box)
-        size = self._row(self.width_box, by, self.height_box)
+        size = self._row(self.size_box, self.width_box, by, self.height_box)
         file = self._row(self.path_edit, self.browse_button)
-        form = QFormLayout()
+        form = self._form = QFormLayout()
+        form.addRow(self.tr("&Look"), self.look_box)
         form.addRow(self.tr("&Format"), self.format_box)
-        if not field.modes:
-            form.addRow(self.tr("Steps"), steps)
-            form.addRow(self.tr("One &in each"), self.every_box)
+        form.addRow(self.tr("Steps"), steps)
+        form.addRow(self.tr("One &in each"), self.every_box)
         form.addRow(self.tr("&Pictures per second"), self.rate_box)
+        form.addRow(self.tr("Sp&eed"), self.speed_box)
+        form.addRow("", self.around_box)
+        form.addRow(self.tr("&Duration"), self.seconds_box)
         form.addRow(self.tr("Size (pixels)"), size)
+        form.addRow(self.tr("&Texts"), self.text_box)
         form.addRow(self.tr("Fi&le"), file)
         for row, first in (
             (steps, self.first_box),
-            (size, self.width_box),
+            (size, self.size_box),
             (file, self.path_edit),
         ):
             label = form.labelForField(row)
             if isinstance(label, QLabel):
                 label.setBuddy(first)
-        steps.setVisible(not field.modes)
-        self.every_box.setVisible(not field.modes)
+        self._steps = steps
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.note)
         layout.addWidget(self.buttons)
         for widget, name in (
-            (self.format_box, self.tr("Format of the video")),
+            (self.look_box, self.tr("Look of the picture")),
+            (self.format_box, self.tr("Format of the file")),
             (self.first_box, self.tr("First step")),
             (self.last_box, self.tr("Last step")),
             (self.every_box, self.tr("One step in each")),
             (self.rate_box, self.tr("Pictures per second")),
+            (self.speed_box, self.tr("Speed of the oscillation")),
+            (self.seconds_box, self.tr("Duration in seconds")),
+            (self.text_box, self.tr("Size of the texts")),
+            (self.size_box, self.tr("Shape of the picture")),
             (self.width_box, self.tr("Width in pixels")),
             (self.height_box, self.tr("Height in pixels")),
             (self.path_edit, self.tr("File to write")),
         ):
             widget.setAccessibleName(name)
 
+        self.look_box.currentIndexChanged.connect(self._check)
+        self.around_box.toggled.connect(self._check)
         self.format_box.currentIndexChanged.connect(self._format_chosen)
         for box in (self.first_box, self.last_box):
             box.currentIndexChanged.connect(self._check)
-        for number in (self.every_box, self.rate_box, self.width_box, self.height_box):
+        for number in (self.every_box, self.rate_box, self.seconds_box):
             number.valueChanged.connect(self._check)
+        self.speed_box.currentIndexChanged.connect(self._check)
+        self.size_box.activated.connect(self._shape_chosen)
+        for side in (self.width_box, self.height_box):
+            side.valueChanged.connect(self._sized)
         self.path_edit.textChanged.connect(self._check)
-        self._check()
+        self._size_chosen()
 
     def _number(self, low: int, high: int, value: int) -> WholeBox:
         box = WholeBox(self)
@@ -166,9 +267,40 @@ class VideoDialog(QDialog):
         return kind
 
     @property
+    def look(self) -> Look:
+        """The look chosen."""
+        look: Look = self.look_box.currentData()
+        return look
+
+    @property
+    def turned(self) -> bool:
+        """Whether the section is turned about its axis, to show the whole body."""
+        return self._turns and self.look == "presentation"
+
+    @property
+    def around(self) -> bool:
+        """Whether the camera goes around the body: where nothing else moves, it always does."""
+        if not self._solid or self.format == "picture" or self.look != "presentation":
+            return False
+        return self._still or self.around_box.isChecked()
+
+    @property
+    def swings(self) -> int:
+        """How many times a mode shape swings: once, except in a video of a chosen length."""
+        seconds = self.seconds_box.value()
+        if self.format != "mp4" or not self._field.modes or not seconds:
+            return 1
+        return whole_swings(seconds, self.rate_box.value(), self.swing_pictures)
+
+    @property
+    def swing_pictures(self) -> int:
+        """Pictures in one oscillation of a mode shape."""
+        return int(self.speed_box.currentData())
+
+    @property
     def frames(self) -> tuple[int, ...]:
-        """The steps chosen (the mode on the screen, for a mode shape); empty if none."""
-        if self._field.modes:
+        """The steps chosen (the one on the screen, for a picture or a mode); empty if none."""
+        if self._field.modes or self.format == "picture":
             return (self._shown,)
         return choose_frames(
             self.first_box.currentIndex(), self.last_box.currentIndex(), self.every_box.value()
@@ -183,6 +315,7 @@ class VideoDialog(QDialog):
     def job(self) -> VideoJob:
         """What was asked for, without how the field is drawn."""
         width, height = self.picture_size
+        texts = self.text_box.currentData()
         return VideoJob(
             results=str(self._folder),
             field=self._field.stem,
@@ -193,6 +326,14 @@ class VideoDialog(QDialog):
             width=width,
             height=height,
             ffmpeg=self._ffmpeg if self.format == "mp4" else "",
+            look=self.look,
+            swings=self.swings,
+            swing_pictures=self.swing_pictures,
+            label=texts != "none",
+            bar=texts != "none",
+            text=LARGE_TEXT if texts == "large" else 1.0,
+            arc=ARC if self.around else 0.0,
+            arc_pictures=self.seconds_box.value() * self.rate_box.value() if self._still else 1,
         )
 
     @property
@@ -200,6 +341,8 @@ class VideoDialog(QDialog):
         """Why it cannot be saved as chosen; empty if it can."""
         if self.format == "mp4" and not self._ffmpeg:
             return tr(NO_FFMPEG)
+        if self._still and self.format != "picture" and not self.around:
+            return self.tr("Nothing moves here but in the presentation look, which turns around.")
         if not self.frames:
             return self.tr("The first step comes after the last one.")
         if self.format == "mp4" and any(side % 2 for side in self.picture_size):
@@ -218,33 +361,86 @@ class VideoDialog(QDialog):
     def _check(self, _value: object = None) -> None:
         """Say what will be written, or what is wrong."""
         problem = self.problem
-        self.rate_box.setEnabled(self.format != "png")
+        moving, swings = self.format != "picture", self._field.modes
+        for row, seen in (
+            (self._steps, moving and not swings and not self._still),
+            (self.every_box, moving and not swings and not self._still),
+            (self.rate_box, moving),
+            (self.speed_box, moving and swings and not self._still),
+            (self.around_box, moving and self._solid and self.look == "presentation"),
+            (self.seconds_box, moving and (self._still or (self.format == "mp4" and swings))),
+        ):
+            self._form.setRowVisible(row, seen)
+        self.rate_box.setEnabled(self.format != "png" or self._still)
+        self.around_box.setEnabled(not self._still)
+        if self._still:
+            with QSignalBlocker(self.around_box):
+                self.around_box.setChecked(self.around)
         self.buttons.button(QDialogButtonBox.StandardButton.Save).setEnabled(not problem)
         if problem:
             self.note.setText(problem)
             return
-        count = SWING_PICTURES if self._field.modes else len(self.frames)
+        body = ""
+        if self.turned:
+            body = " " + self.tr("The section is turned about its axis: the whole body, cut open.")
+        if not moving:
+            self.note.setText(self.tr("One picture, of what is shown now.") + body)
+            return
+        count = self.swing_pictures * self.swings if swings else len(self.frames)
+        if self._still:
+            count = self.job.arc_pictures
         text = self.tr("{0} pictures").format(count)
         if self.format != "png":
             text += self.tr(", {0:.3g} s").format(count / self.rate_box.value())
-        if self._field.modes:
+        if self.swings > 1:
+            text += self.tr(": {0} oscillations of the mode shown").format(self.swings)
+        elif swings and not self._still:
             text += self.tr(": one oscillation of the mode shown")
-        self.note.setText(text + ".")
+        self.note.setText(text + "." + body)
 
     def _format_chosen(self, _index: int) -> None:
+        if self._still and self.format != "picture":  # the look that turns around
+            with QSignalBlocker(self.look_box):
+                self.look_box.setCurrentIndex(self.look_box.findData("presentation"))
         path = Path(self.path_edit.text().strip())
         if path.name:
-            suffix = "" if self.format == "png" else f".{self.format}"
-            stem = path.with_suffix("") if path.suffix in {".gif", ".mp4"} else path
+            suffix = {"png": "", "picture": ".png"}.get(self.format, f".{self.format}")
+            stem = path.with_suffix("") if path.suffix in {".gif", ".mp4", ".png"} else path
             self.path_edit.setText(str(stem.with_name(stem.name + suffix)))
+        self._size_chosen()
+        self._check()
+
+    def _shape_chosen(self, _index: int) -> None:
+        """Take the size, and with the one of a phone the texts that are read on it."""
+        if self.size_box.currentData() == "vertical" and self.text_box.currentData() == "usual":
+            self.text_box.setCurrentIndex(self.text_box.findData("large"))
+        self._size_chosen()
+
+    def _size_chosen(self, _index: int = 0) -> None:
+        """Take the size chosen from the list; *Other* leaves the numbers to be written."""
+        name = self.size_box.currentData()
+        if name == OTHER:
+            return
+        times = 2 if self.format == "picture" else 1
+        width, height = SIZES[name]
+        for box, side in ((self.width_box, width), (self.height_box, height)):
+            with QSignalBlocker(box):
+                box.setValue(times * side)
+        self._check()
+
+    def _sized(self, _value: int) -> None:
+        """Take a size written by hand for one that is not in the list."""
+        self.size_box.setCurrentIndex(self.size_box.findData(OTHER))
         self._check()
 
     def _browse(self) -> None:
         chosen, _ = QFileDialog.getSaveFileName(
             self,
-            self.tr("Save the animation"),
+            self.windowTitle(),
             self.path_edit.text(),
-            self.tr("New folder (*)") if self.format == "png" else f"*.{self.format}",
+            {"png": self.tr("New folder (*)"), "picture": "*.png"}.get(
+                self.format, f"*.{self.format}"
+            ),
             options=QFileDialog.Option.DontConfirmOverwrite,  # asked on Save, however it is named
         )
         if chosen:
@@ -298,6 +494,8 @@ class VideoRow(JobRow):
         if not outcome.ok:
             return self.tr("Not saved: {0}").format(outcome.problem)
         text = self.tr("Saved {0}: {1} pictures.").format(outcome.target, outcome.pictures)
+        if outcome.pictures == 1:
+            text = self.tr("Saved {0}.").format(outcome.target)
         if outcome.notes:
             text += " " + self.tr("Left out: {0}").format("; ".join(outcome.notes))
         return text

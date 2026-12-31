@@ -75,7 +75,6 @@ def test_every_control_is_in_a_group_that_can_be_opened(opened: Opened) -> None:
             view.time_slider,
             view.speed_box,
             view.fixed_box,
-            view.video_button,
         ),
     }
     for name in GROUPS:

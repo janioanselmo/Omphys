@@ -14,8 +14,10 @@ import pytest
 from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
+from omphys_gui.model.check_copy import CheckCopy
 from omphys_gui.model.mesh_check import MARK_FILE
 from omphys_gui.model.run import EngineSettings
+from omphys_gui.qt import recovery
 from omphys_gui.qt.main_window import MainWindow
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -233,3 +235,23 @@ def test_a_folder_with_files_of_the_user_is_not_used(
     _ended(window, qtbot)
     assert [p.name for p in own.iterdir()] == ["notes.txt"]
     assert (own.with_name("heated_plate_finer_mesh_2") / MARK_FILE).is_file()
+
+
+def test_the_next_check_removes_what_a_killed_window_left(
+    window: MainWindow, qtbot: QtBot, tmp_path: Path
+) -> None:
+    folder = window.document.base_folder
+    lost = CheckCopy(recovery.copies_folder().with_name("mesh-checks"))
+    left = lost.write(folder, "name: wall\n")
+    assert lost._slot is not None
+    lost._slot.lock.close()  # as when its window ends
+    before = files(folder)
+    engine(window, tmp_path, 1300)
+    window.results_view.check_button.click()
+    assert left.is_file()  # asking changes nothing
+    window.mesh_check.dialog.start_button.click()
+    assert not left.exists()
+    _ended(window, qtbot)
+    assert left.name in window.log.toPlainText()
+    kept = {name: data for name, data in files(folder).items() if "_finer_mesh" not in name}
+    assert kept == {name: data for name, data in before.items() if name != left.name}

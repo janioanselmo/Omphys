@@ -75,7 +75,10 @@ def test_a_stress_is_deformed_by_the_displacement_of_its_step() -> None:
     assert displacement.warps and not stress.warps
     assert results.displacement_for(displacement) is displacement
     assert results.displacement_for(stress) is displacement
-    assert displacement.title() == "displacement magnitude (m)"
+    assert displacement.title(0).startswith("displacement x")
+    assert replace(displacement, name="velocity", unit="m/s").title() == "speed (m/s)"
+    assert replace(displacement, name="velocity", unit="m/s").title(1) == "velocity y (m/s)"
+    assert displacement.title() == "displacement (m)"
     assert displacement.title(1) == "displacement y (m)"
 
 

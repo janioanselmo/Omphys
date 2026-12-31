@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections import deque
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
@@ -103,11 +103,16 @@ from omphys_gui.model.geometry import (
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.icons import node_icon
 from omphys_gui.model.language import later, tr
-from omphys_gui.model.library import library_folders, library_materials
+from omphys_gui.model.library import (
+    LibraryMaterial,
+    library_folders,
+    library_materials,
+    that_have,
+)
 from omphys_gui.model.messages import in_language, translated
-from omphys_gui.model.missing import explained
+from omphys_gui.model.missing import explained, without_material
 from omphys_gui.model.names import NAME_RULE, file_name, is_name, names_it
-from omphys_gui.model.nodes import Offer
+from omphys_gui.model.nodes import Catalog, Offer
 from omphys_gui.model.outline import OutlineNode, find, outline, words_of
 from omphys_gui.model.outline_edit import OUTLINE
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
@@ -128,7 +133,9 @@ from omphys_gui.model.validation import (
     with_preview,
 )
 from omphys_gui.qt import old_versions
+from omphys_gui.qt.assistant import AssistantPage
 from omphys_gui.qt.builder import BuilderPanel
+from omphys_gui.qt.conditions import Conditions
 from omphys_gui.qt.engine_setup import EngineSetup, this_setup
 from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.focus import follow_reading_order
@@ -159,6 +166,7 @@ from omphys_gui.qt.panels import (
     severity_colour,
     with_file_name,
 )
+from omphys_gui.qt.ready_bar import ReadyBar
 from omphys_gui.qt.report import ReportMaker
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
 from omphys_gui.qt.saved_views import SavedViews
@@ -320,6 +328,8 @@ class MainWindow(QMainWindow):
         self._preview_problems: PreviewOutcome | None = None
         self._checked: tuple[Finding, ...] = ()
         self._graphics_logged = False
+        self._ready = ""
+        """What to say of a model that came complete, until it runs."""
         self._holding = False
         self._held: list[QWidget | QAction] = []
         self._leaving = False
@@ -382,6 +392,7 @@ class MainWindow(QMainWindow):
         self.view.drawn.connect(self._outline_drawn)
         self.view.drawing_given_up.connect(self._show_tools)
         self.meshing = Meshing(self)
+        self.conditions = Conditions(self)
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
@@ -432,8 +443,10 @@ class MainWindow(QMainWindow):
         self.start_page.example_requested.connect(self.open_example)
         self.start_page.recent_requested.connect(self.open_file)
         self.start_page.gallery_requested.connect(self.show_gallery)
+        self.start_page.guide_requested.connect(self.show_assistant)
         self.start_page.back_requested.connect(self.leave_start)
         self.gallery: GalleryPage | None = None
+        self.assistant: AssistantPage | None = None
         self._work = scroll
         self._pages = QStackedWidget(self)
         self._pages.addWidget(scroll)
@@ -447,11 +460,14 @@ class MainWindow(QMainWindow):
             updating=self.updating,
             busy=lambda: self.engine_setup.working,
         )
+        self.ready_bar = ReadyBar(self)
+        self.ready_bar.run_requested.connect(self.run_model)
         middle = QWidget(self)
         over = QVBoxLayout(middle)
         over.setContentsMargins(0, 0, 0, 0)
         over.setSpacing(0)
         over.addWidget(self.update_bar)
+        over.addWidget(self.ready_bar)
         over.addWidget(self._pages, 1)
         self.setCentralWidget(middle)
 
@@ -545,6 +561,11 @@ class MainWindow(QMainWindow):
     def schema_index(self) -> SchemaIndex | None:
         """The complete model schema, once loaded."""
         return self._index
+
+    @property
+    def catalog(self) -> Catalog | None:
+        """What can be added to the model; ``None`` until the modules are read."""
+        return self._catalog
 
     @property
     def form(self) -> FormWidget | None:
@@ -657,6 +678,7 @@ class MainWindow(QMainWindow):
             self.form.mark(findings)
         self._show_builder()
         self._show_run_state()
+        self._show_ready()
 
     def _show_sweep_size(self) -> None:
         """Tell the sweep's editor what the latest check found: its size and values."""
@@ -782,7 +804,25 @@ class MainWindow(QMainWindow):
             return False
         self.set_document(document)
         self.log.write(self.tr("Opened the example {0}").format(name))
+        self._say_ready(
+            self.tr(
+                "This example is complete: just run it. Omphys asks where to save it, makes the "
+                "mesh and shows the result."
+            )
+        )
         return True
+
+    def _say_ready(self, text: str) -> None:
+        """Say that the model came complete, until it runs or another takes its place."""
+        self._ready = text
+        self._show_ready()
+
+    def _show_ready(self) -> None:
+        """Show it while it is true: with something missing or wrong, the foot says what."""
+        ready = not self.at_start and all(
+            item.severity not in (Severity.ERROR, Severity.MISSING) for item in self._findings
+        )
+        self.ready_bar.say(self._ready if ready else "")
 
     # ------------------------------------------------------------------ start page
     @property
@@ -808,10 +848,11 @@ class MainWindow(QMainWindow):
         for part in self._hidden_at_start:
             part.hide()
         self.footer.hide()
+        self.ready_bar.hide()
         self.statusBar().clearMessage()
         self._pages.setCurrentWidget(page)
         self.setWindowTitle("Omphys")
-        next(iter(page.cards.values())).setFocus(Qt.FocusReason.OtherFocusReason)
+        page.guided.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def show_gallery(self) -> None:
         """Show all the examples, in place of the start page; the page is made the first time."""
@@ -823,6 +864,38 @@ class MainWindow(QMainWindow):
         self.show_start()
         self._pages.setCurrentWidget(self.gallery)
 
+    def show_assistant(self) -> None:
+        """Show the three questions that make a model, in place of the start page."""
+        if self.assistant is None:
+            self.assistant = AssistantPage(self._library_here, self)
+            self.assistant.model_made.connect(self.take_model)
+            self.assistant.back_requested.connect(self.show_start)
+            self._pages.addWidget(self.assistant)
+        physics = self._catalog.physics({}) if self._catalog is not None else None
+        self.assistant.offer({offer.name for offer in physics} if physics is not None else None)
+        self.assistant.draw_again()
+        self.show_start()
+        self._pages.setCurrentWidget(self.assistant)
+        self.assistant.goals[self.assistant.goal].setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _library_here(self) -> tuple[LibraryMaterial, ...]:
+        """Return the materials that a new model, which has no file, can have."""
+        return library_materials(ModelDocument().base_folder)
+
+    def take_model(self, document: ModelDocument) -> bool:
+        """Show a model that was made complete, at its sizes and values."""
+        if not self.confirm_discard():
+            return False
+        self.set_document(document)
+        self.select_path((nodes.PARAMETERS,))
+        self._say_ready(
+            self.tr(
+                "Your model is complete: just run it. Omphys asks where to save it, makes the "
+                "mesh and shows the result. The sizes and values are in Parameters."
+            )
+        )
+        return True
+
     def leave_start(self) -> None:
         """Show the model in place of the start page."""
         if not self.at_start:
@@ -831,6 +904,7 @@ class MainWindow(QMainWindow):
         for part in self._hidden_at_start:
             part.show()
         self.footer.show()
+        self._show_ready()
         self._update_title()
         self.tree.setFocus(Qt.FocusReason.OtherFocusReason)
 
@@ -881,6 +955,7 @@ class MainWindow(QMainWindow):
     def set_document(self, document: ModelDocument) -> None:
         """Show another model (and no longer the results of the one before)."""
         self._document = document
+        self._say_ready("")
         self.view.stop_drawing()
         self._run_broke = False
         self.results_view.clear()
@@ -1215,6 +1290,7 @@ class MainWindow(QMainWindow):
 
     def _show_tools(self) -> None:
         """Show the tools of the geometry in its step, with what each can do now."""
+        self.conditions.refresh()
         self.geometry_bar.setVisible(self._step is Step.GEOMETRY)
         self.meshing.show(self._step)
         if self._step is not Step.GEOMETRY:
@@ -1422,7 +1498,9 @@ class MainWindow(QMainWindow):
             file_menu.addAction(action)
         self.start_action = QAction(self.tr("S&tart page"), self)
         self.start_action.setToolTip(
-            self.tr("A new model by its space, the examples and the last models")
+            self.tr(
+                "A new model by three questions or by its space, the examples, the last models"
+            )
         )
         self.start_action.triggered.connect(lambda _checked=False: self.show_start())
         file_menu.addAction(self.start_action)
@@ -2029,6 +2107,67 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self.settings, lambda: self._go_to_missing(chosen))
         return done
 
+    def add_at(self, pick: Pick, block: str, physics: str, offer: Offer) -> bool:
+        """Add a condition to a face, or a source to a region, and show its form.
+
+        A face without a name gets one first; both are one step to undo.
+
+        Parameters
+        ----------
+        pick : Pick
+            The place, from the geometry view.
+        block : str
+            ``boundary_conditions`` or ``sources``.
+        physics : str
+            The physics of the model that gets it.
+        offer : Offer
+            Its type, from :class:`~omphys_gui.model.nodes.Catalog`.
+
+        Returns
+        -------
+        bool
+            Whether it was added.
+        """
+        catalog = self._catalog
+        if catalog is None:
+            return False
+        self._flush_text()
+        with self._one_step():
+            on_face = block == nodes.CONDITIONS
+            name = (pick.interface or pick.boundary) if on_face else pick.region
+            name = name or (on_face and self._name_new_boundary(pick)) or ""
+            done = bool(name) and self._build(
+                lambda: nodes.add_item(self._document, catalog, physics, block, offer, name),
+                self.tr("{0} on {1}").format(offer.title, name),
+            )
+        if done:
+            self.tabs.setCurrentWidget(self.settings)
+            QTimer.singleShot(0, self.settings, lambda: self._go_to_missing(offer.needs))
+        return done
+
+    def edit_item(self, path: KeyPath) -> None:
+        """Show the form of a condition or a source of the model."""
+        self.select_path(path)
+        self.tabs.setCurrentWidget(self.settings)
+
+    def type_title(self, path: KeyPath) -> str:
+        """Return the title of the type of what is at a key path of the model."""
+        return self._index.type_title(self._document.data, path) if self._index else ""
+
+    def why_unnamed(self, pick: Pick) -> str:
+        """Say why a face without a name cannot get one here; empty when it has or can."""
+        if pick.boundary or pick.interface:
+            return ""
+        proposal = self._proposal(pick.entity)
+        return proposal.message if proposal is not None and not proposal.ok else ""
+
+    def name_interface_at(self, pick: Pick) -> bool:
+        """Offer to name the interface between the two regions that a face is of."""
+        preview = self.view.preview
+        pairs = preview.touching if preview is not None else ()
+        places = [i for i, pair in enumerate(pairs) if {*pair.between} == {*pick.between}]
+        return self.name_interfaces(places)
+
     def search_to_add(self) -> bool:
         """Find by typing what to add to the model, add it and show its form.
 
@@ -2121,9 +2260,66 @@ class MainWindow(QMainWindow):
         dialog = SearchDialog(entries, self)
         return dialog.chosen() if dialog.exec() == QDialog.DialogCode.Accepted else None
 
-    def ask_library_material(self) -> str | None:
-        """Ask for a material of the library (a dialog; tests replace it)."""
-        materials = library_materials(self._document.base_folder)
+    def _ask_materials(self) -> bool:
+        """Ask the material of each region that has none; whether every one was chosen."""
+        asked = without_material(self._findings, self._document.data)
+        library = library_materials(self._document.base_folder)
+        for place, (region, needs) in enumerate(asked.items(), start=1):
+            question = self.tr('What is the region "{0}" made of?').format(region)
+            if len(asked) > 1:
+                question += self.tr(" ({0} of {1})").format(place, len(asked))
+            among, refusal = self._suitable(library, region, needs), ""
+            while True:
+                chosen = self.ask_library_material(
+                    "\n".join(filter(None, (question, refusal))), among
+                )
+                if not chosen:
+                    return False
+                if not (refusal := self._refused(chosen, region)):
+                    break
+            self._build(
+                partial(nodes.give_material, self._document, chosen, region),
+                self.tr("Material of {0}: {1}").format(region, chosen),
+            )
+        return bool(asked)
+
+    def _suitable(
+        self, materials: Sequence[LibraryMaterial], region: str, needs: Collection[str]
+    ) -> tuple[LibraryMaterial, ...]:
+        """Return the materials that a region can be of, by what the model reads.
+
+        A property that varies, with the temperature nearly always, serves only a model that
+        solves what it varies with: the check says it of one material, which stands for the others.
+        """
+        found = that_have(materials, needs)
+        varies = [material for material in found if material.varying & {*needs}]
+        if varies and self._refused(varies[0].id, region):
+            return tuple(material for material in found if material not in varies) or found
+        return found
+
+    def _refused(self, library: str, region: str) -> str:
+        """Return why the model cannot have a material in a region; empty when it can."""
+        from omphys_gui.model.validation import validate
+
+        trial = ModelDocument(self._document.text, self._document.path)
+        path = nodes.give_material(trial, library, region)
+        found = validate(trial.text, trial.base_folder).findings
+        wrong = (f for f in found if f.severity is Severity.ERROR and f.path[:2] == path)
+        return next((in_language(f.message) for f in wrong), "")
+
+    def ask_library_material(
+        self, question: str = "", among: Sequence[LibraryMaterial] = ()
+    ) -> str | None:
+        """Ask for a material of the library (a dialog; tests replace it).
+
+        Parameters
+        ----------
+        question : str, optional
+            What it is for, said on top.
+        among : sequence of LibraryMaterial, optional
+            Those to choose from; by default, all that there are.
+        """
+        materials = among or library_materials(self._document.base_folder)
         if not materials:
             folders = "\n".join(map(str, library_folders(self._document.base_folder)))
             self.report_error(
@@ -2132,7 +2328,7 @@ class MainWindow(QMainWindow):
                 )
             )
             return None
-        dialog = MaterialDialog(materials, self)
+        dialog = MaterialDialog(materials, self, question)
         return dialog.chosen() if dialog.exec() == QDialog.DialogCode.Accepted else None
 
     def ask_region_name(self, default: str, operation: str) -> str | None:
@@ -2638,16 +2834,25 @@ class MainWindow(QMainWindow):
         if self.running:
             return None
         self._flush_text()
-        result = self._result
-        if result is None or self._result_generation != self._generation:  # edits not checked
-            from omphys_gui.model.validation import validate
-
-            result = validate(self._document.text, self._document.base_folder)
-            self._validated(self._generation, result)
+        result = self._check_now()
+        if without_material(self._findings, self._document.data):
+            if not self._ask_materials():
+                return None  # given up: the user knows why it does not run
+            result = self._check_now()
         if not result.ok:
             self._bring(self.problems_dock)
             self.report_error(self._refusal(result))
             return None
+        return result
+
+    def _check_now(self) -> ValidationResult:
+        """Return the check of the model as it is, made here if the last edits had none."""
+        result = self._result
+        if result is None or self._result_generation != self._generation:
+            from omphys_gui.model.validation import validate
+
+            result = validate(self._document.text, self._document.base_folder)
+            self._validated(self._generation, result)
         return result
 
     def _refusal(self, result: ValidationResult | None) -> str:
@@ -2664,7 +2869,9 @@ class MainWindow(QMainWindow):
     def _show_run_state(self) -> None:
         """Say in the empty view of the results whether the model runs, or why it cannot."""
         ours = self._run_document is self._document
-        refusal = self._refusal(self._result)
+        refusal, first = self._refusal(self._result), ""
+        if refusal and without_material(self._findings, self._document.data):
+            refusal, first = "", self.tr("Omphys asks first what each part is made of.")
         if self.running and not ours:
             refusal = self.tr("Another model is running: wait for it to end, or stop it.")
         self.results_view.nothing.show_state(
@@ -2672,6 +2879,7 @@ class MainWindow(QMainWindow):
             progress=self.run_label.text(),
             refusal=refusal,
             failed=self._run_broke,
+            first=first,
         )
 
     def _start(
@@ -2719,6 +2927,7 @@ class MainWindow(QMainWindow):
         self.progress_bar.setVisible(True)
         self.run_label.setText(self.tr("starting the engine..."))
         self._run_broke = False
+        self._say_ready("")
         self._show_run_state()
         return True
 

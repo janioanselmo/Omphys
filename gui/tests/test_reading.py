@@ -139,7 +139,7 @@ def test_a_vector_has_its_size_and_its_parts() -> None:
     assert found is not None
     assert found.scalar(None) == pytest.approx(2.5e-3) and found.scalar(1) == pytest.approx(-2e-3)
     text = reading_text(found, field, None, Scale("mm", 1e3), mesh.bounds)
-    assert "x = 0.5 m, y = 0.3 m: u magnitude 2.5 mm (x 1.5, y -2)." in text
+    assert "x = 0.5 m, y = 0.3 m: u 2.5 mm (x 1.5, y -2)." in text
 
 
 def test_the_unit_and_the_degree_are_told() -> None:

@@ -195,6 +195,7 @@ BOUNDARY_CONDITIONS = (
         placement=Placement.ANY,
         title="Fixed support",
         synonyms=("clamped", "built-in", "anchor"),
+        symbol="fixed",
     ),
     BoundaryConditionType(
         Identifier("prescribed_displacement"),
@@ -206,6 +207,7 @@ BOUNDARY_CONDITIONS = (
         ),
         placement=Placement.ANY,
         synonyms=("roller", "symmetry", "imposed"),
+        symbol="guided",
     ),
     BoundaryConditionType(
         Identifier("traction"),
@@ -218,6 +220,7 @@ BOUNDARY_CONDITIONS = (
         ),
         with_essential=True,
         synonyms=("force", "load", "shear"),
+        symbol="force",
     ),
     BoundaryConditionType(
         Identifier("pressure"),
@@ -238,6 +241,7 @@ BOUNDARY_CONDITIONS = (
         ),
         with_essential=True,
         synonyms=("force", "load"),
+        symbol="pressure",
     ),
     BoundaryConditionType(
         Identifier("elastic_interface"),

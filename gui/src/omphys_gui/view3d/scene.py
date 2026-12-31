@@ -31,6 +31,8 @@ MESH_EDGE_OPACITY = 0.6
 """Of the same lines where the cells of a run are what is shown (ADR 0075)."""
 UNUSED_COLOR = "orange"
 UNUSED_OPACITY = 0.35
+ROOM = 0.8
+"""Of the height of the window, what a flat geometry takes: the rest is for the symbols."""
 MESH_ACTOR = "omphys-preview"
 UNUSED_ACTOR = "omphys-unused-shapes"
 CELLS_ACTOR = "omphys-cells"
@@ -138,6 +140,8 @@ class Scene:
             elif before is None or flat:
                 self.plotter.view_isometric()
             self.plotter.reset_camera()
+            if preview.dimension < 3:  # in 3D it leaves room by itself
+                self.plotter.camera.zoom(ROOM)
         self.highlight(())
 
     def repaint(self, paint: Paint) -> None:

@@ -143,6 +143,7 @@ ELECTRIC_CURRENTS = PhysicsInterface(
             description="Fixed potential (an electrode), on outer boundaries or interfaces.",
             placement=Placement.ANY,
             synonyms=("voltage", "electrode", "terminal"),
+            symbol="voltage",
         ),
         BoundaryConditionType(
             Identifier("ground"),
@@ -151,6 +152,7 @@ ELECTRIC_CURRENTS = PhysicsInterface(
             description="Zero potential (V = 0), on outer boundaries or interfaces.",
             placement=Placement.ANY,
             synonyms=("earth", "voltage"),
+            symbol="ground",
         ),
         BoundaryConditionType(
             Identifier("normal_current_density"),

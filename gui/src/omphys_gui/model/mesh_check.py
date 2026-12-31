@@ -66,8 +66,6 @@ MARK_FILE = "mesh_check.json"
 
 _MADE = re.compile(r"(.+)_finer_mesh(?:_(\d+))?")
 
-COPY_NAME = "omphys-mesh-check-{0}.yaml"
-
 Key = tuple[str, ...]
 
 
