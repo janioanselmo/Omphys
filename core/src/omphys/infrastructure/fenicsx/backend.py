@@ -936,6 +936,7 @@ class FenicsxSolverBackend:
         if newton.continued:
             info["newton_continued"] = newton.continued
             info["newton_pseudo_steps"] = newton.pseudo_steps
+        notes.extend(events.warned())
         if notes:
             info["notes"] = notes
         return SolveResult(

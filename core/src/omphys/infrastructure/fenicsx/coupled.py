@@ -2963,6 +2963,7 @@ def _march_adaptive(
         for number, target in enumerate(times[1:], start=1):
             while now < target:
                 new = controller.propose(now, target)
+                progress.warn_once(controller.dragging())
                 dt = new - now
                 weight = 1.0 if controller.statistics.accepted < startup else theta
                 order = 1 if weight == 1 and doubled else 2

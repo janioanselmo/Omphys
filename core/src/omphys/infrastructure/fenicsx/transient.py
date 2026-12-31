@@ -1121,6 +1121,8 @@ def _march_adaptive(
             if limit is None:  # the co-simulation ends before the span
                 break
             new = controller.propose(now, limit)
+            if window is None:  # which may go back to its start, and is not slow for that
+                progress.warn_once(controller.dragging())
             dt = new - now
             weight = 1.0 if controller.statistics.accepted < startup else theta
             order = 1 if weight == 1 else 2
@@ -2488,6 +2490,8 @@ def _march_second_order(
             if limit is None:  # the co-simulation ends before the span
                 break
             new = controller.propose(now, limit)
+            if window is None:  # which may go back to its start, and is not slow for that
+                progress.warn_once(controller.dragging())
             dt = new - now
             start = [f.x.array.copy() for f in functions]
             totals = _totals(stepper)

@@ -1231,5 +1231,9 @@
   "adaptive time step fell below min_step ({0} s, {1} of the span) at t = {2} s: the error estimate {3} stays above the tolerance {4}": "o passo de tempo adaptativo ficou abaixo de min_step ({0} s, {1} do intervalo) em t = {2} s: o erro estimado {3} continua acima da tolerância {4}",
   "Look for a value that jumps there, such as initial values that do not match the boundary conditions": "Procure um valor que salta ali, como valores iniciais que não combinam com as condições de contorno",
   "a field that is near zero needs an absolute_tolerance": "um campo perto de zero precisa de uma absolute_tolerance",
+  "the adaptive time step hardly moves at t = {0} s: of the last {1} attempts, {2} were rejected by the error estimate and {3} failed to solve, and at this pace the {4} s left take about {5} more attempts": "o passo de tempo adaptativo quase não avança em t = {0} s: das últimas {1} tentativas, {2} foram rejeitadas pelo erro estimado e {3} falharam na solução, e nesse ritmo os {4} s que faltam levam cerca de {5} tentativas",
+  "The run goes on": "A rodada continua",
+  "Look for data or a rate that change abruptly there": "Procure dados ou uma taxa que mudam de repente ali",
+  "or give a larger tolerance, or a min_step, below which the run stops": "ou dê uma tolerância maior, ou um min_step, abaixo do qual a rodada para",
   "or give a larger tolerance": "ou dê uma tolerância maior"
 }

@@ -708,6 +708,7 @@ def _adaptive_steps(
     while stepper.now < target:
         now = stepper.now
         new = controller.propose(now, target)
+        progress.warn_once(controller.dragging())
         if len(stepper.levels) > 1:
             longest = MAX_RATIO * (now - stepper.levels[-2][0])
             if stepper.order == 2 and new - now > longest * (1 + 1e-9):
