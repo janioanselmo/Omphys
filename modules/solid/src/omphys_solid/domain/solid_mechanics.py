@@ -809,7 +809,7 @@ OPEN_SURFACE = (
     "the usual kind: its stiffness is not symmetric. The pressure must be uniform, and the edges "
     "of the surface it acts on held or on planes of symmetry, unless the surface is closed. "
     "Include the whole surface under the pressure, or choose options: {pressure_direction: "
-    "fixed}, which keeps its direction, as versions up to 1.6.0 did in every model; for a force "
+    "fixed}, which keeps its direction, as versions up to 1.6.1 did in every model; for a force "
     "on a free end, a traction does too (ADR 0081)"
 )
 """Refusal of a pressure that follows a surface and has no potential."""
@@ -871,21 +871,21 @@ def following_pressure_note(setup: PhysicsSetup, step: Step) -> str | None:
     """Return the note on a pressure that follows the surface because no choice was given.
 
     The factors and the frequencies of such a model were those of a fixed direction up to version
-    1.6.0. The validation says it and the run writes it to the manifest.
+    1.6.1. The validation says it and the run writes it to the manifest.
     """
     if setup.option(PRESSURE_DIRECTION.name) != "automatic" or not follows_surface(setup, step):
         return None
     if _prestressed(step):
         return (
             "the pressure turns with the surface in the natural frequencies of this step, as that "
-            "of a fluid, the default. Versions up to 1.6.0 kept its direction, which gives other "
+            "of a fluid, the default. Versions up to 1.6.1 kept its direction, which gives other "
             "frequencies: too high for a thin pipe pressed from outside, whose first one reaches "
             "zero at three quarters of the load. options: {pressure_direction: follows_surface} "
             "states the choice, and fixed gives the earlier frequencies (ADR 0081)"
         )
     return (
         "the pressure turns with the surface in the load factors of this step, as that of a "
-        "fluid, the default of a buckling step. Versions up to 1.6.0 kept its "
+        "fluid, the default of a buckling step. Versions up to 1.6.1 kept its "
         "direction, which may give a higher factor: a third higher for a long thin pipe pressed "
         "from outside. options: {pressure_direction: follows_surface} states the choice, and "
         "fixed gives the earlier factors (ADR 0081)"

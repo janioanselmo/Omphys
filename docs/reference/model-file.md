@@ -1548,7 +1548,7 @@ physics:
 - `follows_surface` (the default): it turns with the surface, as the pressure of a fluid.
 - `fixed`: it keeps its direction, as a dead load. The factor and the frequencies may be too high for a wall under a
   fluid: a long thin pipe pressed from outside buckles, and its first frequency reaches zero, at `3 E' I / R³`, and
-  `fixed` gives `4 E' I / R³`. `omphys validate` and the run warn of it. Versions up to 1.6.0 had only this one.
+  `fixed` gives `4 E' I / R³`. `omphys validate` and the run warn of it. Versions up to 1.6.1 had only this one.
 
 Without the option (`automatic`) the pressure follows the surface, and the validation and the run say so in a note.
 
@@ -1737,7 +1737,7 @@ views:
 | `table` | `table`: `boundary_quantities`, `region_quantities`, `modes`, `modal_masses` or `probes` |
 
 A name that the results do not have is not an error of the model: the interface says it when the view is
-opened. Omphys 1.5.0 and older refuse a file with `views`; take the block out for them. 1.6.0 refuses
+opened. Omphys 1.5.0 and older refuse a file with `views`; take the block out for them. 1.6 refuses
 `pictures_per_second`.
 
 ## Output
