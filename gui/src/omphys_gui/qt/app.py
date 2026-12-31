@@ -50,7 +50,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         window.show_start()
     window.show()
-    recovery.Recovery(window, recovery.copies_folder()).start()
+    copies = recovery.copies_folder()
+    recovery.StudyRecovery(window, copies.with_name("unsaved-studies")).start()
+    recovery.Recovery(window, copies).start()  # its line comes first
 
     def tell_the_rest() -> None:
         offer_at_start(window, window.engine_settings, then=window.updates.start)

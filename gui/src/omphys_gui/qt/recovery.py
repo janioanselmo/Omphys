@@ -1,4 +1,4 @@
-"""A model not saved is not lost: the window keeps a copy, and offers it after a crash.
+"""A model or a study not saved is not lost: the window keeps a copy, and offers it after a crash.
 
 :mod:`omphys_gui.model.recovery` has the copies. Here a timer looks at the model once a second,
 which finds a change wherever it was made, and a thread writes: typing never waits for the disk.
@@ -7,6 +7,7 @@ which finds a change wherever it was made, and a thread writes: typing never wai
 from __future__ import annotations
 
 import contextlib
+import os
 import sys
 import time
 from collections.abc import Callable
@@ -218,11 +219,11 @@ class Recovery(QObject):
         instead_of : Left, optional
             A copy to remove once the new one is written.
         """
-        document = self._window.document
+        document = self._shown()
         if document is not self._document:
             self._document = document
             self._forget()
-        if not document.modified or document.untouched:
+        if document is None or not document.modified or document.untouched:
             self._forget()
             return
         moment = time.monotonic()
@@ -249,9 +250,7 @@ class Recovery(QObject):
         if not window.confirm_discard():
             return False
         window.set_document(left.document())
-        window.log.write(self.tr("Recovered {0}: it is not saved yet").format(_name(left)))
-        self.bar.remove(left)
-        self.look(now=True, instead_of=left)
+        self._recovered(left)
         return True
 
     def finish(self) -> None:
@@ -298,6 +297,15 @@ class Recovery(QObject):
             self._copies.discard(instead_of)
 
     # ------------------------------------------------------------------ parts
+    def _shown(self) -> ModelDocument | None:
+        """Return what this keeps the copies of."""
+        return self._window.document
+
+    def _recovered(self, left: Left) -> None:
+        self._window.log.write(self.tr("Recovered {0}: it is not saved yet").format(_name(left)))
+        self.bar.remove(left)
+        self.look(now=True, instead_of=left)
+
     def _receive(self, found: object) -> None:
         if isinstance(found, tuple):
             for left in found:
@@ -317,3 +325,29 @@ class Recovery(QObject):
             self._discarded.append(left)
         else:
             self._discarded.remove(left)
+
+
+class StudyRecovery(Recovery):
+    """Keeps a copy of the sensitivity study of a window while it is not saved.
+
+    A study is a file beside its model, and is shown only with it.
+    """
+
+    def _shown(self) -> ModelDocument | None:
+        return self._window.study_panel.study
+
+    def recover(self, left: Left) -> bool:
+        """Open a study that a crash left, as changed and not saved, with its model."""
+        window, study = self._window, left.document()
+        if not window.menuBar().isEnabled():  # a new version is about to open
+            return False
+        model = study.base_folder / str(study.value(("model",), ""))
+        shown = window.document.path
+        if shown is not None and os.path.realpath(shown) == os.path.realpath(model):
+            if not window.confirm_discard_study():
+                return False
+        elif not window.open_file(model):  # it asks about what is open, and says why not
+            return False
+        window.show_study(study)
+        self._recovered(left)
+        return True

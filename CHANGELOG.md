@@ -39,6 +39,7 @@ All notable changes to this project are documented here. The format follows
   result is right (ADR 0078, #731).
 - GUI: a model with changes not saved comes back after a crash: the next start offers to recover it. The copy stays on the
   computer, away from the user's file (#729).
+- GUI: a sensitivity study with changes not saved comes back after a crash too, with its model.
 - GUI: *Export...* writes the picture shown or the animation, plain or for a presentation, horizontal, square or vertical.
   The shade of a presentation only darkens the colours, and the bar shows by how much (#756).
 - GUI: the whole body of an axisymmetric result, cut open; slow motion for a mode shape; a camera that goes around a solid;
