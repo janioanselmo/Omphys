@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-31
+
 ### Added
 
 - Nine everyday examples made of Omphys's own shapes, with nothing to download: a tuning fork, a glockenspiel bar, a connecting
@@ -2094,7 +2096,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/janioanselmo/Omphys/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/janioanselmo/Omphys/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/janioanselmo/Omphys/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/janioanselmo/Omphys/compare/v1.3.0...v1.3.1
