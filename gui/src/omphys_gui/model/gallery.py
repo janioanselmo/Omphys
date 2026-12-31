@@ -268,6 +268,13 @@ GALLERY: Mapping[str, Example] = {
         Level.FURTHER,
         26.6,
     ),
+    "electroporation_tumor": Example(
+        later("Electroporation of a tumor"),
+        later("What voltage between two plates opens the cells of a tumor under the skin?"),
+        (_BIOLOGY, _ELECTRICITY),
+        Level.FURTHER,
+        276.3,
+    ),
     "electroporation_needles": Example(
         later("Electroporation with needles"),
         later("Voltage between two needles opens the cells of a tissue, most of all beside them."),
