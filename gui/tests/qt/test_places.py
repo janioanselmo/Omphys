@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMenu
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.run import EngineSettings
@@ -134,3 +134,37 @@ def test_the_text_of_the_model_stays_open_in_the_results(window: MainWindow) -> 
     window.tabs.setCurrentWidget(window.yaml_editor)
     window.go_to_step(Step.RESULTS)
     assert window.yaml_editor.isVisible()
+
+
+# ------------------------------------------------------------------ open recent
+def test_the_last_models_are_in_the_file_menu(window: MainWindow, tmp_path: Path) -> None:
+    first = window.document.path
+    assert first is not None
+    other = tmp_path / "other" / "fins & tube.yaml"
+    other.parent.mkdir()
+    other.write_text("schema_version: 1\nname: fins & tube\n", encoding="utf-8")
+    assert window.open_file(other)
+    file_menu = window.recent_menu.parentWidget()
+    assert isinstance(file_menu, QMenu)
+    file_menu.aboutToShow.emit()  # as when it opens
+    newest, before = window.recent_menu.actions()
+    assert newest.text().startswith("&1  fins && tube   (") and newest.toolTip() == str(other)
+    assert before.text().startswith("&2  heated_plate")
+    before.trigger()
+    assert window.document.path == first
+    first.unlink()
+    file_menu.aboutToShow.emit()
+    window.recent_menu.actions()[0].trigger()
+    assert "Cannot open" in window.errors[0]  # type: ignore[attr-defined]
+
+
+def test_without_a_model_opened_before_there_is_nothing_to_open_again(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = str(tmp_path / "empty.ini")
+    monkeypatch.setattr(
+        main_window, "QSettings", lambda: QSettings(file, QSettings.Format.IniFormat)
+    )
+    main = MainWindow(load_schema=False, live_validation=False, render_3d=False)
+    qtbot.addWidget(main)
+    assert not main.recent_menu.menuAction().isEnabled()

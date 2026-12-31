@@ -1923,5 +1923,6 @@
   "Show the settings": "Mostrar os ajustes",
   "Fold the settings": "Recolher os ajustes",
   "This model has no axis {0}: clear this value.": "Este modelo não tem o eixo {0}: apague este valor.",
-  "Lowest {0}{2} · Highest {1}{2}": "Menor {0}{2} · Maior {1}{2}"
+  "Lowest {0}{2} · Highest {1}{2}": "Menor {0}{2} · Maior {1}{2}",
+  "Open &recent": "Abrir r&ecente"
 }

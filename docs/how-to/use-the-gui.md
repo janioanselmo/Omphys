@@ -16,7 +16,7 @@ What it does now:
 - **keeps a copy of the changes not saved**, and offers it after a crash
   (see [After a crash](#after-a-crash));
 - **starts** with a page that offers a new model by its space, a file, four examples that run and
-  the models opened last (*File → Start page* comes back to it);
+  the models opened last, which are also in *File → Open recent* (*File → Start page* comes back to it);
 - makes a complete model from **three questions** (the wide card of the start page): what you want
   to know (how hot a part gets, how much it bends, how much current flows), its shape (a bar, a
   round rod, a pipe) and its material. The model comes ready to run; its sizes and values have

@@ -1514,6 +1514,18 @@ class MainWindow(QMainWindow):
         self.addDockWidget(area, dock)
         return dock
 
+    def _fill_recent(self) -> None:
+        """List the models opened last in the menu, without looking for their files."""
+        self.recent_menu.clear()
+        files = _recent_files()
+        for number, (file, name) in enumerate(files, start=1):
+            folder = "/".join(file.parent.parts[-2:])
+            text = f"{name}   ({folder})".replace("&", "&&")
+            action = self.recent_menu.addAction(f"&{number}  {text}")
+            action.setToolTip(str(file))
+            action.triggered.connect(lambda _checked=False, file=file: self.open_file(file))
+        self.recent_menu.menuAction().setEnabled(bool(files))
+
     def _make_menus(self) -> None:
         in_bar: list[QAction] = []
         file_menu = self.menuBar().addMenu(self.tr("&File"))
@@ -1530,6 +1542,11 @@ class MainWindow(QMainWindow):
             action.setShortcut(shortcut)
             action.triggered.connect(lambda _checked=False, slot=slot: slot())
             file_menu.addAction(action)
+            if drawing == "open":
+                self.recent_menu = file_menu.addMenu(self.tr("Open &recent"))
+        file_menu.aboutToShow.connect(self._fill_recent)
+        self.recent_menu.setToolTipsVisible(True)
+        self._fill_recent()
         self.start_action = QAction(self.tr("S&tart page"), self)
         self.start_action.setToolTip(
             self.tr(
