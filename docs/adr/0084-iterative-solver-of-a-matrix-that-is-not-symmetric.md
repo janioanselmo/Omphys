@@ -89,6 +89,10 @@ On a mesh of 46 691 unknowns the rotating velocity took 11 iterations. Six symme
 P2, a species, a `pde`, a partition with $K$ = 1, periodic sides) gave the iterations and the
 differences they had before.
 
+In 3D, heat carried across a cube with 51 919 unknowns (cell Péclet number 1.2): 450 MB against 758 MB
+with the direct solver, the whole run in 97 s against 76 s (a busy machine, an indication only), and
+the temperature compared in the middle equal to ten digits.
+
 Tests: `test_nonsymmetric_solver.py` (core), `test_species_iterative.py`, `test_pde_iterative.py`, with
 one and two processes.
 
