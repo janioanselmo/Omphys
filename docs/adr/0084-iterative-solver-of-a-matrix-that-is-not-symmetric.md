@@ -1,6 +1,6 @@
 # ADR 0084: `linear_solver: iterative` with a matrix that is not symmetric
 
-- **Status:** Proposed (2026-12-30)
+- **Status:** Accepted (2026-12-31, by the author)
 - **Date:** 2026-12-30
 - **Ticket:** `ITERATIVE_NONSYMMETRIC`
 - **Relates to:** ADR 0077 (iterative solver of a flow), ADR 0070 (partition), ADR 0040 (advection),
