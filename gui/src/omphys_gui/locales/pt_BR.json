@@ -1485,7 +1485,6 @@
   "Update the engine to the same version too.": "Atualize também o motor para a mesma versão.",
   "What is new": "Novidades",
   "Which boundary each side of the shape is. A side without a name is left alone.": "Qual contorno é cada lado da forma. Um lado sem nome fica livre.",
-  "Why the model cannot run": "Por que o modelo não pode rodar",
   "Yes, check": "Sim, procurar",
   "You have the latest version, Omphys {0}.": "Você tem a última versão, o Omphys {0}.",
   "Install the new version beside this one. When it opens, it offers to remove this one.": "Instale a versão nova ao lado desta. Ao abrir, ela oferece remover esta.",
@@ -1581,7 +1580,6 @@
   "The smallest details would need more cells than this level allows: they may be poorly resolved.": "Os menores detalhes pediriam mais células do que este nível permite: podem ficar mal representados.",
   "Compare a result with that of a finer mesh to trust it.": "Para confiar num resultado, compare com o de uma malha mais fina.",
   "⚠ These sizes ask for about {0} cells. The computer may not take them: check the size and its unit.": "⚠ Esses tamanhos pedem cerca de {0} células. O computador pode não dar conta: confira o tamanho e a unidade.",
-  "The mesh comes ready from the file.": "A malha vem pronta do arquivo.",
   "About {0} cells, with the sizes of the settings.": "Cerca de {0} células, com os tamanhos dos ajustes.",
   "The cells have the sizes of the settings.": "As células têm os tamanhos dos ajustes.",
   "Omphys chooses the sizes from the shape. It does not know what happens inside: compare with a finer level.": "O Omphys escolhe os tamanhos pela forma. Ele não sabe o que acontece lá dentro: compare com um nível mais fino.",
@@ -1838,5 +1836,16 @@
   "the room at the top must be from {0} to {1}": "o espaço no alto deve ser de {0} a {1}",
   "the camera cannot turn so far or so slowly": "a câmera não pode girar tanto nem tão devagar",
   "only the presentation look turns around the body": "só o visual de apresentação gira em volta do corpo",
-  "only a solid can be seen from around it": "só um sólido pode ser visto girando em volta"
+  "only a solid can be seen from around it": "só um sólido pode ser visto girando em volta",
+  "The model is ready": "O modelo está pronto",
+  "This example is complete: just run it. Omphys asks where to save it, makes the mesh and shows the result.": "Este exemplo está completo: é só rodar. O Omphys pergunta onde salvar, gera a malha e mostra o resultado.",
+  "nothing to do here: the mesh is made by itself when you run": "nada a fazer aqui: a malha é gerada sozinha ao rodar",
+  "The mesh is made by itself when you run.": "A malha é gerada sozinha ao rodar.",
+  "Nothing to do here: the mesh is made by itself when you run.": "Nada a fazer aqui: a malha é gerada sozinha ao rodar.",
+  "Nothing to do here: the mesh comes ready from the file.": "Nada a fazer aqui: a malha vem pronta do arquivo.",
+  "Before the model can run": "Antes de o modelo rodar",
+  "What is the region \"{0}\" made of?": "De que material é a região \"{0}\"?",
+  " ({0} of {1})": " ({0} de {1})",
+  "Material of {0}: {1}": "Material de {0}: {1}",
+  "Omphys asks first what each part is made of.": "O Omphys pergunta antes de que material é cada parte."
 }

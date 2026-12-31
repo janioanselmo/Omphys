@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections import deque
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
@@ -103,9 +103,9 @@ from omphys_gui.model.geometry import (
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.icons import node_icon
 from omphys_gui.model.language import later, tr
-from omphys_gui.model.library import library_folders, library_materials
+from omphys_gui.model.library import library_folders, library_materials, that_have
 from omphys_gui.model.messages import in_language, translated
-from omphys_gui.model.missing import explained
+from omphys_gui.model.missing import explained, without_material
 from omphys_gui.model.names import NAME_RULE, file_name, is_name, names_it
 from omphys_gui.model.nodes import Offer
 from omphys_gui.model.outline import OutlineNode, find, outline, words_of
@@ -159,6 +159,7 @@ from omphys_gui.qt.panels import (
     severity_colour,
     with_file_name,
 )
+from omphys_gui.qt.ready_bar import ReadyBar
 from omphys_gui.qt.report import ReportMaker
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
 from omphys_gui.qt.saved_views import SavedViews
@@ -320,6 +321,8 @@ class MainWindow(QMainWindow):
         self._preview_problems: PreviewOutcome | None = None
         self._checked: tuple[Finding, ...] = ()
         self._graphics_logged = False
+        self._ready = ""
+        """What to say of a model that came complete, until it runs."""
         self._holding = False
         self._held: list[QWidget | QAction] = []
         self._leaving = False
@@ -447,11 +450,14 @@ class MainWindow(QMainWindow):
             updating=self.updating,
             busy=lambda: self.engine_setup.working,
         )
+        self.ready_bar = ReadyBar(self)
+        self.ready_bar.run_requested.connect(self.run_model)
         middle = QWidget(self)
         over = QVBoxLayout(middle)
         over.setContentsMargins(0, 0, 0, 0)
         over.setSpacing(0)
         over.addWidget(self.update_bar)
+        over.addWidget(self.ready_bar)
         over.addWidget(self._pages, 1)
         self.setCentralWidget(middle)
 
@@ -657,6 +663,7 @@ class MainWindow(QMainWindow):
             self.form.mark(findings)
         self._show_builder()
         self._show_run_state()
+        self._show_ready()
 
     def _show_sweep_size(self) -> None:
         """Tell the sweep's editor what the latest check found: its size and values."""
@@ -782,7 +789,25 @@ class MainWindow(QMainWindow):
             return False
         self.set_document(document)
         self.log.write(self.tr("Opened the example {0}").format(name))
+        self._say_ready(
+            self.tr(
+                "This example is complete: just run it. Omphys asks where to save it, makes the "
+                "mesh and shows the result."
+            )
+        )
         return True
+
+    def _say_ready(self, text: str) -> None:
+        """Say that the model came complete, until it runs or another takes its place."""
+        self._ready = text
+        self._show_ready()
+
+    def _show_ready(self) -> None:
+        """Show it while it is true: with something missing or wrong, the foot says what."""
+        ready = not self.at_start and all(
+            item.severity not in (Severity.ERROR, Severity.MISSING) for item in self._findings
+        )
+        self.ready_bar.say(self._ready if ready else "")
 
     # ------------------------------------------------------------------ start page
     @property
@@ -808,6 +833,7 @@ class MainWindow(QMainWindow):
         for part in self._hidden_at_start:
             part.hide()
         self.footer.hide()
+        self.ready_bar.hide()
         self.statusBar().clearMessage()
         self._pages.setCurrentWidget(page)
         self.setWindowTitle("Omphys")
@@ -831,6 +857,7 @@ class MainWindow(QMainWindow):
         for part in self._hidden_at_start:
             part.show()
         self.footer.show()
+        self._show_ready()
         self._update_title()
         self.tree.setFocus(Qt.FocusReason.OtherFocusReason)
 
@@ -881,6 +908,7 @@ class MainWindow(QMainWindow):
     def set_document(self, document: ModelDocument) -> None:
         """Show another model (and no longer the results of the one before)."""
         self._document = document
+        self._say_ready("")
         self.view.stop_drawing()
         self._run_broke = False
         self.results_view.clear()
@@ -2121,8 +2149,31 @@ class MainWindow(QMainWindow):
         dialog = SearchDialog(entries, self)
         return dialog.chosen() if dialog.exec() == QDialog.DialogCode.Accepted else None
 
-    def ask_library_material(self) -> str | None:
-        """Ask for a material of the library (a dialog; tests replace it)."""
+    def _ask_materials(self) -> bool:
+        """Ask the material of each region that has none; whether every one was chosen."""
+        asked = without_material(self._findings, self._document.data)
+        for place, (region, needs) in enumerate(asked.items(), start=1):
+            question = self.tr('What is the region "{0}" made of?').format(region)
+            if len(asked) > 1:
+                question += self.tr(" ({0} of {1})").format(place, len(asked))
+            library = self.ask_library_material(question, needs)
+            if not library or not self._build(
+                partial(nodes.give_material, self._document, library, region),
+                self.tr("Material of {0}: {1}").format(region, library),
+            ):
+                return False
+        return bool(asked)
+
+    def ask_library_material(self, question: str = "", needs: Collection[str] = ()) -> str | None:
+        """Ask for a material of the library (a dialog; tests replace it).
+
+        Parameters
+        ----------
+        question : str, optional
+            What it is for, said on top.
+        needs : collection of str, optional
+            The properties that it must have: the others are left out.
+        """
         materials = library_materials(self._document.base_folder)
         if not materials:
             folders = "\n".join(map(str, library_folders(self._document.base_folder)))
@@ -2132,7 +2183,7 @@ class MainWindow(QMainWindow):
                 )
             )
             return None
-        dialog = MaterialDialog(materials, self)
+        dialog = MaterialDialog(that_have(materials, needs), self, question)
         return dialog.chosen() if dialog.exec() == QDialog.DialogCode.Accepted else None
 
     def ask_region_name(self, default: str, operation: str) -> str | None:
@@ -2638,16 +2689,25 @@ class MainWindow(QMainWindow):
         if self.running:
             return None
         self._flush_text()
-        result = self._result
-        if result is None or self._result_generation != self._generation:  # edits not checked
-            from omphys_gui.model.validation import validate
-
-            result = validate(self._document.text, self._document.base_folder)
-            self._validated(self._generation, result)
+        result = self._check_now()
+        if without_material(self._findings, self._document.data):
+            if not self._ask_materials():
+                return None  # given up: the user knows why it does not run
+            result = self._check_now()
         if not result.ok:
             self._bring(self.problems_dock)
             self.report_error(self._refusal(result))
             return None
+        return result
+
+    def _check_now(self) -> ValidationResult:
+        """Return the check of the model as it is, made here if the last edits had none."""
+        result = self._result
+        if result is None or self._result_generation != self._generation:
+            from omphys_gui.model.validation import validate
+
+            result = validate(self._document.text, self._document.base_folder)
+            self._validated(self._generation, result)
         return result
 
     def _refusal(self, result: ValidationResult | None) -> str:
@@ -2664,7 +2724,9 @@ class MainWindow(QMainWindow):
     def _show_run_state(self) -> None:
         """Say in the empty view of the results whether the model runs, or why it cannot."""
         ours = self._run_document is self._document
-        refusal = self._refusal(self._result)
+        refusal, first = self._refusal(self._result), ""
+        if refusal and without_material(self._findings, self._document.data):
+            refusal, first = "", self.tr("Omphys asks first what each part is made of.")
         if self.running and not ours:
             refusal = self.tr("Another model is running: wait for it to end, or stop it.")
         self.results_view.nothing.show_state(
@@ -2672,6 +2734,7 @@ class MainWindow(QMainWindow):
             progress=self.run_label.text(),
             refusal=refusal,
             failed=self._run_broke,
+            first=first,
         )
 
     def _start(
@@ -2719,6 +2782,7 @@ class MainWindow(QMainWindow):
         self.progress_bar.setVisible(True)
         self.run_label.setText(self.tr("starting the engine..."))
         self._run_broke = False
+        self._say_ready("")
         self._show_run_state()
         return True
 

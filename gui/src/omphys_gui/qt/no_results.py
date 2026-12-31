@@ -33,7 +33,7 @@ class NoResults(QWidget):
         self.title.setFont(font)
         self.text = QLabel(self)
         self.reason = QLabel(self)
-        self.reason.setAccessibleName(self.tr("Why the model cannot run"))
+        self.reason.setAccessibleName(self.tr("Before the model can run"))
         for label in (self.title, self.text, self.reason):
             label.setTextFormat(Qt.TextFormat.PlainText)
             label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -62,7 +62,13 @@ class NoResults(QWidget):
         self.show_state()
 
     def show_state(
-        self, *, running: bool = False, progress: str = "", refusal: str = "", failed: bool = False
+        self,
+        *,
+        running: bool = False,
+        progress: str = "",
+        refusal: str = "",
+        failed: bool = False,
+        first: str = "",
     ) -> None:
         """Say how things are.
 
@@ -76,6 +82,8 @@ class NoResults(QWidget):
             Why the model cannot run as it is; the button is then turned off.
         failed : bool, optional
             Whether the last run ended with an error.
+        first : str, optional
+            What the button asks before the run; it is not turned off by that.
         """
         if running:
             self.title.setText(self.tr("The model is running"))
@@ -94,9 +102,9 @@ class NoResults(QWidget):
             self.title.setFocus(Qt.FocusReason.OtherFocusReason)  # not on to a field of the form
         self.run_button.setVisible(not running)
         self.run_button.setEnabled(not refusal)
-        self.reason.setText(refusal)
-        self.reason.setVisible(bool(refusal) and not running)
-        tip = refusal or self.tr("Run the model (F5)")
+        self.reason.setText(refusal or first)
+        self.reason.setVisible(bool(refusal or first) and not running)
+        tip = refusal or first or self.tr("Run the model (F5)")
         self.run_button.setToolTip(tip)
         self.run_button.setAccessibleDescription(tip)
 

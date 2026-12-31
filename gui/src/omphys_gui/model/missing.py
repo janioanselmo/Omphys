@@ -38,7 +38,7 @@ _TASKS: Mapping[KeyPath, str] = {
 }
 """What to do about the sections of a model file; for any other key, fill it in."""
 
-_NO_MATERIAL = re.compile(r"region ([\w.-]+) has no material")
+_NO_MATERIAL = re.compile(r"region ([\w.-]+) has no material(?: \((?:needs|.*? reads) ([^)]*)\))?")
 
 
 def explained(
@@ -79,6 +79,42 @@ def explained(
             else:
                 found[key] = new
     return by_rank(found.values())
+
+
+def without_material(findings: Sequence[Finding], data: Any) -> dict[str, frozenset[str]]:
+    """Return the regions to ask the material of before a run, with the properties each needs.
+
+    Parameters
+    ----------
+    findings : sequence of Finding
+        What the check found, :func:`explained`.
+    data : Any
+        The model that was checked.
+
+    Returns
+    -------
+    dict of str to frozenset of str
+        In the order of the model; empty while something is wrong, or the geometry is not
+        complete: that comes first. A model without a physics is asked about every region that
+        has no material, and nothing is known yet of what each needs.
+    """
+    missing = [item for item in findings if item.severity is Severity.MISSING]
+    if any(item.severity is Severity.ERROR for item in findings) or any(
+        item.path[:1] == ("geometry",) for item in missing
+    ):
+        return {}
+    needs: dict[str, frozenset[str]] = {}
+    for item in missing:
+        if item.path != ("materials",):
+            continue
+        for region, properties in _NO_MATERIAL.findall(item.detail):
+            asked = frozenset(re.findall(r"\w+", properties)) - {"none"}
+            needs[region] = needs.get(region, frozenset()) | asked
+    regions = _value(data, ("geometry", "regions"))
+    declared = [str(name) for name in regions] if isinstance(regions, Sequence) else []
+    if any(item.path == ("physics",) for item in missing):
+        needs |= {name: frozenset() for name in declared if name not in _with_material(data)}
+    return {name: needs[name] for name in declared if name in needs}
 
 
 def _explain(

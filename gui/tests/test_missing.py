@@ -11,7 +11,7 @@ import pytest
 from ruamel.yaml import YAML
 
 from omphys_gui.model.document import NEW_MODEL, KeyPath
-from omphys_gui.model.missing import explained
+from omphys_gui.model.missing import explained, without_material
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.validation import Finding, Severity, ValidationResult, validate
 
@@ -180,3 +180,19 @@ def _places(value: Any, path: KeyPath = ()) -> list[KeyPath]:
     else:
         items = list(enumerate(value)) if isinstance(value, list) else []
     return [p for key, inner in items for p in ((*path, key), *_places(inner, (*path, key)))]
+
+
+def test_the_materials_to_ask_for_and_what_each_must_have(
+    index: SchemaIndex, examples: Path
+) -> None:
+    folder = examples / "multiphysics" / "thermal_stress_bar"
+    data = _read(folder / "model.yaml")
+    data["materials"] = {}
+    _, found = _check(index, data, folder)
+    asked = without_material(found, data)
+    assert list(asked) == ["bar"]
+    assert asked["bar"] >= {"thermal_conductivity", "youngs_modulus", "poissons_ratio"}
+    shape = Finding(Severity.MISSING, "Add a shape", ("geometry", "source"))
+    assert not without_material((*found, shape), data), "the geometry comes first"
+    wrong = Finding(Severity.ERROR, "2 kg is not a length", ("mesh", "max_size"))
+    assert not without_material((wrong, *found), data), "and so does what is wrong"

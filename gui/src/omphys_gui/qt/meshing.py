@@ -13,6 +13,7 @@ from omphys_gui.model.geometry import PreviewOutcome, run_preview
 from omphys_gui.model.meshing import BY_HAND, MeshFacts, choice, choose, first_size
 from omphys_gui.model.messages import in_language
 from omphys_gui.model.steps import Step
+from omphys_gui.model.validation import Severity
 from omphys_gui.qt.mesh_bar import MeshBar
 from omphys_gui.qt.numbers import counted
 from omphys_gui.qt.workers import LatestTask
@@ -93,6 +94,10 @@ class Meshing(QObject):
             self.facts,
             busy=self._process is not None,
             seen=self.seen,
+            wrong=any(
+                item.path[:1] == ("mesh",) and item.severity in (Severity.ERROR, Severity.MISSING)
+                for item in self._window.findings
+            ),
         )
 
     def changed(self) -> None:

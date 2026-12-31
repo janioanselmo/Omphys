@@ -7,7 +7,7 @@ folder, then those that come with Omphys (``material_search_folders`` of
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -130,6 +130,14 @@ def search_materials(
             text,
         )
     )
+
+
+def that_have(
+    materials: Sequence[LibraryMaterial], properties: Collection[str]
+) -> tuple[LibraryMaterial, ...]:
+    """Return the materials with every property of some; all of them if none has."""
+    found = tuple(m for m in materials if {name for name, _, _ in m.properties} >= {*properties})
+    return found or tuple(materials)
 
 
 def library_folders(base_folder: Path) -> tuple[Path, ...]:

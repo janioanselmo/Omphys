@@ -20,7 +20,7 @@ What it does now:
 - has a **gallery of examples** (*See all the examples* on the start page, or *File → Examples*):
   each with the picture of its result, its subject, its level and how long its first run took on the
   computer where it was measured. A click opens it as a new model, so the example itself never
-  changes. The pictures of bodies of revolution show the whole body; the results view shows the
+  changes; a line over the model says that it is complete, with the button that runs it. The pictures of bodies of revolution show the whole body; the results view shows the
   half section that is solved;
 - leads through the model in **six steps**, each with a sign of what it still lacks
   (see [The window](#the-window));
@@ -46,7 +46,8 @@ What it does now:
   physics*, *Fill in "Boundaries"*); its tooltip has the words of `omphys validate`.
   What only building the geometry finds (a CAD solid that is not in the file, a selector that
   takes no face) appears there too, once the 3D view was updated;
-- **runs the model in the engine** (*Run → Run model*, F5): the model must have no error and lack nothing;
+- **runs the model in the engine** (*Run → Run model*, F5): the model must have no error and lack nothing
+  (a material that is missing is asked for on the spot);
   a changed model is saved first; `omphys run` (or `omphys sweep`, for a model with a
   `sweep:` block) `--progress jsonl` starts as a separate process, natively, in the `Omphys`
   WSL distribution or in Docker; the status bar shows the phase (meshing, step, time,
@@ -77,8 +78,8 @@ The steps are in the bar under the actions: **Geometry, Materials, Physics, Mesh
 | Sign of a step | What it says |
 | --- | --- |
 | a number | so many things are wrong or missing in it |
-| – | nothing was filled in and it runs with the default values, or nothing was run yet |
-| ✓ | filled in and accepted by the check; in *Results*, there are results to see |
+| – | nothing was filled in and nothing is asked for, or nothing was run yet |
+| ✓ | filled in and accepted by the check; in *Mesh*, also when you leave it as it is, for the mesh is made by itself when you run; in *Results*, there are results to see |
 | … | the check is running |
 
 The **tree** on the left shows the sections of the step you are in, with buttons for what goes there.
@@ -140,6 +141,9 @@ one, whose form asks for the values that the physics reads. The library is liste
 in the box on top to find a material by its name, in English or in the language of the window. The
 line *For* says what each one has the properties for, such as heat or flow. Every region needs one material.
 
+If you run a model with a region that has no material, the same list opens and asks what the region is made of, with only the
+materials that have the properties the physics reads. The run goes on when you choose, if nothing else is missing.
+
 (guide-physics)=
 ### Step 3: Physics
 
@@ -156,6 +160,8 @@ A boundary without a condition is insulated or free, as each physics says in its
 
 (guide-mesh)=
 ### Step 4: Mesh
+
+**There is nothing you must do here:** the mesh is made by itself when you run. Come to this step to see it, or to make it finer.
 
 The body is cut into small cells, where the solution is calculated. Above the view, choose how
 fine: *Coarse*, *Normal*, *Fine* or *Very fine*. Omphys takes the sizes from the shape, smaller in thin parts

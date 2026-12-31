@@ -928,6 +928,18 @@ def add_material(document: ModelDocument, library: str = "") -> KeyPath:
     return _add(document, MATERIALS, library.rsplit("/", 1)[-1] or "material", entry)
 
 
+def give_material(document: ModelDocument, library: str, region: str) -> KeyPath:
+    """Make a region of a material of the library, which other regions may be of already."""
+    for name in _names(document.data, MATERIALS):
+        entry = _entry(document.data, MATERIALS, name)
+        if entry.get("library") == library:
+            path: KeyPath = (*MATERIALS, name)
+            document.set_value((*path, "regions"), flow([*_listed(entry.get("regions")), region]))
+            return path
+    entry = CommentedMap({"library": library, "regions": region})
+    return _add(document, MATERIALS, library.rsplit("/", 1)[-1], entry)
+
+
 def add_physics(document: ModelDocument, kind: str) -> KeyPath:
     """Add a physics, named after its type, on every region.
 
