@@ -43,6 +43,9 @@ INTERFACE = "Omphys GUI"
 
 UNINSTALLER = "Uninstall-Omphys-GUI.exe"
 
+_NEEDS_ADMINISTRATOR = 740
+"""ERROR_ELEVATION_REQUIRED, of Windows."""
+
 _UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
 _OF_THE_INSTALLER = ("menu/", "share/omphys/", "share/licenses/", "conda-meta/", "pkgs/", "tmp/")
 _AT_THE_TOP = frozenset(
@@ -527,9 +530,18 @@ def remove_interface(
 
 def start_uninstaller(program: Path) -> None:
     """Start an uninstaller without questions; it goes on by itself."""
-    # As Explorer does: Windows asks for an administrator if the program is for all users.
-    if sys.platform == "win32":
-        os.startfile(program, arguments="/S", cwd=tempfile.gettempdir())
+    if sys.platform != "win32":
+        return
+    folder = tempfile.gettempdir()
+    # Not startfile at first: it makes the process stopped and lets it go later, so one started by
+    # a program that is killed in between never runs, and holds its folder until Windows restarts.
+    try:
+        subprocess.Popen([program, "/S"], cwd=folder, close_fds=True)
+    except OSError as error:
+        if error.winerror != _NEEDS_ADMINISTRATOR:
+            raise
+        # As Explorer does: Windows asks for an administrator, as the program is for all users.
+        os.startfile(program, arguments="/S", cwd=folder)
 
 
 # ------------------------------------------------------------------ copies
