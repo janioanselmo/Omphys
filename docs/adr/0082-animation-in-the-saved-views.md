@@ -1,6 +1,6 @@
 # ADR 0082: A saved view also keeps how fast it plays
 
-- **Status:** Proposed
+- **Status:** Accepted (by the author, 2026-12-31)
 - **Date:** 2026-12-30
 - **Ticket:** `STABLE_RELEASE` (1.7: cuts and animation in the saved views)
 - **Relates to:** ADR 0076 (saved views), ADR 0056 (versions of the schema)
