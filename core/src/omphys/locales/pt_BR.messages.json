@@ -1274,5 +1274,14 @@
   "the adaptive time step hardly moves at t = {0} s: of the last {1} attempts, {2} were rejected by the error estimate and {3} failed to solve, and at this pace the {4} s left take about {5} more attempts": "o passo de tempo adaptativo quase não avança em t = {0} s: das últimas {1} tentativas, {2} foram rejeitadas pelo erro estimado e {3} falharam na solução, e nesse ritmo os {4} s que faltam levam cerca de {5} tentativas",
   "The run goes on": "A rodada continua",
   "Look for data or a rate that change abruptly there": "Procure dados ou uma taxa que mudam de repente ali",
-  "or give a larger tolerance, or a min_step, below which the run stops": "ou dê uma tolerância maior, ou um min_step, abaixo do qual a rodada para"
+  "or give a larger tolerance, or a min_step, below which the run stops": "ou dê uma tolerância maior, ou um min_step, abaixo do qual a rodada para",
+  "Newton's method stopped too soon: its last step was tiny, but the residual of the equations fell only from {0} to {1}": "o método de Newton parou cedo demais: o último passo dele foi minúsculo, mas o resíduo das equações só caiu de {0} para {1}",
+  "Newton's method stopped too soon at t = {0} s: its last step was tiny, but the residual of the equations fell only from {1} to {2}": "o método de Newton parou cedo demais em t = {0} s: o último passo dele foi minúsculo, mas o resíduo das equações só caiu de {1} para {2}",
+  "The field hardly changes any more, but fluxes and balances may be wrong": "O campo quase não muda mais, mas fluxos e balanços podem estar errados",
+  "Look for a source, a property or a rate that changes almost at once within a very narrow range of the field": "Procure uma fonte, uma propriedade ou uma taxa que muda quase de uma vez numa faixa muito estreita do campo",
+  "make that change more gradual, and compare the results": "torne essa mudança mais gradual e compare os resultados",
+  "Newton's method did not solve the equations: no step lowered their residual, which went only from {0} to {1}, and the field stayed about where it was": "o método de Newton não resolveu as equações: nenhum passo diminuiu o resíduo delas, que só foi de {0} para {1}, e o campo ficou mais ou menos onde estava",
+  "Newton's method did not solve the equations at t = {0} s: no step lowered their residual, which went only from {1} to {2}, and the field stayed about where it was": "o método de Newton não resolveu as equações em t = {0} s: nenhum passo diminuiu o resíduo delas, que só foi de {1} para {2}, e o campo ficou mais ou menos onde estava",
+  "The results from there on are not to be trusted": "Não confie nos resultados dali em diante",
+  "Try a smaller time step, a closer initial value or a finer mesh, and look for a source, a property or a rate that takes huge values": "Tente um passo de tempo menor, um valor inicial mais próximo ou uma malha mais fina, e procure uma fonte, uma propriedade ou uma taxa que assume valores enormes"
 }

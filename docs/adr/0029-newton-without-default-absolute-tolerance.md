@@ -83,3 +83,37 @@ Measured, against the direct solver at a tight tolerance: one relative error at 
 `relative_tolerance` from 1e-8 to 1e-15 (conjugate gradients, GMRES, field split); a nonlinear
 problem started on its solution stays there. Fields small only next to an absolute level, such as a
 warming of 1e-6 K at 300 K, are still bounded by `relative_tolerance` times that level.
+
+## Addendum: a step that is small before the residual is (2026-12-31)
+
+The step test accepts a solve whose residual hardly fell. Ticket `NEWTON_SMALL_STEP_ACCEPTED` asked
+whether such a solution is wrong. Each solve was followed by eight more iterations, whole, with the
+direct solver, and its residual compared with the round-off of the terms it adds up,
+`2.2e-16 ‖ Σⱼ |Jᵢⱼ| |uⱼ| ‖`:
+
+- **At round-off, whatever the fall.** The slab whose sink is `exp(-dose)`, with the dose negative
+  between the nodes, stops at 1.4e4 from 2.9e4. Its Jacobian is so large that this is 1e-5 of the
+  round-off, and eight more iterations move the field by less than 1e-8.
+- **Too early.** A sink that switches within a width of 1e-6 K or less at 310 K (a tanh) stops at
+  2.0e2 from 2.1e4, 3e3 to 4e6 times the round-off. One step of Newton's method crosses the switch
+  and is below 1e-8 of the field, which is right to 6e-8; the balance is not.
+
+- **Not solved at all.** The first slab with a fixed step of 5 s: at 55 s the residual is 2.4e125,
+  the line search fails on a step of 1e100 times the field, and PETSc still gives the reason of a
+  small step. No iteration was made, and the field stays at the previous instant. The warning says
+  that the results from there on are not to be trusted. Whether such a solve should fail
+  instead is open.
+
+A line search that cuts the step does not cause this: PETSc compares the whole step.
+
+**Decision.** A solve ended by its step warns, once in each step of a study, if the residual fell
+by less than `POOR_DECREASE` (1e-4) and is above `1e-13 ‖ Σⱼ |Jᵢⱼ| |uⱼ| ‖`, the limit that coupled
+groups already use for their rows. Nothing else changes: not the iterates, the tolerances or the
+result. It costs something only for a residual that hardly fell, as in each
+time step of a steady state: the diagonal of the matrix, and all of it only if that is not enough. With `adaptive`,
+the warning waits until the time step is accepted. Coupled groups and flows are left out, because
+they check every row and fail.
+
+Rejected for the solves that are only early: an error, or a refused time step, because the field is right to 1e-8 and such runs work
+today; the fall of the residual alone, which would warn at round-off; one more iteration, which
+would change results (it may be worth a decision of its own).

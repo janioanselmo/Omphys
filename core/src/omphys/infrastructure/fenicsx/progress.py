@@ -77,22 +77,22 @@ def emit(event: str, **data: Any) -> None:
         reporter.emit(event, {**scoped, **data})
 
 
-def warn_once(message: str | None) -> None:
+def warn_once(message: str | None, about: str = "") -> None:
     """Warn now, while the run goes on, of something that may be worth stopping it for.
 
-    Once in each step of a study, whatever its physics and however often it is solved again on
-    other meshes; nothing with ``None``. The warning is a Python one, which the terminal shows and
-    which becomes a ``warning`` event, from the first process only. :func:`warned` gives them all
-    to the notes of the run.
+    Once in each step of a study for each thing it is ``about``, whatever its physics and however
+    often it is solved again on other meshes; nothing with ``None``. The warning is a Python one,
+    which the terminal shows and which becomes a ``warning`` event, from the first process only.
+    :func:`warned` gives them all to the notes of the run.
     """
     said = _warned.get()
     if message is None or said is None:
         return
     study, number = _fields.get().get("study"), _fields.get().get("step")
-    if (study, number) in said:
+    if (study, number, about) in said:
         return
     text = f"study {study}, step {number}: {message}"
-    said[study, number] = text
+    said[study, number, about] = text
     from mpi4py import MPI
 
     if MPI.COMM_WORLD.rank == 0:

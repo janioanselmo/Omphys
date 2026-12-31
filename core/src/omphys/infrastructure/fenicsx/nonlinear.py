@@ -157,7 +157,7 @@ from omphys.infrastructure.fenicsx.not_finite import (
     rows_not_finite,
     said_of,
 )
-from omphys.infrastructure.fenicsx.progress import monitor_newton
+from omphys.infrastructure.fenicsx.progress import monitor_newton, warn_once
 
 
 class NewtonFailedError(SimulationError):
@@ -226,6 +226,9 @@ STEP_TOLERANCE = 1.0e-8
 POOR_DECREASE = 1.0e-4
 """Residual decrease (final over start) above which a stop by the absolute tolerance warns."""
 
+ROUND_OFF = 1.0e-13
+"""Residual of a row, relative to the size of the terms it adds up, that is round-off."""
+
 LINE_SEARCHES = {LineSearch.BACKTRACKING: "bt", LineSearch.BASIC: "basic"}
 """PETSc's ``snes_linesearch_type`` of each line search."""
 
@@ -291,6 +294,56 @@ def poor_absolute_stop(
     )
 
 
+def early_step_stop(start: float, final: float, round_off: float) -> bool:
+    """Whether a solve that Newton's step ended, not its residual, was ended too early.
+
+    The residual fell by less than :data:`POOR_DECREASE`, from ``start`` to ``final``, and what is
+    left is more than the ``round_off`` of the terms that it adds up (:func:`round_off_of`), so
+    another iteration could still lower it.
+    """
+    return final > POOR_DECREASE * start and final > round_off
+
+
+@dataclass(frozen=True, slots=True)
+class EarlyStop:
+    """A solve that Newton's step ended too early (:func:`early_step_stop`).
+
+    Parameters
+    ----------
+    start, final : float
+        Residual norms at the start and at the end.
+    time : float or None
+        End of its time step, in s; ``None`` in a stationary step.
+    solved : bool
+        Whether the last step was small indeed. PETSc also gives this reason to a line search
+        that failed on a step far larger than the field, which stays where it was.
+    """
+
+    start: float
+    final: float
+    time: float | None
+    solved: bool
+
+    def said(self) -> str:
+        """Return the warning."""
+        at = "" if self.time is None else f" at t = {self.time:g} s"
+        if not self.solved:
+            return (
+                f"Newton's method did not solve the equations{at}: no step lowered their "
+                f"residual, which went only from {self.start:.3g} to {self.final:.3g}, and the "
+                "field stayed about where it was. The results from there on are not to be "
+                "trusted. Try a smaller time step, a closer initial value or a finer mesh, and "
+                "look for a source, a property or a rate that takes huge values"
+            )
+        return (
+            f"Newton's method stopped too soon{at}: its last step was tiny, but the residual of "
+            f"the equations fell only from {self.start:.3g} to {self.final:.3g}. The field hardly "
+            "changes any more, but fluxes and balances may be wrong. Look for a source, a "
+            "property or a rate that changes almost at once within a very narrow range of the "
+            "field; make that change more gradual, and compare the results"
+        )
+
+
 @dataclass(slots=True)
 class NewtonStatistics:
     """Work done by Newton's method over one or more solves.
@@ -310,6 +363,8 @@ class NewtonStatistics:
         per Newton iteration with a direct solver).
     line_searches : frozenset of str
         PETSc names of the line searches used (steps may differ).
+    start : float
+        Residual norm at the start of one solve, before any continuation.
     """
 
     iterations: int = 0
@@ -318,6 +373,7 @@ class NewtonStatistics:
     pseudo_steps: int = 0
     linear_iterations: int = 0
     line_searches: frozenset[str] = frozenset()
+    start: float = 0.0
 
     def add(self, other: NewtonStatistics) -> None:
         """Add the counts of ``other`` to these."""
@@ -528,6 +584,17 @@ class NewtonSolver:
         self.continuation = True
         """Whether a failed solve falls back to the continuation; an adaptive time
         step turns it off and shrinks the step instead (ADR 0023, answer 3)."""
+        self.tells = False
+        """Whether to warn of a solve that ended too early (:func:`early_step_stop`).
+
+        For one physics on its own: what solves a group checks each of its rows.
+        """
+        self.holds = False
+        """Whether that warning waits in :attr:`early`, for a time step that may be refused."""
+        self.early: EarlyStop | None = None
+        """The first solve since this was last cleared that ended too early, if any."""
+        self.time: float | None = None
+        """End of the time step being solved, in s, for that warning."""
 
     def solve(self) -> int:
         """Run Newton's method, with continuation if needed; return the iterations.
@@ -566,6 +633,7 @@ class NewtonSolver:
 
         try:
             if _run(self.problem, self.u, done, self.rtol, **_constrained(self.constraint)):
+                self._look_at_stop(done)
                 return done.iterations
             first = int(self.problem.solver.getConvergedReason())
             said = f"PETSc reason {first}" if first else f"PETSc error {LIBRARY_ERROR}"
@@ -581,6 +649,7 @@ class NewtonSolver:
             if self._pseudo is None:
                 self._pseudo = _PseudoTransient(self)
             if self._pseudo.march(self, done):
+                self._look_at_stop(done)
                 return done.iterations
             msg = (
                 f"Newton's method did not converge ({said}), nor its "
@@ -591,6 +660,48 @@ class NewtonSolver:
         finally:
             start.destroy()
             self.statistics.add(done)
+
+    def _look_at_stop(self, done: NewtonStatistics) -> None:
+        """Warn if Newton's step ended the solve while the residual could still fall (ADR 0029).
+
+        Only a solve whose residual hardly fell costs something: at most a copy of the matrix that
+        is there already, and a product with it.
+        """
+        from petsc4py import PETSc
+
+        problem = self.problem
+        snes = problem.solver
+        if (
+            not self.tells
+            or self.early is not None
+            or snes.getConvergedReason() != PETSc.SNES.ConvergedReason.CONVERGED_SNORM_RELATIVE
+        ):
+            return
+        final = float(snes.getFunctionNorm())
+        matrix = problem.P_mat or problem.A
+        if final <= POOR_DECREASE * done.start or matrix.getType() == "python":
+            return
+        # a part of the round-off, without a copy of the matrix: enough at a steady state
+        diagonal = matrix.getDiagonal()
+        diagonal.pointwiseMult(diagonal, problem.x)
+        least = ROUND_OFF * float(diagonal.norm())
+        diagonal.destroy()
+        if final <= least:
+            return
+        [noise] = round_off_of(matrix, problem.x, [problem.x.getLocalSize()])
+        if not early_step_stop(done.start, final, noise):
+            return
+        step, size = snes.getSolutionUpdate().norm(), problem.x.norm()
+        solved = step <= 10 * STEP_TOLERANCE * size  # PETSc's own test, with some room
+        self.early = EarlyStop(done.start, final, self.time, solved)
+        if not self.holds:
+            self.tell()
+
+    def tell(self) -> None:
+        """Warn of what waits in :attr:`early`, if anything; once in each step of a study."""
+        if self.early is not None:
+            warn_once(self.early.said(), "newton")
+        self.early = None
 
     def _refuse_not_finite(self, start: Any) -> None:
         """Refuse equations with a value that is not finite at the start, naming them.
@@ -749,6 +860,8 @@ def _run(
     start = 0.0
     if rtol is not None:
         start, reference = _start_and_zero_norms(snes, x)
+        if done.start == 0.0:
+            done.start = start
         snes.setTolerances(rtol=scaled_rtol(rtol, start, reference))
     broken = False
     try:
@@ -781,6 +894,33 @@ def _run(
                 stacklevel=3,
             )
     return reason > 0
+
+
+def round_off_of(matrix: Any, x: Any, sizes: Sequence[int]) -> list[float]:
+    r"""Norm of each row of blocks that is round-off of its terms at ``x`` (collective).
+
+    :data:`ROUND_OFF` times :math:`\|\sum_j |J_{ij}|\,|x_j|\|` of the Jacobian ``matrix``, which
+    stays as it is; ``sizes`` holds the local size of each row of blocks.
+    """
+    import math
+
+    import numpy as np
+    from mpi4py import MPI
+
+    size, total, matrix = x.copy(), x.duplicate(), matrix.copy()
+    try:
+        starts, columns, entries = matrix.getValuesCSR()
+        matrix.setValuesCSR(starts, columns, np.abs(entries))
+        matrix.assemble()
+        size.abs()
+        matrix.mult(size, total)
+        values = total.getArray(readonly=True)
+        squares = [float(np.dot(row, row)) for row in np.split(values, np.cumsum(sizes)[:-1])]
+        sums = x.comm.tompi4py().allreduce(np.array(squares), op=MPI.SUM)
+        return [ROUND_OFF * math.sqrt(float(value)) for value in sums]
+    finally:
+        for thing in (size, total, matrix):
+            thing.destroy()
 
 
 def _start_and_zero_norms(snes: Any, x: Any) -> tuple[float, float]:

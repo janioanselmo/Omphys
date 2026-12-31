@@ -1290,6 +1290,7 @@ class FenicsxSolverBackend:
                         match_quadrature=context.axisymmetric,
                     )
                     newton.advice = STATIONARY_ADVICE
+                    newton.tells = True
                     outer = None
                     try:
                         if lagged:
@@ -1950,6 +1951,7 @@ class FenicsxSolverBackend:
                         match_quadrature=context.axisymmetric,
                     )
                     newton.advice = STATIONARY_ADVICE
+                    newton.tells = True
                     newton.solve()
                     statistics = newton.statistics
                 else:

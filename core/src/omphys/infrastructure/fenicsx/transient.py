@@ -531,6 +531,7 @@ class NewtonThetaStepper:
             pointwise=None if elimination is None or elimination.affine else elimination.settle,
             match_quadrature=match_quadrature,
         )
+        self.newton.tells = True
         self._bcs = system.bcs_by_block()
         self.guess: Any = None
         """Values (:func:`snapshot`) Newton starts the next step from, if set; then cleared.
@@ -588,6 +589,7 @@ class NewtonThetaStepper:
         for function, bcs in zip(parts(self.unknown), self._bcs, strict=True):
             for bc in bcs:  # start Newton from the new Dirichlet values
                 bc.set(function.x.array)
+        self.newton.time = new_time
         try:
             self.iterations += self.newton.solve()
         except SimulationError as error:
@@ -1114,6 +1116,7 @@ def _march_adaptive(
     newton = getattr(stepper, "newton", None)  # NewtonSolver of a NewtonThetaStepper
     if newton is not None:
         newton.continuation = False
+        newton.holds = True  # what it warns of, until the step is accepted
     if window is not None:
         window.follow(controller)
     for target in _with_instants(times, instants)[1:] if window is None else [times[-1]]:
@@ -1133,6 +1136,8 @@ def _march_adaptive(
                 stepper.advance(new, dt, weight)
                 coarse = values()
                 restore(state, start)
+                if newton is not None:  # the whole step only estimates the error
+                    newton.early = None
                 stepper.advance(now + dt / 2, dt / 2, weight)
                 stepper.advance(new, dt / 2, weight)
             except SimulationError as error:
@@ -1160,6 +1165,8 @@ def _march_adaptive(
             if newton is not None:
                 newton.continuation = False
             if controller.judge(dt, error_estimate, order):
+                if newton is not None:
+                    newton.tell()
                 if window is not None:
                     now = window.accept(new, dt)
                     if window.finished:
@@ -2069,6 +2076,7 @@ class NewtonAlphaStepper:
             preconditioner=nearly_null,
             constraint=constraint,
         )
+        self.newton.tells = True
         if u is not state:
             copy_field(u, state)  # the energies at the start are those of the state
         self._initial = (mass, start)
@@ -2221,6 +2229,7 @@ class NewtonAlphaStepper:
         self.end_time.value = new_time
         if self.unknown is not self.state:
             copy_field(self.unknown, self.state)
+        self.newton.time = new_time
         try:
             self.newton.solve()
         except SimulationError as error:
@@ -2469,6 +2478,9 @@ def _march_second_order(
 
     assert step.adaptive is not None
     marcher = marcher or stepper
+    newton = getattr(stepper, "newton", None)  # of a NewtonAlphaStepper
+    if newton is not None:
+        newton.holds = True  # what it warns of, until the step is accepted
     span = step.span
     controller = StepController.over(step.adaptive, span)
     if window is not None:
@@ -2497,6 +2509,8 @@ def _march_second_order(
             dt = new - now
             start = [f.x.array.copy() for f in functions]
             totals = _totals(stepper)
+            if newton is not None:
+                newton.early = None
             try:
                 marcher.advance(new, dt)
             except SimulationError as error:
@@ -2524,6 +2538,8 @@ def _march_second_order(
             difference, size = (float(v) for v in norms)
             estimate = controller.relative_error(dt**2 * factor * difference, size)
             if controller.judge(dt, estimate, 2):
+                if newton is not None:
+                    newton.tell()
                 if window is not None:
                     now = window.accept(new, dt)
                     if window.finished:
