@@ -6,7 +6,7 @@ to the other. Where the electric field is strong enough it opens the membranes o
 does each voltage reach?**
 
 ```bash
-omphys run examples/bio/electroporation_tumor/model.yaml   # a few minutes
+omphys run examples/bio/electroporation_tumor/model.yaml   # 3 to 5 minutes
 ```
 
 The skin makes the answer hard. Intact, it conducts 30 to 40 times less than the fat and the tumor,
