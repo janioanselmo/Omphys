@@ -39,7 +39,7 @@ from omphys.domain.study import (
     Transient,
 )
 from omphys.domain.time_data import time_findings, with_stops
-from omphys.infrastructure.engine import engine_missing, single_threaded
+from omphys.infrastructure.engine import engine_missing, single_threaded, start_engine
 from omphys.infrastructure.fenicsx import progress as events
 from omphys.infrastructure.fenicsx.adaptive import Estimator, TimeEstimate, solve_adaptively
 from omphys.infrastructure.fenicsx.blocks import (
@@ -368,6 +368,10 @@ class FenicsxSolverBackend:
         SimulationError
             If a feature is not supported yet, or PETSc fails.
         """
+        try:
+            start_engine()
+        except ImportError as error:
+            raise engine_missing(error) from error
 
         def solve() -> SolveResult:
             if model.mesh.adaptive is not None:  # ADR 0062

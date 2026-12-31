@@ -26,7 +26,7 @@ from omphys.application.ports.preview import FaceSides
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
 from omphys.domain.geometry import CellShape
 from omphys.domain.model import SimulationModel
-from omphys.infrastructure.engine import engine_missing
+from omphys.infrastructure.engine import engine_missing, start_engine
 from omphys.infrastructure.gmsh.curved import curved_sides, raise_order
 from omphys.infrastructure.gmsh.following import curved_shape
 from omphys.infrastructure.gmsh.levels import level_sizes
@@ -167,6 +167,8 @@ def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
     try:
         import gmsh
         from mpi4py import MPI
+
+        start_engine()
     except (ImportError, OSError) as error:  # OSError: the wheel misses a system library
         raise engine_missing(error) from error
 

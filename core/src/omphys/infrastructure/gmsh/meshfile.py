@@ -34,6 +34,8 @@ from __future__ import annotations
 
 import hashlib
 import re
+import shutil
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -86,6 +88,9 @@ _SIMPLICES = {1: "Line", 2: "Triangle", 3: "Tetrahedron"}
 
 _NEWEST_FORMAT = 4.1
 """Newest version of the MSH format that Gmsh 4 reads; Gmsh 5 writes 4.2 by default."""
+
+_STARTS = (b"$MeshFormat", b"$Comments", b"$NOD", b"$NOE", b"$ELM", b"$PTS", b"$PARA")
+"""First words of a mesh, in every format that Gmsh reads; it runs anything else as a script."""
 
 _FORMAT = re.compile(rb"^\$MeshFormat\s+(\d+(?:\.\d+)?)\s", re.MULTILINE)
 
@@ -196,10 +201,15 @@ def parse_mesh_source(
 def _check_format(path: Path, location: Location = ()) -> None:
     """Refuse a ``.msh`` of a format newer than Gmsh 4 reads, from its header (no Gmsh needed).
 
-    The version is text in the binary files too. A file without a header is left to Gmsh.
+    The version is text in the binary files too. A file that does not start as a mesh is refused
+    here: Gmsh would read it as a script of its own.
     """
     with path.open("rb") as file:
-        header = _FORMAT.search(file.read(4096))
+        start = file.read(4096)
+    if start and not start.startswith(_STARTS):
+        msg = f"{path.name} is not a Gmsh mesh file: it must start with $MeshFormat"
+        raise SimulationError(msg, location)
+    header = _FORMAT.search(start)
     if header is None or float(header[1]) <= _NEWEST_FORMAT:
         return
     msg = (
@@ -208,6 +218,20 @@ def _check_format(path: Path, location: Location = ()) -> None:
         f"{_NEWEST_FORMAT} in the Gmsh that wrote it"
     )
     raise SimulationError(msg, location)
+
+
+def open_mesh(gmsh: Any, path: Path) -> None:
+    """Open a Gmsh mesh, and nothing but the mesh.
+
+    Gmsh also runs a file of options beside it (``part.msh.opt``), which may do anything a script
+    of Gmsh does. With one there, a copy of the mesh is opened from a folder of its own.
+    """
+    _check_format(path)
+    if not path.with_name(f"{path.name}.opt").exists():
+        gmsh.open(str(path))
+        return
+    with tempfile.TemporaryDirectory(prefix="omphys-") as folder:
+        gmsh.open(shutil.copyfile(path, Path(folder) / "mesh.msh").as_posix())
 
 
 def _expected(suffix: str) -> str:
@@ -297,7 +321,9 @@ def _load(gmsh: Any, spec: MeshFile, dimension: int, model: SimulationModel) -> 
     """Open the file in Gmsh; return what the report says of a file that is not Gmsh's."""
     if spec.path.suffix.lower() == ".msh":
         try:
-            gmsh.open(str(spec.path))
+            open_mesh(gmsh, spec.path)
+        except SimulationError:
+            raise
         except Exception as error:  # Gmsh raises a bare Exception
             msg = f"cannot read {spec.path.name}: {error}"
             raise SimulationError(msg, (*SOURCE, "mesh")) from error
@@ -696,7 +722,7 @@ def mesh_groups(path: Path, cell_data: str | None = None) -> tuple[MeshGroup, ..
     try:
         gmsh.option.setNumber("General.Terminal", 0)
         if suffix == ".msh":
-            gmsh.open(str(path))
+            open_mesh(gmsh, path)
         else:
             try:
                 load_imported(gmsh, path, cell_data=cell_data)

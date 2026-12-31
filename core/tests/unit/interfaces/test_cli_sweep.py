@@ -156,6 +156,7 @@ def test_process_runner_builds_omphys_run(tmp_path: Path) -> None:
     (task,) = _tasks(tmp_path, [0.25])
     command = ProcessPointRunner(Path("m.yaml"), 2, [Path("mats")]).command(task)
     assert command[1:] == [
+        "-P",
         "-m",
         "omphys",
         "run",
