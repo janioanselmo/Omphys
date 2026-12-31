@@ -44,6 +44,7 @@ STUDIES: KeyPath = ("studies",)
 CONDITIONS = "boundary_conditions"
 SOURCES = "sources"
 STEPS = "steps"
+PROBES = "probes"
 
 ENTRIES = ("couplings", "constraints", "probes", "state_variables", "global_variables", "events")
 """The sections whose entries are added by :func:`add_entry`, as the schema describes them."""
@@ -1110,6 +1111,15 @@ def _add_exchange(
     document.set_value((CO_SIMULATION,), block)
     left = any(value is None for value in block.values())
     return (CO_SIMULATION,) if left else (*INTERFACES, _one_of(str(INTERFACES[-1])))
+
+
+def add_probe(document: ModelDocument, point: Sequence[str]) -> KeyPath:
+    """Add a probe at a point, or return the one that is there already."""
+    for name in _names(document.data, (PROBES,)):
+        if document.value((PROBES, name, "point")) == list(point):
+            return (PROBES, name)
+    entry = CommentedMap({"point": flow(list(point))})
+    return _add(document, (PROBES,), _one_of(PROBES), entry)
 
 
 def add_parameter(document: ModelDocument, text: str) -> KeyPath:

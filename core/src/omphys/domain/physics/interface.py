@@ -155,6 +155,13 @@ finding in several steps is reported once, at the first. Example: a value that r
 solved in the same step.
 """
 
+PropertyRule = Callable[["PhysicsSetup", str, Step], bool]
+"""Whether a step that solves a setup may read one of its material properties.
+
+Only what is certain counts as not read: ``False`` lets the model have there a value that could
+not be read, such as a table in a field that nothing solves.
+"""
+
 ResultRule = Callable[["SimulationModel", "PhysicsSetup", Step, "SolvedField"], Iterable[str]]
 """A rule of a physics about a field it solved (ADR 0086): the texts of its notes.
 
@@ -293,6 +300,9 @@ class PhysicsInterface:
         Rules of a physics that some step solves without its inertia or storage, where
         nothing but its own conditions holds the field: no periodic constraint on it and
         no coupling that writes into it (e.g. a solid that no condition supports).
+    may_read : PropertyRule, optional
+        Tells the material properties that a step does not read. ``None`` (the default): it may
+        read them all, and a table in a field that no physics solves is refused.
     result_rules : tuple of ResultRule, optional
         Rules about the fields once they are solved, for notes of the run (ADR 0086): e.g. a
         temperature below absolute zero, or a displacement too large for a linear solid.
@@ -390,6 +400,7 @@ class PhysicsInterface:
     title: str = ""
     area: str = ""
     synonyms: tuple[str, ...] = ()
+    may_read: PropertyRule | None = None
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

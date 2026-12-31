@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A run with adaptive steps warns, while it goes on, when it hardly moves: at least a third of the
+  last 200 attempts were refused and, at that pace, the rest of the span would take more than
+  100 000 attempts. At most once in each step of a study; the run does not stop (ADR 0023).
+- GUI: *Keep as a probe*, beside a value read in the results, adds the place to the probes of the model, with a name of its
+  own and one step to undo; from the next run on, its values are saved at every step.
+- `manifest.json` has the space of the geometry under `model.space` (`1d`, `2d`, `2d_axisymmetric`, `3d`).
 - `linear_solver: iterative` takes a monolithic group of a flow with heat and species, as in natural convection: half a heated
   cube with 273 666 unknowns took 1.7 GB, where the direct solver does not fit 152 247 in 6 GB. For low and moderate Rayleigh
   numbers; a system that does not reach its tolerance stops the run (ADR 0080, #755).
@@ -60,21 +66,31 @@ All notable changes to this project are documented here. The format follows
   coarse mesh, an internal flow above a Reynolds number of 2300, a large displacement or strain in a `linear_elastic` solid,
   and a solid with elements of degree 1. `omphys validate` warns of temperatures given below absolute zero (ADR 0086).
 - `omphys validate` and the run warn of an angle without a unit that looks like degrees (`angle: 45` is read as 45 rad).
+- `omphys run` warns before the mesh is made when its sizes ask for more than about 1,000,000 cells, with the number and what
+  to check; the run goes on. The same warning is in the `--progress jsonl` stream, and `omphys.interfaces.api.run` takes
+  `on_warning`.
 
 ### Changed
 
+- **Behaviour change:** a transient step of a physics that stores nothing in time (electric
+  currents, a `pde` without a time derivative) is refused, as a stationary one, where nothing fixes
+  the value of the field in a connected part of the domain. A condition that the time, an event or
+  a co-simulation may turn on counts as one that fixes it (ADR 0086).
+- Long tables in time no longer take most of the run to compile: with 2000 points a small model
+  takes 16 s instead of 45 s. Results do not change (ADR 0015).
+- GUI: the results of a `2d_axisymmetric` model are read in r and z: the place, the components and the cut.
 - **Behaviour change:** a stationary step of heat, bioheat, electric currents, species or `pde` is refused where fluxes and
   sources alone act on a connected part of the domain, a piece left loose by a gap included. It has no single solution, and
   the run used to end with a meaningless value such as 1e14 K. The message names the region and what to give (ADR 0086).
 - **Behaviour change: linear buckling under a `pressure`** (ADR 0081, #754). In a `buckling` step of `linear_elastic` the
-  pressure now turns with the surface, as that of a fluid, unless the model says otherwise. Versions 1.1.0 to 1.6.0 kept its
+  pressure now turns with the surface, as that of a fluid, unless the model says otherwise. Versions 1.1.0 to 1.6.1 kept its
   direction, which is on the unsafe side for a wall under a fluid: a long thin pipe pressed from outside got 4 E'I/R³ instead
   of 3 E'I/R³, a third too much load. The validation and the run note it. A pressure on a surface with a free edge, or one
   that varies, now stops the buckling step with advice. To get the earlier factors: `options: {pressure_direction: fixed}`;
   for a force on a free end, `traction`.
 - **Behaviour change: natural frequencies under a `pressure`** (ADR 0081). In an `eigenfrequency` step with
   `prestress: previous` of `linear_elastic` the pressure now turns with the surface too, as in a `buckling` step. Versions up
-  to 1.6.0 kept its direction: the first frequency of a long thin pipe pressed from outside reached zero at 4 E'I/R³ instead
+  to 1.6.1 kept its direction: the first frequency of a long thin pipe pressed from outside reached zero at 4 E'I/R³ instead
   of 3 E'I/R³. The validation and the run note it. A pressure on a surface with a free edge, or one that varies, now stops the
   step with advice. To get the earlier frequencies: `options: {pressure_direction: fixed}`. Nothing changes without a
   `pressure`, without `prestress: previous` or for a hyperelastic solid.
@@ -98,18 +114,19 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- Adaptive steps grow again after a small step late in the span. The rounding of the time made the controller take such a step
-  for one cut to land on an output instant, and it stayed that small to the end: a slow run, with no message. Runs that
-  did not meet this take the same steps as before (ADR 0023).
-- An adaptive step is never shorter than the digits of the time can tell (8 units in the last one). The error of a run that
-  stops at `min_step` says where that limit comes from and, when the error estimate is the cause, what to look for.
+- GUI: removing or renaming a field of a shape that another repeats with `<<: *name` raised an error. A field that comes
+  from another entry is no longer left there without a word: the message says where to change it.
+- GUI: removing the only field of a block with a comment above it wrote a file that could not be read, and removing a field
+  lost the comment of the next one. An edit that would leave an unreadable file is not made.
+- `omphys migrate` failed on entries repeated with `<<: *name`, or wrote their fields out, and moved or lost the comments
+  after an alias. Only the lines that a migration changes are written again.
+- Editing a model in the window keeps the comments after YAML anchors and aliases in their place, and the anchors that no
+  alias names; removing or moving an alias of a list no longer takes the lines of its anchor. When a file has other comments
+  that an edit may move or lose, the window says which lines at opening.
+- A stationary solid without gravity accepts a material whose density is tabulated in temperature, which nothing reads there.
+  Gravity, inertia, modes and couplings still refuse it.
 - In the window in Portuguese, the errors, warnings and notes of a run are in Portuguese too: in the log, the check of the
   mesh, the sweeps and the uncertainty studies. The terminal and the manifest stay in English.
-- **Small fields were wrong with `linear_solver: iterative`, without a warning (0.1.0 to 1.6.0).** The solver stopped at an
-  absolute 1e-10 in the unit of the field: a steel beam of 10 x 2 mm under 10 Pa was 30 % off, and coupled species at
-  1 mol/m³ were wrong or failed. In a monolithic group the check of each physics had the same floor, with the direct solver
-  too: 1 nV across a heated body was not solved. Without `absolute_tolerance` neither has a floor now. Ordinary problems take
-  a few more iterations (ADR 0029).
 - `linear_solver: iterative` solves matrices that are not symmetric (an advection, a partition, a coefficient that depends on
   the unknown, most equations of one's own): it measures the symmetry and takes GMRES instead of conjugate gradients, which
   gave up with "did not converge". Symmetric problems keep their iterations and results. A system that is given up now says
@@ -121,19 +138,35 @@ All notable changes to this project are documented here. The format follows
   `rad`.
 - The `feature_angle` of an STL file given by a calculation, as `$(40[deg])`, was read as 0.698 degrees. It is now 40 degrees,
   and a number in radians, as `$(pi/4)`, is refused there.
-- **Adaptive time steps end where the data bend or jump in time** (tables, `if`, `abs`, `min`, `max`), at most 200 times for
-  each value: a pulse shorter than the step was lost, with no message. Fixed steps do not move, and `omphys validate` and
-  `omphys run` now warn when they miss a stretch of the data or count it more than once. A note tells when the clock of a
-  transient step starts again. Adaptive results of models with such data change (ADR 0023).
-- A property given by a table of about 200 points or more no longer fails; values and derivatives are the same.
-- A field whose data go back to zero, such as the potential after a voltage pulse, no longer stops the run with a failed line
-  search.
 - GUI: results opened alone no longer say that a model is missing parts.
 - GUI: a library material whose property changes with a quantity that the model does not calculate (AISI 1020 steel, Inconel
   625 and 718, alumina 99.5 %) was reported as missing a value. The message now says why, and what to do.
 - GUI: a solid coloured by a field that jumps between cells no longer has the lines of its mesh drawn over it.
 - GUI: a cut written by hand in a saved view is drawn exactly where the file says; it was rounded to 1 % (#753).
 - GUI: a check of the mesh that is killed leaves no copy of the model behind (#753).
+
+## [1.6.1] - 2026-12-31
+
+Only corrections of results. Who has small fields, monolithic groups or data that change in time should update.
+
+### Fixed
+
+- **Small fields were wrong with `linear_solver: iterative`, without a warning (0.1.0 to 1.6.0).** The solver stopped at an
+  absolute 1e-10 in the unit of the field: a steel beam of 10 x 2 mm under 10 Pa was 30 % off, and coupled species at
+  1 mol/m³ were wrong or failed. In a monolithic group the check of each physics had the same floor, with the direct solver
+  too: 1 nV across a heated body was not solved. Without `absolute_tolerance` neither has a floor now. Ordinary problems take
+  a few more iterations (ADR 0029).
+- **Adaptive time steps end where the data bend or jump in time** (tables, `if`, `abs`, `min`, `max`), at most 200 times for
+  each value: a pulse shorter than the step was lost, with no message. Fixed steps do not move, and `omphys validate` and
+  `omphys run` now warn when they miss a stretch of the data or count it more than once. A note tells when the clock of a
+  transient step starts again. Adaptive results of models with such data change (ADR 0023).
+- Adaptive steps grow again after a small step late in the span. The rounding of the time made the controller take such a step
+  for one cut to land on an output instant, and it stayed that small to the end: a slow run, with no message (ADR 0023).
+- An adaptive step is never shorter than the digits of the time can tell (8 units in the last one). The error of a run that
+  stops at `min_step` says where that limit comes from and, when the error estimate is the cause, what to look for.
+- A property given by a table of about 200 points or more no longer fails; values and derivatives are the same.
+- A field whose data go back to zero, such as the potential after a voltage pulse, no longer stops the run with a failed line
+  search.
 
 ## [1.6.0] - 2026-12-31
 
@@ -2225,7 +2258,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/janioanselmo/Omphys/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/janioanselmo/Omphys/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/janioanselmo/Omphys/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/janioanselmo/Omphys/compare/v1.3.1...v1.4.0

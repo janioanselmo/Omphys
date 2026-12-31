@@ -316,7 +316,10 @@ def _from_type(model: Any) -> Titles:
     def title(path: KeyPath) -> str:
         value = model
         for key in path:
-            value = value[key]
+            if isinstance(value, Mapping):  # the tree has every name as a text, also 1 and true
+                value = next((inside for name, inside in value.items() if str(name) == key), None)
+            else:
+                value = value[key]
         return choice_text(_kind(value))
 
     return title

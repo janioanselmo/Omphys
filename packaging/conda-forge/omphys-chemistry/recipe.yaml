@@ -8,7 +8,7 @@ schema_version: 1
 
 context:
   name: omphys-chemistry
-  version: "1.6.0"
+  version: "1.6.1"
   # requires-python >=3.12 (pyproject.toml), above conda-forge's global python_min.
   python_min: "3.12"
 
@@ -18,7 +18,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_chemistry-${{ version }}.tar.gz
-  sha256: 544ba7f421ffbe1f5963d38384a40fade5392b0669758a16e47fbb8eb3969def
+  sha256: 7174feb6fd59e994d73a38e78a9dd99eb9278b3753e548aaea2956fc493c89b9
 
 build:
   noarch: python
@@ -32,9 +32,9 @@ requirements:
     - pip
   run:
     - python >=${{ python_min }}
-    - omphys >=1.6,<2
-    - omphys-species >=1.6,<2
-    - omphys-heat >=1.6,<2
+    - omphys >=1.6.1,<2
+    - omphys-species >=1.6.1,<2
+    - omphys-heat >=1.6.1,<2
     - pyyaml >=6
     - typer >=0.15
 

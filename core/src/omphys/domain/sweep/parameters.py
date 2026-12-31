@@ -36,7 +36,7 @@ from omphys.domain.expressions import (
     check,
     constant_value,
 )
-from omphys.domain.expressions.parser import COMPARISONS, KEYWORDS, tokenize
+from omphys.domain.expressions.parser import COMPARISONS, KEYWORDS, parse, tokenize
 from omphys.domain.shared import (
     Dimension,
     InvariantViolationError,
@@ -155,7 +155,7 @@ def substitute(text: str, values: Mapping[str, Quantity]) -> str:
     tokens = tokenize(text)
     angles = {name: angle_power(value.si_unit) for name, value in values.items()}
     if any(token.kind == "name" and angles.get(token.text) for token in tokens):
-        _check_angles(Expression.parse(text).root, text, values, angles)
+        _check_angles(parse(text), text, values, angles)
     for token in tokens:
         if token.kind == "name" and token.text in values:
             pieces.append(text[position : token.start])
@@ -205,7 +205,7 @@ def evaluate(text: str, values: Mapping[str, Quantity]) -> Quantity:
     if value is None or not math.isfinite(value):
         msg = "the value is not a finite constant"
         raise ExpressionError(msg, text)
-    root = Expression.parse(text).root
+    root = parse(text)
     angles = {name: angle_power(known.si_unit) for name, known in values.items()}
     _check_angles(root, text, values, angles)
     if dimension.is_dimensionless and _is_angle(root, values, angles):
@@ -236,7 +236,7 @@ def angle_of(text: str, values: Mapping[str, Quantity], angles: Mapping[str, flo
     angles : mapping of str to float
         The power of the angle in each of them.
     """
-    return _angle(Expression.parse(text).root, values, angles)
+    return _angle(parse(text), values, angles)
 
 
 def radians_of(text: str, values: Mapping[str, Quantity], radians: Mapping[str, float]) -> float:
@@ -254,7 +254,7 @@ def radians_of(text: str, values: Mapping[str, Quantity], radians: Mapping[str, 
     radians : mapping of str to float
         The power of the radian in each of them.
     """
-    return _angle(Expression.parse(text).root, values, radians, count_pi=True)
+    return _angle(parse(text), values, radians, count_pi=True)
 
 
 def _pi_power(value: float) -> int:

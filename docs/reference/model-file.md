@@ -713,6 +713,8 @@ Gmsh (a primitive or a CAD file, see [Geometry source](#geometry-source)):
 - `max_size` is the target element size everywhere: a larger value gives a
   coarser mesh, a smaller one a finer mesh. Gmsh aims at the size; in 3D the
   longest edge of a tetrahedron may reach about twice it.
+- Above about 1,000,000 estimated cells, `omphys run` prints a warning before meshing and goes on.
+  The estimate is rough and usually low.
 - Without `max_size`, Gmsh's default applies: about a tenth of the diagonal of
   the geometry's bounding box.
 - `min_size` (not larger than `max_size`) raises any size below it: without
@@ -1295,6 +1297,12 @@ level, add `absolute_tolerance` (both apply: `absolute + tolerance * max`).
 `time_steps_rejected`, `time_steps_failed` and the smallest and largest
 accepted steps, `time_step_min_s` and `time_step_max_s`.
 
+Without a `min_step` a run may go on for hours with steps that hardly move. It says so, once in
+each step of the study, when at least a third of the last 200 attempts were rejected or failed and,
+at their pace, the rest of the span would take more than 100 000 attempts. The run goes on: stop it
+and look for data or a rate that change abruptly at that time, or give a larger tolerance or a
+`min_step`.
+
 Steps also end where the data of the step bend or jump in time: the points of a table, and the
 instants of `if`, `abs`, `min` and `max` in an expression of `t`. At most 200 are taken for each value,
 the ones that change it most first; the validation warns if more than 5 % of its range is left out. A
@@ -1546,7 +1554,7 @@ physics:
 - `follows_surface` (the default): it turns with the surface, as the pressure of a fluid.
 - `fixed`: it keeps its direction, as a dead load. The factor and the frequencies may be too high for a wall under a
   fluid: a long thin pipe pressed from outside buckles, and its first frequency reaches zero, at `3 E' I / R³`, and
-  `fixed` gives `4 E' I / R³`. `omphys validate` and the run warn of it. Versions up to 1.6.0 had only this one.
+  `fixed` gives `4 E' I / R³`. `omphys validate` and the run warn of it. Versions up to 1.6.1 had only this one.
 
 Without the option (`automatic`) the pressure follows the surface, and the validation and the run say so in a note.
 
@@ -1735,7 +1743,7 @@ views:
 | `table` | `table`: `boundary_quantities`, `region_quantities`, `modes`, `modal_masses` or `probes` |
 
 A name that the results do not have is not an error of the model: the interface says it when the view is
-opened. Omphys 1.5.0 and older refuse a file with `views`; take the block out for them. 1.6.0 refuses
+opened. Omphys 1.5.0 and older refuse a file with `views`; take the block out for them. 1.6 refuses
 `pictures_per_second`.
 
 ## Output
@@ -1749,6 +1757,9 @@ with their `study`, `step` and `file`. Manifests of Omphys 1.0.1 and earlier hav
 `step` and `files` in `fields`; there, the entries of a field follow the order of the steps.
 The velocity and the acceleration of a step with inertia have no entry: their files are the
 displacement's with `_velocity` and `_acceleration` added to the name.
+
+`model.space` is the space of the geometry, as the model writes it: `1d`, `2d`, `2d_axisymmetric` or
+`3d`. Runs of Omphys 1.6 and before do not have it.
 
 `output.formats` chooses the file formats every solved field is written in,
 at the same instants (each transient output and the end; the instant of a
@@ -3698,7 +3709,8 @@ more than one step solves it.
 - Fields read across physics: a material table, an expression, a coefficient of
   an `equation` block (`pde`) or a coupling that reads the field of another
   physics lies inside the regions of that physics, and one of the two is on every region or
-  both are on the same ones.
+  both are on the same ones. A density tabulated in temperature is accepted in a solid whose
+  steps are all stationary and that has no gravity, even if no physics solves the temperature.
 - A physics that solves several fields together (`laminar_flow`: velocity and pressure) is not
   solved in an eigenvalue step, with `linear_solver` other than `direct`, with a `scheme`
   other than `backward_euler` or `bdf2`, with events or state variables, with an
@@ -3767,7 +3779,10 @@ Two more checks need the mesh or the result, so the run makes them (ADR 0086):
 
 - A stationary step of heat, bioheat, electric currents, species or `pde` is refused where nothing
   fixes the value of the field in a connected part of the domain: give a value, a convection, a
-  reaction or a contact with a part that has one, or solve a transient step.
+  reaction or a contact with a part that has one. So is a transient step of a physics that stores
+  nothing in time (electric currents, a `pde` without a time derivative), unless a condition there
+  may be turned on later, by the time or by an event. For the others, a transient step is a way out
+  too.
 - The notes of the run say when a result is out of its model: below absolute zero, out of the range
   of its data, a Reynolds number above 2300 in an internal flow, large displacements or strains in
   a linear solid, elements of degree 1 in a solid.

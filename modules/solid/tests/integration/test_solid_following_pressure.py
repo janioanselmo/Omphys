@@ -128,13 +128,13 @@ def test_the_default_of_a_buckling_step(write_model: Write, shared_dir: Path) ->
     # On the outer radius and through the wall: 1 + h / R in all (as in test_solid_buckling.py).
     assert found["fixed"][0] * (1 + 2.0 / R) == pytest.approx(4 * unit, rel=2e-3)
     [note] = found["default"][1]
-    assert "turns with the surface" in note and "Versions up to 1.6.0" in note
+    assert "turns with the surface" in note and "Versions up to 1.6.1" in note
     assert not found["follows"][1]
     assert "keeps its direction" in found["fixed"][1][0]
 
 
 def test_the_default_of_prestressed_modes(write_model: Write, shared_dir: Path) -> None:
-    """They follow the surface too, and the run says what changed since 1.6.0."""
+    """They follow the surface too, and the run says what changed since 1.6.1."""
     found = {}
     for name, options in (
         ("default", ""),
@@ -146,7 +146,7 @@ def test_the_default_of_prestressed_modes(write_model: Write, shared_dir: Path) 
     assert found["default"][0] == pytest.approx(found["follows"][0], rel=1e-9)
     assert found["default"][0] < found["fixed"][0] * (1 - 1e-3)
     [note] = found["default"][1]
-    assert "in the natural frequencies" in note and "Versions up to 1.6.0" in note
+    assert "in the natural frequencies" in note and "Versions up to 1.6.1" in note
     assert not found["follows"][1]
     assert "keeps its direction" in found["fixed"][1][0]
 
@@ -368,13 +368,13 @@ def test_a_pressure_without_a_potential_is_refused(
 def test_a_column_pushed_with_a_pressure_and_no_choice(
     write_model: Write, shared_dir: Path
 ) -> None:
-    """Solved up to 1.6.0: it stops and says how to have that back, which gives Euler's load."""
+    """Solved up to 1.6.1: it stops and says how to have that back, which gives Euler's load."""
     given = {"where": "right", "pressure": "1 MPa", "step": "type: buckling"}
     text = COLUMN.format(direction="automatic", **given)
     report = run(write_model("column", text), shared_dir / "column")
     assert not report.ok
     said = " ".join(str(p) for p in report.problems)
-    assert "pressure_direction: fixed" in said and "as versions up to 1.6.0 did" in said
+    assert "pressure_direction: fixed" in said and "as versions up to 1.6.1 did" in said
     text = COLUMN.format(direction="fixed", **given)
     factor, _ = _solved(text, "euler", write_model, shared_dir)
     euler = math.pi**2 * 200e3 / (1 - NU**2) * 20.0**2 / 12 / (4 * 1000.0**2)  # MPa

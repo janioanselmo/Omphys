@@ -1137,6 +1137,8 @@
   "not enough memory: choose a smaller size or fewer steps": "memória insuficiente: escolha um tamanho menor ou menos passos",
   "not filled in, and nothing is asked for": "não preenchida, e nada é exigido",
   "note": "nota",
+  "{0} comes from {1}: change it there": "{0} vem de {1}: mude lá",
+  "this change would leave a file that cannot be read: make it in the YAML tab": "esta mudança deixaria um arquivo que não pode ser lido: faça na aba YAML",
   "nothing at {0}": "não há nada em {0}",
   "on {0}": "em {0}",
   "only in {0}": "só em {0}",
@@ -1488,6 +1490,7 @@
   "A model is running. Update when it ends.": "Um modelo está rodando. Atualize quando terminar.",
   "Add interface": "Adicionar interface",
   "Add side": "Adicionar lado",
+  "An edit in the forms may move or lose the comments of the lines {0}; one in the YAML tab keeps them.": "Uma edição pelos formulários pode mudar de lugar ou perder os comentários das linhas {0}; pela aba YAML, eles ficam.",
   "An earlier update is not finished. Close Omphys and open it again to finish it.": "Uma atualização anterior não terminou. Feche o Omphys e abra de novo para terminá-la.",
   "an interface needs two regions without one between them": "uma interface precisa de duas regiões que ainda não tenham uma entre elas",
   "An interface needs two regions, and the model has one.": "Uma interface precisa de duas regiões, e o modelo tem uma só.",
@@ -1950,5 +1953,11 @@
   "In the library: {0}": "Na biblioteca: {0}",
   "Material in the place of {0}": "Material no lugar de {0}",
   "{0} is now {1}": "{0} agora é {1}",
-  ". The values typed over the other one were taken out: Undo has them": ". Os valores digitados por cima do anterior saíram: Desfazer os traz de volta"
+  ". The values typed over the other one were taken out: Undo has them": ". Os valores digitados por cima do anterior saíram: Desfazer os traz de volta",
+  "Keep as a probe": "Guardar como sonda",
+  "Add this place to the probes of the model: from the next run on, its values there are saved at every step": "Pôr este ponto nas sondas do modelo: a partir da próxima simulação, os valores nele são gravados em cada passo",
+  "Probe at {0}": "Sonda em {0}",
+  "Probe added. Run the model to have its values.": "Sonda adicionada. Rode o modelo para ter os valores dela.",
+  "The model has a probe there already.": "O modelo já tem uma sonda nesse ponto.",
+  "These results are of the model {0}: open it to keep the probe.": "Estes resultados são do modelo {0}: abra-o para guardar a sonda."
 }

@@ -2551,6 +2551,27 @@ class SimulationModel:
             units.setdefault(spec.name, FieldVariable(spec.name, spec.unit))
         return units
 
+    def _never_read(self, need: FieldNeed) -> bool:
+        """Whether a need comes from a property of a material that no step of its physics reads.
+
+        The physics says so (``PhysicsInterface.may_read``). What a coupling reads is always a
+        need, and so is every property of a physics that no step solves.
+        """
+        if not need.via.startswith("material "):  # a coupling may name a physics that is not there
+            return False
+        setup = self.physics_setup(need.physics)
+        may_read = setup.interface.may_read
+        if may_read is None:
+            return False
+        name = need.via.rpartition(": ")[2]
+        steps = [
+            step
+            for study in self.studies
+            for step in study.steps
+            if not step.physics or setup.label in step.physics
+        ]
+        return bool(steps) and not any(may_read(setup, name, step) for step in steps)
+
     def _check_field_needs(self) -> list[Located]:
         """Each field read from another physics is solved by exactly one (ADR 0018, rule 4)."""
         problems: list[Located] = []
@@ -2572,6 +2593,8 @@ class SimulationModel:
                 and self._own_component(self.physics_setup(need.physics), need.field)
             ):
                 continue  # a component of its own field: a material is refused with its property
+            if not solvers and self._never_read(need):
+                continue
             if not solvers and need.via.startswith("material "):
                 problems.append(
                     (
@@ -2879,7 +2902,7 @@ class SimulationModel:
                         path,
                     )
                 )
-            elif space is Space.AXISYMMETRIC and any(p[0] < 0 for p in probe.points):
+            elif space is Space.AXISYMMETRIC and any(p[0] < 0 for p in probe.ends):
                 problems.append((f"probe {probe.name}: the radius r must not be negative", path))
         return problems
 

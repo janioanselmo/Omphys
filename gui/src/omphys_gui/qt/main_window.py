@@ -66,6 +66,7 @@ from omphys_gui.model.drawing import kinds as drawing_kinds
 from omphys_gui.model.drawing import write as write_drawing
 from omphys_gui.model.examples import open_example
 from omphys_gui.model.forms import (
+    REMOVE,
     SWEEP_PATH,
     DocumentEdit,
     apply_edit,
@@ -409,6 +410,7 @@ class MainWindow(QMainWindow):
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
         self.results_view.run_requested.connect(self.run_model)
+        self.results_view.readings.keep_button.clicked.connect(lambda _on=False: self.keep_probe())
         if self._index is not None:
             self.results_view.set_titles(self._index.type_title)
         self.results_pages = QTabWidget(self)
@@ -970,6 +972,13 @@ class MainWindow(QMainWindow):
             return False
         self.set_document(document)
         self.log.write(self.tr("Opened {0}").format(document.path))
+        if rows := document.comments_at_risk():
+            self.log.write(
+                self.tr(
+                    "An edit in the forms may move or lose the comments of the lines {0}; one in "
+                    "the YAML tab keeps them."
+                ).format(", ".join(map(str, rows)))
+            )
         _remember(Path(path))
         return True
 
@@ -1473,11 +1482,14 @@ class MainWindow(QMainWindow):
     def _form_edited(self, path: KeyPath, value: Any) -> None:
         if self._index is None:
             return
+        before = self._document.text
         try:
             reshaped = apply_edit(self._document, self._index, path, value)
         except DocumentError as error:
+            if self._document.text != before:
+                self._document.set_text(before)  # no half-made edit
             self.report_error(str(error))
-            if exchange_edit.is_data(path):  # the name that it still has comes back
+            if value is REMOVE or exchange_edit.is_data(path):  # what it still has comes back
                 QTimer.singleShot(0, lambda: self._reshape(path))
             return
         self._sync_text()
@@ -3428,6 +3440,39 @@ class MainWindow(QMainWindow):
                 )
             )
         return self.open_results(manifest)
+
+    def keep_probe(self) -> bool:
+        """Add the place read in the results to the probes of the model, and go to it."""
+        results, point = self.results_view.results, self.results_view.probe_place()
+        if results is None or not point:
+            return False
+        there: list[bool] = []
+
+        def edit() -> KeyPath:
+            space = self._document.value(("geometry", "space"))
+            other = results.space and space != results.space
+            if self._document.data is not None and (
+                other or self._document.value(("name",)) != results.model
+            ):
+                raise DocumentError(
+                    self.tr(
+                        "These results are of the model {0}: open it to keep the probe."
+                    ).format(results.model)
+                )
+            before = self._document.text
+            path = nodes.add_probe(self._document, point)
+            there.append(self._document.text == before)
+            return path
+
+        if not self._build(edit, self.tr("Probe at {0}").format(", ".join(point))):
+            return False
+        text = (
+            self.tr("The model has a probe there already.")
+            if there[0]
+            else self.tr("Probe added. Run the model to have its values.")
+        )
+        self.statusBar().showMessage(text)
+        return True
 
     def ask_results_path(self) -> Path | None:
         """Ask for the manifest of a run (a dialog; tests replace it)."""

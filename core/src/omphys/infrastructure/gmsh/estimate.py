@@ -9,12 +9,46 @@ short edges, which take more cells than their volume, are not counted.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.levels import CELLS_PER_VOLUME
 from omphys.infrastructure.gmsh.periodic import group
 from omphys.infrastructure.gmsh.refinement import Zone, refinement_zones
+
+_told: ContextVar[Callable[[int], None] | None] = ContextVar("omphys_cells_told", default=None)
+
+
+@contextmanager
+def cells_told_to(tell: Callable[[int], None] | None) -> Iterator[None]:
+    """Give ``tell`` the estimate of each geometry meshed inside the block, before it is meshed.
+
+    The geometry is built and meshed in one go by each adapter, so this is how a run knows the
+    number in time to warn (:func:`tell_cells`).
+    """
+    token = _told.set(tell)
+    try:
+        yield
+    finally:
+        _told.reset(token)
+
+
+def tell_cells(gmsh: Any, model: SimulationModel) -> None:
+    """Estimate the cells of the geometry just built, if :func:`cells_told_to` wants to know.
+
+    An estimate that fails says nothing: it must not stop a run.
+    """
+    tell = _told.get()
+    if tell is None or (model.mesh.level is not None and not model.mesh.refinements):
+        return
+    try:
+        cells = estimate_cells(gmsh, model)
+    except Exception:  # noqa: BLE001 - Gmsh raises plain Exception
+        return
+    tell(cells)
 
 
 def estimate_cells(gmsh: Any, model: SimulationModel) -> int:

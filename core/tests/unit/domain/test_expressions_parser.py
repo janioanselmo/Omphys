@@ -308,3 +308,11 @@ def test_excerpt_cuts_long_text_around_the_column() -> None:
     shown, carets = excerpt(text, 100).splitlines()
     assert shown.startswith("...") and shown.endswith("...")
     assert shown[carets.index("^")] == "+"
+
+
+@pytest.mark.parametrize("name", ["_x", "a" * 80])
+def test_a_name_that_no_field_can_have_is_refused_in_its_place(name: str) -> None:
+    """It used to end the check of a material property with an exception."""
+    with pytest.raises(ExpressionError, match="identifier") as info:
+        Expression.parse(f"2*{name}")
+    assert info.value.start == 2
