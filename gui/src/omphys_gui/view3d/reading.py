@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from omphys_gui.model.language import tr
-from omphys_gui.model.results import ResultField
+from omphys_gui.model.results import AXES, ResultField
 from omphys_gui.model.shown_units import Scale, by_size
 from omphys_gui.model.units import unit_sign
 
@@ -25,6 +25,9 @@ NEAR = 1e-7
 
 SAME = 1e-9
 """Values this near, beside the largest of the field, are the same: the rest is round-off."""
+
+INSIDE = 1e-12
+"""How far out of an element, in diagonals of the geometry, a place is still in it: round-off."""
 
 BENT = math.radians(20)
 """How far the geometry turns at a node to be a corner and not a side of a round shape."""
@@ -409,7 +412,9 @@ def axes_of(bounds: Sequence[float]) -> int:
     return max((a + 1 for a in range(3) if bounds[2 * a] < bounds[2 * a + 1]), default=1)
 
 
-def place_text(point: Point, bounds: Sequence[float], *, names: bool = True) -> str:
+def place_text(
+    point: Point, bounds: Sequence[float], *, names: bool = True, axes: Sequence[str] = AXES
+) -> str:
     """Return a place as it is read (``x = 12 mm, y = 5 mm``) or typed (``12 mm, 5 mm``)."""
     length = length_scale(bounds)
     sign = unit_sign(length.unit) if names else length.unit
@@ -418,8 +423,48 @@ def place_text(point: Point, bounds: Sequence[float], *, names: bool = True) -> 
         value = length.value(point[axis])
         if abs(value) < 1e-9 * length.value(max(map(abs, bounds))):
             value = 0.0
-        told.append((f"{'xyz'[axis]} = " if names else "") + f"{value:.5g} {sign}")
+        told.append((f"{axes[axis]} = " if names else "") + f"{value:.5g} {sign}")
     return ", ".join(told)
+
+
+def probe_place(mesh: Any, spot: Spot, dimension: int = 0) -> tuple[str, ...]:
+    """Return a place as the ``point`` of a probe of the model: short, and in the body.
+
+    A place on a side that is not along an axis may be out of the body once it is rounded, and
+    the solver refuses a probe there: it goes then a little into the element, by no more than a
+    hundredth of the way to its centre.
+
+    Parameters
+    ----------
+    mesh : pyvista.UnstructuredGrid
+        The frame it was read in.
+    spot : Spot
+        The place, with the centre of its element.
+    dimension : int, optional
+        How many coordinates the model has; by default, those of a geometry with these bounds.
+    """
+    length = length_scale(mesh.bounds)
+    count = dimension or axes_of(mesh.bounds)
+    centre = spot.towards or spot.point
+    size = math.dist(spot.point, centre)
+    low, high = ([at + way * size / 50 for at in spot.point] for way in (-1, 1))
+    near = [mesh.GetCell(number) for number in cells_near(mesh, low, high, NEAR * mesh.length)]
+    texts: tuple[str, ...] = ()
+    for digits in range(3, 13):
+        for inwards in (0.0, 1e-3, 1e-2):
+            aimed = [at + inwards * (to - at) for at, to in zip(spot.point, centre, strict=True)]
+            texts = tuple(_length_text(value, length, digits, mesh.length) for value in aimed)
+            x, y, z = (float(text.split(" ")[0]) / length.factor for text in texts)
+            if math.dist((x, y, z), aimed) <= max(1e-3 * size, NEAR * mesh.length) and any(
+                _weights(cell, (x, y, z), INSIDE * mesh.length) for cell in near
+            ):
+                return texts[:count]
+    return texts[:count]
+
+
+def _length_text(value: float, length: Scale, digits: int, size: float) -> str:
+    told = 0.0 if abs(value) < SAME * size else length.value(value)
+    return f"{told:.{digits}g} {length.unit}"
 
 
 def value_text(value: float, field: ResultField, shown: Scale, digits: int = 6) -> str:
@@ -442,7 +487,7 @@ def reading_text(
     """
     parts = reading.parts
     text = tr("{0}: {1} {2}").format(
-        place_text(reading.spot.point, bounds),
+        place_text(reading.spot.point, bounds, axes=field.axes),
         field.quantity(component),
         value_text(scalar(parts, component), field, shown),
     )
@@ -450,7 +495,7 @@ def reading_text(
         seen = parts[
             : max(axes_of(bounds), 1 + max((i for i, v in enumerate(parts) if v), default=0))
         ]
-        each = ", ".join(f"{'xyz'[i]} {shown.value(v):.6g}" for i, v in enumerate(seen))
+        each = ", ".join(f"{field.axes[i]} {shown.value(v):.6g}" for i, v in enumerate(seen))
         text += f" ({each})"
     text += "."
     if field.modes:
@@ -475,25 +520,25 @@ def reading_text(
     if values and not here == low == high:
         text += " " + (
             tr("The field jumps here: this is the {0} side, the other has {1}.").format(
-                side(reading.spot), low
+                side(reading.spot, field.axes), low
             )
             if low == high
             else tr(
                 "The field jumps here: this is the {0} side, the others have {1} to {2}."
-            ).format(side(reading.spot), low, high)
+            ).format(side(reading.spot, field.axes), low, high)
         )
     elif reading.own and not reading.whole:
         text += " " + tr("Each element has values of its own: this is the one outlined.")
     return text
 
 
-def side(spot: Spot) -> str:
+def side(spot: Spot, axes: Sequence[str] = AXES) -> str:
     """Return on which side of a place its element is: ``+x``, or ``-x +y`` between two."""
     assert spot.towards is not None
     way = [there - here for here, there in zip(spot.point, spot.towards, strict=True)]
     most = max(map(abs, way))
     return " ".join(
-        f"{'+' if step > 0 else '-'}{'xyz'[axis]}"
+        f"{'+' if step > 0 else '-'}{axes[axis]}"
         for axis, step in enumerate(way)
         if abs(step) > 0.4 * most
     )
@@ -516,7 +561,8 @@ def extremes_text(
         found, (tr("Largest: {0} at {1}"), tr("Smallest: {0} at {1}")), strict=True
     ):
         text = words.format(
-            value_text(one.value, field, shown), place_text(one.spot.point, bounds)
+            value_text(one.value, field, shown),
+            place_text(one.spot.point, bounds, axes=field.axes),
         )
         texts.append(text + (tr(" and elsewhere.") if one.elsewhere else "."))
         steep = abs(one.value) == max(abs(e.value) for e in found)

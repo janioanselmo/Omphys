@@ -47,6 +47,7 @@ from omphys_gui.model.results import (
     open_results,
 )
 from omphys_gui.model.shown_units import SI, Measured, Scale, ShownUnits, by_size
+from omphys_gui.model.transforms import dimension
 from omphys_gui.model.units import Offer, unit_sign
 from omphys_gui.model.video import SWING_PICTURES, VideoOutcome, view_angle
 from omphys_gui.model.views import SPEED, Instant
@@ -62,6 +63,7 @@ from omphys_gui.qt.workers import LatestTask
 from omphys_gui.view3d.bar import LONG, end_texts
 from omphys_gui.view3d.canvas import Canvas
 from omphys_gui.view3d.framing import Framing
+from omphys_gui.view3d.reading import probe_place
 from omphys_gui.view3d.reading_row import Readings
 from omphys_gui.view3d.results import (
     BAR_BOTTOM,
@@ -492,7 +494,10 @@ class ResultsView(QWidget):
         layout.addWidget(self.report_row)
         layout.addWidget(self.notice)
         layout.addWidget(self.pages, 1)
-        layout.addWidget(self.readings.text)
+        said = QHBoxLayout()
+        said.addWidget(self.readings.text, 1)
+        said.addWidget(self.readings.keep_button, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(said)
         layout.addWidget(self.status)
         self.nothing = NoResults(self)
         self.nothing.run_requested.connect(self.run_requested)
@@ -576,6 +581,7 @@ class ResultsView(QWidget):
             self.count_box,
             self.readings.extremes_box,
             self.readings.point_edit,
+            self.readings.keep_button,
             self.play_button,
             self.time_slider,
             self.speed_box,
@@ -894,7 +900,7 @@ class ResultsView(QWidget):
             if field.vector:
                 self.component_box.addItem(self.tr("magnitude"), None)
                 for index in range(min(field.components, 3)):
-                    self.component_box.addItem("xyz"[index], index)
+                    self.component_box.addItem(field.axes[index], index)
         with QSignalBlocker(self.time_slider):
             self.time_slider.setRange(0, len(field.frames) - 1)
 
@@ -1088,10 +1094,12 @@ class ResultsView(QWidget):
         if shown:
             bounds = self.mesh.bounds
             axes = max((a + 1 for a in range(3) if bounds[2 * a] < bounds[2 * a + 1]), default=0)
-        if self.axis_box.count() != axes and not self.busy:  # else the one chosen is lost
+        names = list(field.axes[:axes]) if field is not None else []
+        listed = [self.axis_box.itemText(i) for i in range(self.axis_box.count())]
+        if listed != names and not self.busy:  # else the one chosen is lost
             with QSignalBlocker(self.axis_box):
                 self.axis_box.clear()
-                self.axis_box.addItems(list("xyz"[:axes]))
+                self.axis_box.addItems(names)
         if axes and self._axis_asked is not None:
             with QSignalBlocker(self.axis_box):
                 self.axis_box.setCurrentIndex(min(self._axis_asked, axes - 1))
@@ -1503,6 +1511,14 @@ class ResultsView(QWidget):
         if spot is not None:
             self.readings.take(spot)
 
+    def probe_place(self) -> tuple[str, ...]:
+        """Return the place read as the ``point`` of a probe; empty if none is read."""
+        reading = self.readings.reading
+        if reading is None or self.mesh is None or self.results is None:
+            return ()
+        space = self.results.space
+        return probe_place(self.mesh, reading.spot, dimension(space) if space else 0)
+
     def _pressed(self, *_args: Any) -> None:
         x, y = self.canvas.plotter.iren.get_event_position()
         self._press = int(x), int(y)
@@ -1550,7 +1566,9 @@ class ResultsView(QWidget):
             sides = self.mesh.bounds[2 * axis], self.mesh.bounds[2 * axis + 1]
             length = by_size("m", max(map(abs, sides)))
             where = length.value(plane_position(self.mesh, display.section))
-            self.position_label.setText(f"{'xyz'[axis]} = {where:.4g} {unit_sign(length.unit)}")
+            self.position_label.setText(
+                f"{field.axes[axis]} = {where:.4g} {unit_sign(length.unit)}"
+            )
         texts = end_texts(low, high) if high > low else (f"{low:.4g}",) * 2
         said = self.tr("Lowest {0}{2} \N{MIDDLE DOT} Highest {1}{2}").format(*texts, unit)
         self._tell(said + spacing, text)
