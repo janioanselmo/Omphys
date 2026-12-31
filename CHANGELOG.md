@@ -152,6 +152,9 @@ All notable changes to this project are documented here. The format follows
   small for the model, and of a pattern of `sweep.results` that matches no result.
 - Problems of the model file: a wrong name in `regions` or `boundaries` has its own place, a key that is not text (`null:`,
   `1:`) has a plain message, and a location has only keys of the file.
+- GUI: a model file with a number or a date that cannot be read, thousands of digits or of brackets, or a comment that the
+  forms cannot keep opens with the problem, its line and its column, and its text as it was; before, it ended in an error or
+  held the window for seconds. A file that is not UTF-8 says the line where it stops being so.
 
 ## [1.6.1] - 2026-12-31
 
