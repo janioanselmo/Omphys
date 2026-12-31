@@ -713,6 +713,8 @@ Gmsh (a primitive or a CAD file, see [Geometry source](#geometry-source)):
 - `max_size` is the target element size everywhere: a larger value gives a
   coarser mesh, a smaller one a finer mesh. Gmsh aims at the size; in 3D the
   longest edge of a tetrahedron may reach about twice it.
+- Above about 1,000,000 estimated cells, `omphys run` prints a warning before meshing and goes on.
+  The estimate is rough and usually low.
 - Without `max_size`, Gmsh's default applies: about a tenth of the diagonal of
   the geometry's bounding box.
 - `min_size` (not larger than `max_size`) raises any size below it: without
@@ -3698,7 +3700,8 @@ more than one step solves it.
 - Fields read across physics: a material table, an expression, a coefficient of
   an `equation` block (`pde`) or a coupling that reads the field of another
   physics lies inside the regions of that physics, and one of the two is on every region or
-  both are on the same ones.
+  both are on the same ones. A density tabulated in temperature is accepted in a solid whose
+  steps are all stationary and that has no gravity, even if no physics solves the temperature.
 - A physics that solves several fields together (`laminar_flow`: velocity and pressure) is not
   solved in an eigenvalue step, with `linear_solver` other than `direct`, with a `scheme`
   other than `backward_euler` or `bdf2`, with events or state variables, with an
