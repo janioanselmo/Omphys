@@ -191,9 +191,12 @@ boundaries:
             ("cooled: {line: {x: 3 mm}}", "cooled: {line: {x: 5 mm}}"),
             "boundary cooled: no CAD edge",
         ),
-        (("cooled: {line: {x: 3 mm}}", "cooled: {line: {x: 0 m}}"), "in both boundaries"),
+        (
+            ("cooled: {line: {x: 3 mm}}", "cooled: {line: {x: 0 m}}"),
+            "it selects the same place as heated",
+        ),
         (("plate: Plate", "plate: [Plate, Insulation]"), "in both regions"),
-        (("plate: Plate", "plate: Brick"), "region plate: no CAD face matches 'Brick'"),
+        (("plate: Plate", "plate: Brick"), "regions.plate: nothing in wall.step is named Brick"),
     ],
 )
 def test_mapping_problems_are_reported(
