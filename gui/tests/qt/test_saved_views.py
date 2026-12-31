@@ -325,6 +325,7 @@ def test_save_change_and_undo(window: MainWindow, qtbot: QtBot) -> None:
     window.saved_views.ask_name = name  # type: ignore[method-assign]
     assert window.open_results(DATA / "heated_plate")
     _settled(window, qtbot)
+    shown.section_box.setCurrentIndex(0)  # the first saved view, drawn on arriving, has a cut
     qtbot.waitUntil(shown.save_view_button.isEnabled)
     shown.save_view_button.click()
     assert asked == ["Temperature"]

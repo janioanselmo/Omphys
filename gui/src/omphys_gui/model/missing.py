@@ -47,6 +47,9 @@ _NO_MATERIAL = re.compile(r"region ([\w.-]+) has no material(?: \((?:needs|.*? r
 _VALUE = re.compile(r"\bmaterial [^\s:]+: ")
 """A problem of the value that a material has; one that lacks it is "in region"."""
 _VARIES = re.compile(r"(?: is tabulated in|\) reads) (\w+), which .*?physics .*?solve")
+_NO_AXIS = re.compile(
+    r" gives \w+_([xyzr]), but the components of a|: \w+_([xyzr]) is not a coordinate of the"
+)
 
 
 def explained(
@@ -139,6 +142,9 @@ def _explain(
         return (replace(item, message=tr(TWO_WAYS).format(unclear), detail=item.message),)
     if _of_property(item.path) and _VALUE.search(item.message):
         return (_with_its_value(item),)  # its file may have it: there is nothing to fill in
+    if axis := _NO_AXIS.search(item.message):
+        text = tr("This model has no axis {0}: clear this value.").format(axis[1] or axis[2])
+        return (replace(item, message=text, detail=item.message),)
     if _empty(_value(data, item.path)) and _wanted(index, data, item.path):
         return (missing(item.path, _task(index, data, item.path)),)
     region = _NO_MATERIAL.search(item.message)

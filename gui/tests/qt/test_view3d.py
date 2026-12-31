@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import subprocess
 import sys
 from dataclasses import replace
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
@@ -26,6 +28,7 @@ from omphys_gui.model.graphics import GraphicsCheck, check_graphics
 from omphys_gui.qt.forms import NamesEditor
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
+from omphys_gui.view3d.canvas import Canvas
 from omphys_gui.view3d.paint import DARK, LIGHT
 from omphys_gui.view3d.widget import KIND_ROLE, GeometryView
 
@@ -786,3 +789,139 @@ def test_the_cells_of_a_mesh_are_seen_in_a_flat_model(dimension: int) -> None:
     scene.show(drawn)
     assert CELLS_ACTOR not in plotter.actors
     plotter.close()
+
+
+def test_a_face_chosen_is_coloured_whole_and_without_its_mesh() -> None:
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
+    import pyvista as pv
+
+    from omphys_gui.view3d.scene import HIGHLIGHT_ACTOR, HIGHLIGHT_LINE_ACTOR, MESH_ACTOR, Scene
+
+    plotter = pv.Plotter(off_screen=True, window_size=(300, 300))
+    scene = Scene(plotter, mesh_lines=False)
+    preview = _fine_square(10)
+    scene.show(preview)
+    plotter.view_xy()
+    assert not plotter.actors[MESH_ACTOR].prop.show_edges
+
+    def reddish() -> int:
+        pixels = plotter.screenshot(None, return_img=True)[..., :3].astype(int)
+        return int((pixels[..., 0] - pixels[..., 1] > 60).sum())
+
+    assert reddish() == 0
+    scene.highlight(range(len(preview.cells)))
+    drawn = plotter.screenshot(None, return_img=True)[..., :3]
+    assert reddish() > 0.95 * (drawn.min(axis=2) < 250).sum()
+    assert plotter.actors[HIGHLIGHT_LINE_ACTOR].mapper.dataset.n_cells == 40  # its four sides
+    scene.show_mesh_lines(True)
+    assert plotter.actors[MESH_ACTOR].prop.show_edges and HIGHLIGHT_ACTOR in plotter.actors
+    scene.highlight(())
+    assert not {HIGHLIGHT_ACTOR, HIGHLIGHT_LINE_ACTOR} & set(plotter.actors)
+    plotter.close()
+
+
+def test_the_axes_and_the_scale_follow_the_camera() -> None:
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
+    import pyvista as pv
+
+    from omphys_gui.view3d.compass import Compass
+    from omphys_gui.view3d.scene import Scene
+
+    plotter = pv.Plotter(off_screen=True, window_size=(500, 500))
+    scene = Scene(plotter)
+    scene.show(_fine_square(4))
+    scene.plotter.view_xy()
+    scene.frame()
+    compass = Compass(plotter)
+    before = plotter.screenshot(None, return_img=True).copy()
+    compass.show(("x", "y", "z"), LIGHT, turns=True)
+    plotter.render()
+    after = plotter.screenshot(None, return_img=True)
+    changed = (before != after).any(axis=2)
+    assert changed[300:, :200].any() and changed[300:, 300:].any()
+    assert not changed[:300].any()  # each in its corner of the foot
+
+    (x, y), (_, over), _ = compass._tips
+    assert compass.axis_at(x, y) == 0 and compass.axis_at(x, over) is None
+    half = plotter.camera.distance * math.tan(math.radians(plotter.camera.view_angle / 2))
+    size, unit = compass.length.split()
+    long = float(size) * {"m": 1.0, "mm": 1e-3}[unit] / (2 * half / 500)  # in pixels
+    pixel = compass._pixel()
+    assert 0.35 * 110 * pixel < long <= 110 * pixel + 1e-6
+    plotter.camera.zoom(10)
+    plotter.render()
+    assert compass.length != f"{size} {unit}"
+
+    compass.look(0)
+    assert plotter.camera.direction == pytest.approx((-1, 0, 0))
+    compass.look(0)  # from the other end
+    assert plotter.camera.direction == pytest.approx((1, 0, 0))
+    scene.frame()
+    assert plotter.camera.direction == pytest.approx((1, 0, 0))
+    assert plotter.camera.view_angle == pytest.approx(30)
+    compass.show(("r", "z"), LIGHT, turns=False)
+    plotter.render()
+    assert len(compass._tips) == 2 and compass.axis_at(*compass._tips[0]) is None
+    compass.close()
+    plotter.render()
+    assert (plotter.screenshot(None, return_img=True)[340:, :100] == 255).all()
+    plotter.close()
+
+
+def test_the_keys_of_the_view_are_letters_elsewhere(window: MainWindow) -> None:
+    for view in (window.view, window.results_view):
+        assert [key.key().toString() for key in view.framing.keys] == ["F", "X", "Y", "Z"]
+        assert {key.context() for key in view.framing.keys} == {
+            Qt.ShortcutContext.WidgetWithChildrenShortcut
+        }
+        assert all(key.parent() is view.canvas for key in view.framing.keys)
+        assert not view.framing.button.isEnabled()  # nothing is drawn
+        view.framing.frame()
+        view.framing.look(0)
+    assert list(window.view.axis_names()) == ["x", "y", "z"]
+    window.new_model("2d")
+    assert list(window.view.axis_names()) == ["x", "y"]
+
+
+def test_a_click_on_an_axis_looks_along_it_and_picks_nothing(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not check_graphics().ok:
+        pytest.skip("VTK cannot draw here (no OpenGL)")
+    import pyvista as pv
+
+    def draw(canvas: Canvas) -> Any:
+        if canvas.plotter is None:
+            canvas.plotter = pv.Plotter(off_screen=True, window_size=(500, 400))
+        return canvas.plotter
+
+    monkeypatch.setattr(Canvas, "open", draw)
+    view = GeometryView(graphics=GraphicsCheck(ok=True, reason="drawn in memory"))
+    qtbot.addWidget(view)
+    view.show_preview(_fine_square(4))
+    view.plotter.screenshot(None, return_img=True)  # the first drawing in memory
+    picked: list[object] = []
+    view.picked.connect(picked.append)
+    interactor = view.plotter.iren.interactor
+
+    def click(x: float, y: float) -> None:
+        interactor.SetEventInformation(round(x), round(y), 0, 0, chr(0), 0, None)
+        for name in ("MouseMoveEvent", "LeftButtonPressEvent", "LeftButtonReleaseEvent"):
+            interactor.InvokeEvent(name)
+        assert interactor.GetInteractorStyle().GetState() == 0, "the camera is let go"
+
+    assert view.framing.button.isEnabled()
+    click(*view.framing.compass._tips[0])
+    assert view.plotter.camera.direction == pytest.approx((-1, 0, 0)) and not picked
+    view.framing.look(2)
+    assert view.plotter.camera.direction == pytest.approx((0, 0, -1))
+    click(250, 200)  # the body, in the middle
+    assert len(picked) == 1
+    view.plotter.camera.zoom(5)
+    view.framing.button.click()
+    assert view.plotter.camera.view_angle == pytest.approx(30)
+    view.clear()
+    assert not view.framing.button.isEnabled()
+    view.close_view()

@@ -157,3 +157,67 @@ def test_the_derivative_of_tanh_at_any_argument() -> None:
     found.interpolate(fem.Expression(slope, space.element.interpolation_points))
     exact = [1 - math.tanh(a) ** 2 for a in arguments]
     assert found.x.array == pytest.approx(exact, rel=1e-12, abs=1e-15)
+
+
+def _interpolated(value: Any, space: Any) -> Any:
+    from dolfinx import fem
+
+    found = fem.Function(space)
+    found.interpolate(fem.Expression(value, space.element.interpolation_points))
+    return found.x.array.copy()
+
+
+@pytest.mark.parametrize("interpolation", list(Interpolation))
+@pytest.mark.parametrize("points", [21, 200])
+def test_long_tables_and_their_derivative(points: int, interpolation: Interpolation) -> None:
+    """200 points made a chain of 200 conditions, too deep for UFL to differentiate."""
+    import ufl
+    from dolfinx import fem, mesh
+    from mpi4py import MPI
+
+    from omphys.infrastructure.fenicsx.expressions import interpolate_table
+
+    spacing = {21: 35.0, 200: 3.5}[points]  # exact in the generated code, on the points too
+    xs = [300.0 + spacing * i for i in range(points)]
+    ys = [1.0 + 0.3 * math.sin(i / 9) for i in range(points)]
+    table = Table(
+        "temperature",
+        tuple(Quantity.of(x, "K") for x in xs),
+        tuple(Quantity.of(y, "W/m**2") for y in ys),
+        interpolation,
+    )
+    domain = mesh.create_unit_interval(MPI.COMM_SELF, 1500)
+    space = fem.functionspace(domain, ("DG", 0))
+    field = fem.Function(space)
+    field.x.array[:] = np.linspace(290.0, 1010.0, 1500)
+    field.x.array[:points] = xs  # on the points themselves too
+    at = ufl.variable(field)
+
+    def slope(value: Any) -> Any:
+        return ufl.algorithms.expand_derivatives(ufl.diff(value, at))
+
+    found = interpolate_table(table, at, interpolation)
+    values = _interpolated(found, space)
+    linear = interpolation is Interpolation.LINEAR
+    piece = np.searchsorted(xs, field.x.array, side="right") - 1
+    inside = (piece >= 0) & (piece < points - 1)
+    if linear:
+        slopes = _interpolated(slope(found), space)
+        exact = np.interp(field.x.array, xs, ys)
+        exact_slopes = np.where(inside, (np.diff(ys) / np.diff(xs))[piece % (points - 1)], 0.0)
+        assert slopes == pytest.approx(exact_slopes, rel=1e-13, abs=1e-16)
+    else:
+        exact = np.asarray(ys)[np.clip(piece, 0, points - 1)]
+        assert slope(found) == 0  # zero in every piece, known without evaluating it
+    assert values == pytest.approx(exact, rel=1e-13)
+    if points > 50:
+        return
+    chain: Any = ys[-1]  # as it was written before, the same to the last bit
+    for i in range(points - 2, -1, -1):
+        rise = (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]) if linear else 0.0
+        line = ys[i] + rise * (at - xs[i]) if linear else ys[i]
+        chain = ufl.conditional(ufl.lt(at, xs[i + 1]), line, chain)
+    chain = ufl.conditional(ufl.lt(at, xs[0]), ys[0], chain)
+    assert np.array_equal(_interpolated(chain, space), values)
+    if linear:
+        assert np.array_equal(_interpolated(slope(chain), space), slopes)

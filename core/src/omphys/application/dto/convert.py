@@ -6,6 +6,7 @@ sees all of them at once, each pointing to a field (RNF-11).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
@@ -49,6 +50,7 @@ from omphys.application.dto.schema import (
     RayleighDoc,
     ReferenceDoc,
     RegionIntegralDoc,
+    RotationDoc,
     SolverDoc,
     SourceDoc,
     StateVariableDoc,
@@ -476,6 +478,25 @@ def _angle(value: QuantityText | ExpressionDoc) -> Quantity | Expression:
     expression = Expression.parse(text)
     folded = constant_value(expression)
     return expression if folded is None else Quantity.dimensionless(folded)
+
+
+def _bare_number(value: Any) -> float | None:
+    """Return a value written as a number alone; ``None`` for one with a unit or an expression."""
+    if isinstance(value, bool) or not isinstance(value, str | int | float):
+        return None
+    try:
+        number = float(value)
+    except ValueError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _like_degrees(number: float) -> bool:
+    """Whether an angle without a unit is more likely in degrees than in the radians it is read in.
+
+    More than a turn, or a whole number: nobody writes 5 rad, and 0.785398 is an eighth of a turn.
+    """
+    return number != 0 and (abs(number) > math.tau or number == int(number))
 
 
 def _component(value: float | str) -> float | Expression:
@@ -996,6 +1017,10 @@ class _Converter:
             if doc.orientation is None
             else self.attempt((*where, "orientation"), to_orientation, doc.orientation)
         )
+        self.bare_angles((*where, "orientation"), doc.orientation)
+        for name, value in doc.properties.items():
+            if isinstance(value, PropertyDoc):
+                self.bare_angles((*where, "properties", name, "orientation"), value.orientation)
         if any(item is None for item in [*props, *refs]) or (
             doc.orientation is not None and orientation is None
         ):
@@ -1028,6 +1053,22 @@ class _Converter:
             )
 
         return self.attempt(where, build)
+
+    def bare_angles(self, where: Location, doc: OrientationDoc | RotationDoc | None) -> None:
+        """Warn of an angle without a unit that was most likely meant in degrees."""
+        if doc is None:
+            return
+        given: list[tuple[Location, Any]] = [((*where, "angle"), doc.angle)]
+        if isinstance(doc, OrientationDoc):
+            given += [((*where, "angles", i), a) for i, a in enumerate(doc.angles or [])]
+        for place, value in given:
+            if (number := _bare_number(value)) is not None and _like_degrees(number):
+                message = (
+                    f"{number:g} has no unit and is read as {number:g} rad "
+                    f"({math.degrees(number):.6g} deg); write {number:g} deg if that is what "
+                    f"you mean, or {number:g} rad"
+                )
+                self.warnings.append(Problem(message, place))
 
     def with_parameters(
         self,
@@ -1559,6 +1600,7 @@ class _Converter:
         else:
             rotation = doc.rotation
             assert rotation is not None  # the schema asks for one of the two
+            self.bare_angles((*where, "rotation"), rotation)
             transform = self.attempt(
                 (*where, "rotation"),
                 lambda: Rotation(

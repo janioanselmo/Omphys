@@ -1,4 +1,4 @@
-"""The messages of the check in the language of the interface (ADR 0073)."""
+"""The messages of the check and of a run in the language of the interface (ADR 0073)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from omphys_gui.model import language
-from omphys_gui.model.messages import Messages, in_language, read, translated
+from omphys_gui.model.messages import Messages, in_language, log_line, of_run, read, translated
 from omphys_gui.model.validation import Finding, Severity, validate
 
 
@@ -146,7 +146,7 @@ def test_a_strange_name_is_copied_as_it_is(name: str) -> None:
         "physics heat: something that no one has translated",
         "unknown parameter 'a'; parameters: k; something else",
         "Field required, and more",
-        "a.yml: cannot read file: something that no one has translated",
+        "a.yml: cannot write file: something that no one has translated",
         "a região wall não tem material",
         "",
     ],
@@ -259,3 +259,64 @@ def test_messages_in_a_row_are_told_when_all_are_known() -> None:
     assert told.startswith("a configuração do preCICE C:\\my models\\a.xml não combina")
     assert told.count("; ") == 2
     assert in_language(f"{start}{one}; something else") == f"{start}{one}; something else"
+
+
+@pytest.mark.usefixtures("portuguese")
+@pytest.mark.parametrize(
+    ("english", "expected"),
+    [
+        (
+            "physics heat: Newton's method did not converge (PETSc reason -5, 50 iterations); try "
+            "a closer initial value, more iterations (solver.max_iterations) or, in a transient "
+            "step, a smaller time step",
+            "física heat: o método de Newton não convergiu (motivo -5 do PETSc, 50 iterações); "
+            "tente um valor inicial mais próximo, mais iterações (solver.max_iterations) ou, num "
+            "passo transiente, um passo de tempo menor",
+        ),
+        (
+            "heat.temperature 280 to 400 K in material water (regions a, b) left the table of "
+            "density (300 to 380 K); end values held (s, step 1)",
+            "heat.temperature de 280 a 400 K (material water; regiões a, b) saiu da tabela de "
+            "density (300 a 380 K); valem os valores das pontas (s, passo 1)",
+        ),
+        (
+            "physics heat on regions a, b only (100 cells); cut faces 0.25 m^2, insulated; "
+            "one-sided interfaces I 0.1 m^2 (side a), J 1 face (side b)",
+            "física heat só nas regiões a, b (100 células); faces de corte: 0.25 m^2, isoladas; "
+            "interfaces de um lado só: I 0.1 m^2 (lado a), J 1 face (lado b)",
+        ),
+        (
+            "a 2d_axisymmetric geometry must lie at r >= 0 (x is the radius); my part.step "
+            "reaches r = -1 m",
+            "uma geometria 2d_axisymmetric deve ficar em r >= 0 (x é o raio); my part.step chega "
+            "a r = -1 m",
+        ),
+    ],
+)
+def test_what_a_run_says_is_told_sentence_by_sentence(english: str, expected: str) -> None:
+    assert of_run(english) == expected
+
+
+@pytest.mark.usefixtures("portuguese")
+def test_a_sentence_that_is_not_known_keeps_the_whole_message_of_a_run_in_english() -> None:
+    message = "physics heat: SUPG off; the solver is having a bad day"
+    assert of_run(message) == message
+
+
+@pytest.mark.usefixtures("portuguese")
+def test_the_lines_of_another_program_are_kept_below_the_message() -> None:
+    told = of_run("FreeCAD ended without a result (C:/a b/freecadcmd.exe)\n  Fatal: no display")
+    first, second = told.splitlines()
+    assert first == "o FreeCAD terminou sem resultado (C:/a b/freecadcmd.exe)"
+    assert second == "  Fatal: no display"
+
+
+def test_the_notes_in_the_output_of_a_run_are_told_and_its_other_lines_are_not() -> None:
+    note = "    note: plots not drawn (--no-plots)"
+    assert log_line(note) == note
+    language.use("pt_BR")
+    try:
+        assert log_line(note) == "    nota: gráficos não desenhados (--no-plots)"
+        assert log_line("study s: 1 step") == "study s: 1 step"
+    finally:
+        language.use(language.ENGLISH)

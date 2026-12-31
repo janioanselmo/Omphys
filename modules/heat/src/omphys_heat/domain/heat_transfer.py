@@ -60,7 +60,10 @@ from omphys.domain.physics import (
     Placement,
     Severity,
     SourceType,
+    below_absolute_zero,
     components_read,
+    outside_the_data,
+    temperatures_above_zero,
 )
 from omphys.domain.shared import Identifier, Quantity
 from omphys_heat.domain.needs import advected_modes, advection_needs, eigen_needs, storage_needs
@@ -406,7 +409,20 @@ HEAT_TRANSFER = PhysicsInterface(
             title="Surface-to-surface radiation",
         ),
     ),
-    rules=(surface_to_surface_rules, advection_rules, _partly_read),
+    rules=(surface_to_surface_rules, advection_rules, _partly_read, temperatures_above_zero),
+    level_advice="a temperature, convection or radiation",
+    result_rules=(
+        below_absolute_zero,
+        outside_the_data(
+            {
+                "temperature": "temperature",
+                "convection": "external_temperature",
+                "radiation": "ambient_temperature",
+            },
+            neutral=("thermal_contact",),
+            carried_by=("advection",),
+        ),
+    ),
     model_rules=(
         radiation_across_contacts,
         radiation_in_a_group,

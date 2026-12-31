@@ -105,7 +105,7 @@ jobs:
             libglu1-mesa libxcursor1 libxinerama1 libxft2 libxrender1 libxi6 libxfixes3 libosmesa6 ffmpeg
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked
-      - run: uv run pytest gui/tests -m qt
+      - run: uv run pytest gui/tests -m qt --durations=20
       # An update only runs on Windows; Linux tests it in the job `tests`.
       - name: The update and the removal of old versions, on Windows
         if: runner.os == 'Windows'
@@ -182,13 +182,13 @@ jobs:
           ignored=()
           for file in $WITHOUT; do ignored+=("--ignore=$file"); done
           if [ -n "$FOLDERS" ]; then
-            python -m pytest -m integration -q $FOLDERS "${ignored[@]}"
+            python -m pytest -m integration -q --durations=20 $FOLDERS "${ignored[@]}"
           else
             for dir in $ELSEWHERE; do
               test -d "$dir" || { echo "::error::$dir does not exist"; exit 1; }
               ignored+=("--ignore=$dir")
             done
-            python -m pytest -m integration -q "${ignored[@]}"
+            python -m pytest -m integration -q --durations=20 "${ignored[@]}"
           fi
       - name: Integration tests with MPI (2 processes)
         # One mpirun per test folder: in a single run of ~880 tests both processes aborted inside

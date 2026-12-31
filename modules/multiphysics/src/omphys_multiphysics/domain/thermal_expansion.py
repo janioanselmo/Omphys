@@ -32,7 +32,15 @@ from omphys.domain.coupling import CouplingInterface, CouplingRole, CouplingSetu
 from omphys.domain.expressions import vector_use
 from omphys.domain.materials import ConstantModel, ExpressionModel, TabulatedModel
 from omphys.domain.model import SimulationModel
-from omphys.domain.physics import FieldRank, FieldVariable, Finding, ParameterSpec
+from omphys.domain.physics import (
+    FieldRank,
+    FieldVariable,
+    Finding,
+    ParameterSpec,
+    Severity,
+    below_zero,
+    bounds_of,
+)
 from omphys.domain.property_needs import TIME_READ, names_read
 from omphys.domain.shared import Identifier
 from omphys.domain.study import Step
@@ -108,6 +116,19 @@ def expansion_needs(model: SimulationModel, setup: CouplingSetup, step: Step) ->
             yield Finding(refusal, model.property_path(region, EXPANSION))
 
 
+def reference_above_zero(setup: CouplingSetup) -> Iterator[Finding]:
+    """Warn of a reference temperature below absolute zero (``CouplingInterface.rules``)."""
+    if REFERENCE_TEMPERATURE not in setup.parameters:
+        return  # the model reports it
+    bounds = bounds_of(setup.parameters.value(REFERENCE_TEMPERATURE))
+    if bounds is not None and bounds[0] < 0:
+        yield Finding(
+            f"{REFERENCE_TEMPERATURE}: {below_zero(bounds[0])}",
+            (str(REFERENCE_TEMPERATURE),),
+            Severity.WARNING,
+        )
+
+
 THERMAL_EXPANSION = CouplingInterface(
     name=Identifier("thermal_expansion"),
     roles=(
@@ -131,6 +152,7 @@ THERMAL_EXPANSION = CouplingInterface(
     ),
     writes=(SOLID,),
     supports_contact=True,
+    rules=(reference_above_zero,),
     model_rules=(expansion_needs,),
     adaptive_mesh=True,
     reads=(RoleField(HEAT, TEMPERATURE),),

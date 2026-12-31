@@ -7,14 +7,16 @@ folder, then those that come with Omphys (``material_search_folders`` of
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
+from omphys_gui.model.forms import FieldKind, FieldSpec, FormSpec
 from omphys_gui.model.language import later, tr
 from omphys_gui.model.library_names import GROUPS, PROPERTY_TITLES
 from omphys_gui.model.search import matches
@@ -27,6 +29,8 @@ _USES = (
     (later("Electricity"), ("electrical_conductivity",)),
 )
 """What a material serves for, with the properties each use needs."""
+
+_ID = re.compile(r"[\w-]+(/[\w-]+)*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +173,32 @@ def library_materials(base_folder: Path) -> tuple[LibraryMaterial, ...]:
             if material is not None:
                 found[name] = material
     return tuple(found[name] for name in sorted(found))
+
+
+def library_material(base_folder: Path, name: str) -> LibraryMaterial | None:
+    """Return the material that a model in a folder gets by an id; ``None`` when there is none."""
+    for folder in library_folders(base_folder) if _ID.fullmatch(name) else ():
+        file = folder / f"{name}.yaml"
+        if file.is_file():
+            return _read(file, name)
+    return None
+
+
+def with_library(spec: FormSpec, material: LibraryMaterial | None) -> FormSpec:
+    """Return the form of a material of the library: what is over it says which one it is.
+
+    Its empty properties show the values of the library.
+    """
+    values = {name: value for name, value, _ in material.properties} if material else {}
+
+    def shown(field: FieldSpec) -> FieldSpec:
+        if field.kind is FieldKind.GROUP:
+            return replace(field, fields=tuple(map(shown, field.fields)))
+        inside = field.path[len(spec.path) : -1] == ("properties",)
+        return replace(field, given=values.get(field.key, "")) if inside else field
+
+    kept = (f for f in spec.fields if f.path[len(spec.path) :] not in (("library",), ("name",)))
+    return replace(spec, fields=tuple(map(shown, kept)))
 
 
 def _read(file: Path, name: str) -> LibraryMaterial | None:

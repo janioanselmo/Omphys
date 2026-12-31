@@ -61,6 +61,7 @@ from omphys.domain.physics import (
     PhysicsSetup,
     Severity,
     SourceType,
+    below_absolute_zero,
 )
 from omphys.domain.property_needs import constant_only, follows_solution, models_of, space_only
 from omphys.domain.shared import Identifier, Quantity
@@ -348,6 +349,7 @@ BIOHEAT = replace(
         tissue_needs,
         tissue_modes,
     ),
+    result_rules=(below_absolute_zero,),  # the metabolic heat may take it out of its data
     synonyms=("tissue", "blood", "perfusion", "thermal"),
 )
 """The ``bioheat`` physics, published in the ``omphys.physics`` entry-point group."""

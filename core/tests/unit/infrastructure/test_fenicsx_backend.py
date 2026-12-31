@@ -83,14 +83,15 @@ def test_newton_options_without_absolute_tolerance_use_the_scale_free_tests() ->
     settings = SolverSettings()
     assert settings.absolute_tolerance is None
     options = newton_options(settings, petsc_options(settings))
-    assert options["snes_atol"] == NO_ABSOLUTE_TOLERANCE < 1e-299
+    assert options["snes_atol"] == NO_ABSOLUTE_TOLERANCE <= 1e-150
     assert options["snes_stol"] == STEP_TOLERANCE == 1e-8
     assert options["snes_rtol"] == 1e-8
 
 
-def test_iterative_solver_keeps_an_absolute_floor_without_absolute_tolerance() -> None:
+def test_iterative_solver_has_no_absolute_floor_without_absolute_tolerance() -> None:
+    """A floor of 1e-10, in the units of the field, left small fields unsolved."""
     options = petsc_options(SolverSettings(linear_solver=LinearSolver.ITERATIVE))
-    assert options["ksp_atol"] == 1e-10
+    assert options["ksp_atol"] == 0.0
 
 
 @pytest.mark.parametrize(

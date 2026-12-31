@@ -974,6 +974,7 @@ def interface(form: CoefficientForm) -> PhysicsInterface:
         model_rules=(inertia_rule, prestress_rule, damped_modes_rule),
         residual_unit=form.source_unit,
         holds_level=_absorbs(form),
+        level_advice="a dirichlet condition, or an absorption on a boundary or in the equation",
         buckling=True,  # of an equation that reads its field: _buckling_rule
         area="mathematics",
     )

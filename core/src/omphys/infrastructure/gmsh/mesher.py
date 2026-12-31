@@ -104,7 +104,8 @@ class GmshQualityInspector:
     ) -> Mapping[str, Any]:
         """Return the quality report of :func:`~omphys.infrastructure.gmsh.quality.mesh_quality`.
 
-        With ``mesh.level`` it also has ``level``, the sizes that the level became.
+        With ``mesh.level`` it also has ``level``, the sizes that the level became; and
+        ``cuts_nothing``, the shapes that a difference takes away without removing anything.
 
         Raises
         ------
@@ -136,6 +137,6 @@ class GmshQualityInspector:
                 scale=plan.scale,
                 optimized=model.mesh.optimize if optimizable(plan) else None,
             )
-            return {**quality, "level": report["level"]} if "level" in report else quality
+            return {**quality, **{k: report[k] for k in ("level", "cuts_nothing") if k in report}}
         finally:
             gmsh.finalize()

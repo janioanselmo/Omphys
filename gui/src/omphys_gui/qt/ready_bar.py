@@ -1,4 +1,4 @@
-"""The line over the model that says it is complete, with the button that runs it."""
+"""A line over the model with one thing to do: run it, or open the model of the results shown."""
 
 from __future__ import annotations
 
@@ -8,33 +8,34 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePol
 from omphys_gui.qt.icon import icon
 
 
-class ReadyBar(QFrame):
+class OfferBar(QFrame):
     """A sentence and one button; hidden while there is nothing to say.
 
     Signals
     -------
-    run_requested()
-        Run the model.
+    requested()
+        The button was used.
     """
 
-    run_requested = Signal()
+    requested = Signal()
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, name: str, does: str, tip: str, drawing: str, parent: QWidget) -> None:
         super().__init__(parent)
+        self._drawing = drawing
         self.setFrameShape(QFrame.Shape.StyledPanel)
-        self.setAccessibleName(self.tr("The model is ready"))
+        self.setAccessibleName(name)
         self.message = QLabel(self)
         self.message.setTextFormat(Qt.TextFormat.PlainText)
         self.message.setWordWrap(True)
         self.message.setMinimumWidth(20 * self.fontMetrics().averageCharWidth())
         self.message.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        self.run_button = QPushButton(self.tr("Run model"), self)
-        self.run_button.setToolTip(self.tr("Run the model (F5)"))
-        self.run_button.clicked.connect(lambda _checked=False: self.run_requested.emit())
+        self.button = QPushButton(does, self)
+        self.button.setToolTip(tip)
+        self.button.clicked.connect(lambda _checked=False: self.requested.emit())
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10, 4, 10, 4)
         layout.addWidget(self.message, 1)
-        layout.addWidget(self.run_button)
+        layout.addWidget(self.button)
         self._draw_icon()
         self.hide()
 
@@ -46,10 +47,10 @@ class ReadyBar(QFrame):
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt's name)
         """Draw the icon in the colours of a new palette (light or dark)."""
         super().changeEvent(event)
-        if event.type() == QEvent.Type.PaletteChange and hasattr(self, "run_button"):
+        if event.type() == QEvent.Type.PaletteChange and hasattr(self, "button"):
             self._draw_icon()
 
     def _draw_icon(self) -> None:
         side = self.fontMetrics().height()
-        self.run_button.setIconSize(QSize(side, side))
-        self.run_button.setIcon(icon("run"))
+        self.button.setIconSize(QSize(side, side))
+        self.button.setIcon(icon(self._drawing))

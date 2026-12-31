@@ -37,6 +37,10 @@ DOCUMENTATION = "documentation"
 LANGUAGES = {"en": "", "pt": "pt/"}
 """Language to the folder of its pages."""
 
+PUBLISHED = "1.6.0"
+"""The version that the page of downloads links to. Change it after the release is published, not
+with the number of the version: the site goes out at each merge, before the files exist."""
+
 DATA = Path(__file__).resolve().parent.parent / "showcase" / "data"
 
 
@@ -107,6 +111,7 @@ def pages(app: Sphinx) -> Iterator[tuple[str, dict[str, Any], str]]:
                 "n": _number_format(language),
                 "cavity": chart,
                 "gallery": data["gallery"]["plates"],
+                "published": PUBLISHED,
             }
             yield folder + name, context, f"site/{'home' if name == 'index' else name}.html"
 

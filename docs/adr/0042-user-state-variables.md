@@ -394,3 +394,9 @@ value passes below zero by 0.1 % of the largest nodal value or, without a unit, 
 is needed: in the slab of the how-to a dip of -17.6 beside a largest value of 3e4 (0.06 %) costs 28 K, and one of -187 costs 57 K.
 Not noted: a variable that was ever negative at a node, one that no expression reads between its
 nodes (the sources that `coupling: implicit` integrates at the nodes), and a `maximum`.
+
+When Newton's method fails and ends the run, its error names the variable in the same words
+(`state_failure.py`, ticket `STATE_NEWTON_MESSAGE`). Only a measured fault is named: such a negative value,
+or one that is not finite, in a variable that the failed equations read. What is looked at does not depend on
+the failed iterates: the predictor at the end of the step or, for `coupling: implicit` on a carrier that stores
+and for a `maximum`, the values at its start. A run that does not fail does no extra work.

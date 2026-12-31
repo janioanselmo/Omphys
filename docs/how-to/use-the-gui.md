@@ -16,7 +16,7 @@ What it does now:
 - **keeps a copy of the changes not saved**, and offers it after a crash
   (see [After a crash](#after-a-crash));
 - **starts** with a page that offers a new model by its space, a file, four examples that run and
-  the models opened last (*File → Start page* comes back to it);
+  the models opened last, which are also in *File → Open recent* (*File → Start page* comes back to it);
 - makes a complete model from **three questions** (the wide card of the start page): what you want
   to know (how hot a part gets, how much it bends, how much current flows), its shape (a bar, a
   round rod, a pipe) and its material. The model comes ready to run; its sizes and values have
@@ -44,7 +44,7 @@ What it does now:
 - **checks the model as you edit** (as `omphys validate`, 0.3 s after the last edit, in the
   background): each error, warning and note appears in the **Problems** list with its place
   and line (double-click it to go there), on its node of the tree and on every node above it
-  (✖ error, ○ missing, ⚠ warning, ℹ note), and on its field in the form (sign on the label, the message
+  (✖ error, an amber dot with the word *missing*, ⚠ warning, ℹ note), and on its field in the form (sign on the label, the message
   in its tooltip and accessible description); a problem of the node itself shows on top of
   the form; the status bar sums up (`1 error (0.12 s)`); the markers go when it is fixed.
   What is not there yet is *missing*, not an error, and says what to do (*Add at least one
@@ -90,12 +90,15 @@ The steps are in the bar under the actions: **Geometry, Materials, Physics, Mesh
 The **tree** on the left shows the sections of the step you are in, with buttons for what goes there.
 *View → Whole model tree* shows them all, and the choice is kept. The **view** of the geometry and of
 the results is in the middle, and the **settings** of what you select, or the whole file in the
-*YAML* tab, are on the right. A click on the view, a result of the search or a problem opens the
+*YAML* tab, are on the right. In the step *Results* they fold into a thin tab while nothing is
+selected, so that the picture has the room: a saved view or a probe opens them, and so does a click on
+the tab. A click on the view, a result of the search or a problem opens the
 step it belongs to.
 
 The **foot** of the window always counts the problems and says the first one, with *Go there*. The
 count opens the *Problems* list, which opens by itself when you check the model (F7) or when it
-cannot run; the *Log* opens with a run. *View* opens and closes both.
+cannot run; the *Log* opens by itself only when a run fails, and closes again with the next run.
+*View* opens and closes both.
 
 Events, state variables and global variables are in the step *Physics*; those that a study reads can
 also be added in *Study*, under *More*.
@@ -106,9 +109,9 @@ Up to version 1.4 the window had other menus. Where each command is now:
 | --- | --- |
 | *Model → Search...* | *Add* in the bar of actions, or *Edit → Add → Search...* (Ctrl+K) |
 | *Model → Material, Physics, Study...* | the buttons of the step, or *Edit → Add* |
-| *Model → Move up, Move down, Rename..., Remove* | above the tree, or *Edit* |
+| *Model → Move up, Move down, Rename..., Remove* | above the tree, *Edit*, or a right click on the item |
 | *Geometry → Import, Primitive, Add shape...* | *Add geometry* in the step *Geometry*, or *Edit → Geometry* |
-| *Geometry → Update preview* | above the view, or *Edit → Geometry* (F6) |
+| *Geometry → Update preview* | *Edit → Geometry* (F6) |
 | the whole tree | *View → Whole model tree* |
 | the *Problems* and *Log* panels, always open | the count at the foot, or *View → Problems*, *View → Log* |
 | *File*, *Run* and *Help* | the same places; *Help* has this guide too |
@@ -146,6 +149,12 @@ one, whose form asks for the values that the physics reads. The library is liste
 in the box on top to find a material by its name, in English or in the language of the window. The
 line *For* says what each one has the properties for, such as heat or flow. Every region needs one material.
 
+The form of a material of the library says on top which one it is. Its values are in grey in the fields: type over one to
+change it in this model, and clear the field to have that of the library back. *Change...* opens the library again and puts another material in its place, on the
+same regions; a name that you gave stays, and the values that you typed over the other one go (*Undo* brings them back).
+Where the model cannot use a value, as one that changes with a temperature that no physics
+calculates, a box says so, with *Give a value* and *Change material...*, which lists only those that have one value.
+
 If you run a model with a region that has no material, the same list opens and asks what the region is made of, with only the
 materials that this model can have. The run goes on when you choose, if nothing else is missing.
 
@@ -156,7 +165,7 @@ Choose what is to be calculated: heat transfer, solid mechanics, electric curren
 add what acts on it:
 
 - a **boundary condition** says what happens on a named boundary: a temperature, a heat flux, a fixed
-  support. Click on the face in the view to put its name in the form;
+  support. Click on the face in the view to put its name in the form. A vector asks only for the axes that the model has (x and y in 2D, r and z in an axisymmetric model);
 - a **source** acts inside a region: heat generated, a body force;
 - a **coupling** joins two physics, such as the heat of an electric current. Add the physics first.
 
@@ -205,8 +214,9 @@ report with the views you saved. More:
 ## Build the model
 
 The buttons above the tree offer, for the step you are in, what the installed modules have for the
-model as it is; *Edit → Add* and a right-click on the tree (or the menu key) offer everything that
-fits the model. What you add gets a free name, its form opens, and the first field that must be filled in has the keyboard.
+model as it is; *Edit → Add* offers everything that fits the model. A right-click on an item of the tree (or the menu
+key) offers only what fits it: a condition or a source for a physics, a step for a study, and to
+duplicate, rename, move or remove the item. What you add gets a free name, its form opens, and the first field that must be filled in has the keyboard.
 
 *Add*, in the bar of actions (Ctrl+K), finds the same by typing: the title, the name in the model file, a usual
 word for it (`voltage`, `fan`, `stress`), the area of science (`heat`, `electromagnetics`...), the kind
@@ -243,7 +253,7 @@ give, to regions, materials or a physics, are shown as you wrote them.
   *Acceleration* are turned on; *Formats* and *Region aggregates* start empty, to be filled in;
   *Region integrals* adds one named expression, as many times as you need. With several physics,
   an integral names the selected one.
-- **Verification** starts the block that `omphys verify` reads, with the manufactured solution to
+- **Compare with an expected value** starts the block that `omphys verify` reads, with the manufactured solution to
   write. With several physics it names the selected one, or leaves it to choose. A model has one.
 - **Co-simulation** offers the types of the installed modules when a transient step solves a physics
   that the type can take, and the model has no sweep. It names the study and the step when there
@@ -288,6 +298,8 @@ lists too, but `0,5` could be one number or two: it stays as typed, and the mess
 - **Move up, Move down** (Alt+Up, Alt+Down, or the arrows above the tree) change the place of a
   condition, a source or a study step. Steps are solved in their order. The comments at its lines
   go with it.
+- **Duplicate** (Ctrl+Shift+D) adds another like the item selected, with its values. The copy of a condition,
+  a source or a material has no boundary or region yet: choose where it goes.
 - **Rename** (F2, or the pencil above the tree) renames a material, a physics, a study, a coupling, a constraint, an event, a
   region integral or an interface of a co-simulation, and the steps, couplings, events and
   other places that name it, but not the patterns in
@@ -327,8 +339,8 @@ from its `geometry` and `mesh` alone (`omphys mesh --geometry-only`), and the vi
 with the place in the file in the *Problems* list. *Colour by*
 shows the regions, boundaries or interfaces; cells without a name are grey. The list under
 the view has every region, boundary and interface, and the outer faces (2D: edges) without a
-boundary name: selecting a name outlines its cells, and Enter with several selected (Ctrl or
-Shift) adds them all to the form, as a rectangle on the view does.
+boundary name: selecting a name shows it in the view (in 3D the whole face is coloured, with a wide line round it), and Enter with several selected (Ctrl or
+Shift) adds them all to the form, as a rectangle on the view does. The lines of the mesh are drawn only in the step *Mesh*.
 
 **The mesh.** In the *Mesh* step, *See the mesh* shows the cells of a run in place of the shape. It is
 made in a process of its own, and *Stop* gives it up. The line under the buttons tells:
@@ -341,6 +353,12 @@ made in a process of its own, and *Stop* gives it up. The line under the buttons
 With sizes by hand it tells about how many cells they ask for before any is made. Above a million,
 usually a wrong unit, the interface asks before it makes the mesh or runs. The view goes back to
 the shape when the model changes, or in the *Geometry* step.
+
+**Looking round.** *Frame*, above the view, shows all of the geometry again, from the side it is seen from.
+At the left of the foot are the axes of the model, turned as it is; in 3D, click the letter of one to look along it, and again to
+look from the other end. At the right is a scale with its length; in 3D, what is nearer is drawn larger, so
+it holds for the depth of the middle of the view. With the keyboard in the view, F frames, and X, Y and Z look along an axis.
+The pictures of the results have the same three. The pictures of a report and the videos do not have the axes and the scale.
 
 **Picking.** A click on the view (without dragging, which rotates) picks the face under the
 mouse; in the list, double-click or Enter does the same. When the form shown has a field of
@@ -584,13 +602,15 @@ same check from a terminal (exit code 0 when the view can draw). The environment
 
 ## The results
 
-When a run ends well, the window passes to the **Results** step, and the tab of the same name
-beside the geometry view opens the first field at its last instant. If you changed the model
-meanwhile, or the cursor is now in a field of the form, only the tab opens and the step stays; after an error,
-nothing moves. *Run → Open results...* (Ctrl+R) opens those of an earlier run: choose the
+When a run ends well, the window passes to the **Results** step, which shows the first field at its last
+instant, in the place of the geometry: the step alone decides what is in the middle. If you changed the model
+meanwhile, or the cursor is now in a field of the form, the step stays, and the foot of the window says that the
+results are ready; after an error, nothing moves. *Run → Open results...* (Ctrl+R) opens those of an earlier run: choose the
 `manifest.json` in its results folder (`results/<model>` beside the model). A folder copied from
 another machine opens too, and so does the folder of one point of a sweep; a
-`sweep.json` opens the [sweep](#sweeps) as a whole.
+`sweep.json` opens the [sweep](#sweeps) as a whole. With no model open, a line over the results offers
+*Open its model*: the file, or, if it is not there any more, the copy that the run keeps, without its comments
+and parameters.
 
 Before the first run there is only a message, with *Run model* (the same as F5) and *Open results...*. If
 the model cannot run yet, the button is off and the reason is under it. While the model runs, the message says
@@ -627,10 +647,14 @@ vertices. In a large mesh they take some seconds, and the window can be used mea
 drawn in a 1D model nor while a mode swings.
 
 The colours span the whole field at that step, also when it is cut. The line under the view
-gives the range shown and the one in the run's manifest, which holds for the last instant and,
+gives the lowest and the highest value of what is shown. Its tip has the rest: the model, the step and
+the range in the run's manifest, which holds for the last instant and,
 for a vector, over all its components. The two are equal for elements of degree 1. The files
 hold the values at the mesh vertices, so a field of degree 2 may have a slightly larger range in
 the manifest, reached between them. A mode shape has no unit: only its shape means something.
+
+The **colour bar** has round numbers over it, each with a mark at its place, and the least and the largest
+value beside its ends, as they are.
 
 (read-a-value)=
 **Read a value.** Click the picture: the value is written there, and under the picture with its place. A drag still
@@ -890,7 +914,7 @@ F5 runs the whole sweep, several points at once: by default a fourth of the mach
 processors (2 of 8), at most half of them, which is about its cores. *Run → Engine settings...*
 → *Sweep points at once* changes it (`omphys sweep --jobs`); choose 1 for large models, since
 each point takes its own memory. When MPI processes are set and the points are left on
-*automatic*, the points are solved with MPI, one after another. The *Sweep* tab lists its points from the start (waiting, running, done,
+*automatic*, the points are solved with MPI, one after another. The window passes to the step *Results*, where the *Sweep* tab lists its points from the start (waiting, running, done,
 skipped because solved before, failed), and a solved point opens while the others run. With
 several points at once, a point shows only when it ends. At the end:
 
@@ -901,7 +925,7 @@ several points at once, a point shows only when it ends. At the end:
   With more parameters, choose the value kept for each. Where a point failed the curve has a
   gap. *Table* and *Export CSV...* give the values drawn.
 - **a double click** on a row or on a point of the plot (or *Open point*) opens that point's own
-  results in the *Results* tab.
+  results in the *Results* tab beside it. Without a sweep or a study there are no tabs here.
 
 A sweep never adds `vtk` to the model by itself, as every point would write its fields. Without
 them a point shows its tables and probe plots; to see the fields, write
@@ -911,7 +935,7 @@ them a point shows its tables and probe plots; to see the fields, write
 
 A [sensitivity study](run-a-sensitivity-study.md) solves the model for random values of its
 uncertain parameters and says how much each one matters. *Run → New sensitivity study* writes a
-file beside the model (`uq.yaml`) and opens the *Sensitivity* tab; *Open sensitivity study...*
+file beside the model (`uq.yaml`) and opens the *Sensitivity* tab, in the step *Results*; *Open sensitivity study...*
 opens one of the same model. The model file does not change.
 
 - **Study:** the method, the number of samples (the arrows go through the powers of 2 that Sobol
@@ -1026,9 +1050,11 @@ and when it last changed:
 - ***Discard*** removes the copy when Omphys closes; until then there is *Undo*.
 - **No answer:** it is offered again at the next start, for 30 days.
 
-The copies are in `%LOCALAPPDATA%\Omphys\unsaved` (`~/.local/share/Omphys/unsaved` on Linux). They stay on
-the computer, go into no report, and are removed when you save or close the model. A sensitivity study
-is a file of its own and has no copy yet: save it.
+A sensitivity study has a copy and a line of its own; *Recover* opens its model too, if it is not open.
+
+The copies are in `%LOCALAPPDATA%\Omphys\unsaved`, and those of studies in `unsaved-studies` beside it
+(`~/.local/share/Omphys` on Linux). They stay on the computer, go into no report, and are removed when you
+save or close the model.
 
 ## New versions
 
@@ -1240,7 +1266,7 @@ Write down for each step: works, works with a remark, or fails (with the log lin
 
 The common actions have a key (Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+Z, Ctrl+Q, and F2,
 Delete, Alt+Up and Alt+Down in the tree), Ctrl+1 to
-Ctrl+6 for the steps, Ctrl+D to save the view of the results, F1 for this guide, F7 to check and F5 to run, and the menus open with Alt. Tab goes through the window in
+Ctrl+6 for the steps, Ctrl+D to save the view of the results, Ctrl+Shift+D to duplicate what is selected, F in a 3D view to see all of it, F1 for this guide, F7 to check and F5 to run, and the menus open with Alt. Tab goes through the window in
 the order it is read: the model tree, the view, the settings, the problems or the log. It also leaves
 tables and texts: inside them, use the arrows. In the YAML tab it leaves the editor too; indent with
 spaces. A tab bar takes the arrows.

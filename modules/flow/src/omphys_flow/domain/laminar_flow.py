@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING
 
 from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.geometry import Space
+from omphys.domain.materials import ConstantModel, TabulatedModel
 from omphys.domain.physics import (
     BoundaryCondition,
     BoundaryConditionKind,
@@ -49,6 +50,7 @@ from omphys.domain.physics import (
     PhysicsOption,
     PhysicsSetup,
     Rotation,
+    SolvedField,
     Source,
     SourceType,
 )
@@ -478,6 +480,82 @@ def _points(conditions: tuple[BoundaryCondition, ...], axes: tuple[str, ...]) ->
         yield Finding(pressure_point_refusal(where), ("boundary_conditions", found[0][0]))
 
 
+LAMINAR_LIMIT = 2300.0
+"""Reynolds number, on the hydraulic diameter, above which a flow in a pipe turns turbulent."""
+
+INTERNAL_FLOW = 0.5
+"""Least part of the outer surface that is a wall, for a flow in a pipe, a duct or a vessel.
+
+With less, the flow is around a body or along a plate: the hydraulic diameter means nothing there
+and the limit is another, so nothing is said.
+"""
+
+
+def reynolds_note(
+    model: SimulationModel, setup: PhysicsSetup, step: Step, solved: SolvedField
+) -> Iterator[str]:
+    """Say that an internal flow is past the laminar regime (``PhysicsInterface.result_rules``).
+
+    The speed is the mean over the volume and the length the hydraulic diameter of the whole
+    domain, :math:`4 V / S` with the area :math:`S` of its walls: the diameter of a round pipe,
+    twice the gap between two plates. Of the materials, the lowest density and the highest
+    viscosity count, those of a table included, so the number is never above the real one.
+    """
+    del step
+    if solved.name != str(VELOCITY.name) or setup.option("inertia") != "true":
+        return
+    lengths = _hydraulic(setup, solved)
+    density = _extreme(model, setup, "density", largest=False)
+    viscosity = _extreme(model, setup, "dynamic_viscosity", largest=True)
+    if lengths is None or density is None or not viscosity:
+        return
+    speed = solved.measures.mean_magnitude()
+    reynolds = density * speed * lengths / viscosity
+    if reynolds <= LAMINAR_LIMIT:
+        return
+    yield (
+        f"the Reynolds number is {reynolds:.3g} (mean speed {speed:.3g} m/s, hydraulic diameter "
+        f"{lengths:.3g} m), above {LAMINAR_LIMIT:g}, where the flow in a pipe or a duct turns "
+        "turbulent. This physics has no turbulence model: the real pressure drop, mixing and "
+        "heat transfer are larger than the computed ones"
+    )
+
+
+def _hydraulic(setup: PhysicsSetup, solved: SolvedField) -> float | None:
+    """Return four times the volume over the area of the walls, in m; ``None`` if not internal."""
+    kinds: dict[str, set[str]] = {}
+    for condition in setup.boundary_conditions:
+        for boundary in condition.boundaries:
+            kinds.setdefault(str(boundary), set()).add(str(condition.type))
+    measures = solved.measures
+    walls, outer = 0.0, measures.area()
+    for name, given in kinds.items():  # an interface with a solid is a wall as well
+        if given & {"symmetry", "slip"}:
+            outer -= measures.area(name)
+        elif "wall" in given:
+            walls += measures.area(name)
+    if walls <= 0 or walls < INTERNAL_FLOW * outer:
+        return None
+    return 4.0 * measures.volume() / walls
+
+
+def _extreme(
+    model: SimulationModel, setup: PhysicsSetup, name: str, *, largest: bool
+) -> float | None:
+    """Return the largest or the smallest value of a property; ``None`` if it is not known."""
+    found: list[float] = []
+    for _, _, given in models_of(model, setup, name):
+        if isinstance(given, ConstantModel):
+            found.append(given.value.si_value)
+        elif isinstance(given, TabulatedModel):
+            found.extend(v.si_value for v in given.values)
+        else:
+            return None
+    if not found:
+        return None
+    return max(found) if largest else min(found)
+
+
 VELOCITY = FieldVariable(
     Identifier("velocity"),
     "m/s",
@@ -519,6 +597,7 @@ LAMINAR_FLOW = PhysicsInterface(
     iterative_fields=True,
     rules=(flow_rules,),
     model_rules=(free_boundary_rule, periodic_rule, reads_rule, property_needs),
+    result_rules=(reynolds_note,),
     options=(INERTIA,),
     area="fluid",
     synonyms=("fluid", "cfd", "navier-stokes", "pipe"),

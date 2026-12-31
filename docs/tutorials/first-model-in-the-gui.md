@@ -42,7 +42,7 @@ forms appear a few seconds after the window, when the modules have been read.
 3. *Add geometry → Add shape → Box*, above the tree. The box fills the region `wall`, and its form opens. In *Size*,
    type `10 cm, 20 cm, 20 cm` and press Enter: the thickness is along x.
 
-The box appears in *Geometry view* after a few seconds. Turn it with the left button, zoom with
+The box appears in the middle of the window after a few seconds. Turn it with the left button, zoom with
 the wheel. The numbers in the bar of steps say what the model still lacks; that is expected.
 
 ## 2. Name the two faces

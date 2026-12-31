@@ -111,6 +111,7 @@ from omphys.domain.physics import (
     Source,
     SourceType,
     components_read,
+    outside_the_data,
 )
 from omphys.domain.property_needs import follows_solution, transport_in_modes
 from omphys.domain.shared import Identifier, Quantity
@@ -637,6 +638,13 @@ SPECIES_TRANSPORT = PhysicsInterface(
         ),
     ),
     degrees=(1, 2),
+    level_advice="a concentration or a mass transfer",
+    result_rules=(
+        outside_the_data(
+            {"concentration": "concentration", "mass_transfer": "external_concentration"},
+            neutral=("outflow",),
+        ),
+    ),
     rules=(
         _arrhenius_complete,
         _velocity_of_others,

@@ -419,17 +419,19 @@ class _GroupTest:
         noise = [0.0] * len(own)
         if marching and iteration:
             for k, (first, w) in enumerate(zip(self.firsts, self.weights, strict=True)):
-                sizes = self._rows(snes, iteration, first, w, marching)[1]
-                total = snes.comm.tompi4py().allreduce(float(sizes @ sizes))
-                noise[k] = ROUND_OFF * math.sqrt(total)
+                noise[k] = self._round_off(snes, iteration, first, w)
         self._judge(own, noise)
-        if agree and not self.solved and not self._judged_by_data:
-            self._judged_by_data = True  # nothing left to change: judged by the data too
-            self._scales = _data_scales(
-                self._scales,
-                self._zero,
-                lambda: [m.residual_norm(linearised=True) for m in self.members],
-            )
+        if agree and not self.solved:  # nothing left to change: judged by the data too
+            if not self._judged_by_data:
+                self._judged_by_data = True
+                self._scales = _data_scales(
+                    self._scales,
+                    self._zero,
+                    lambda: [m.residual_norm(linearised=True) for m in self.members],
+                )
+            for k, (first, w) in enumerate(zip(self.firsts, self.weights, strict=True)):
+                if not isinstance(self.members[k], FieldsMember | MixedMember):
+                    noise[k] = max(noise[k], self._round_off(snes, iteration, first, w))
             self._judge(own, noise)
         done = agree and self.solved and self._constraint_met(rows)
         return int(reasons.CONVERGED_FNORM_RELATIVE) if done else 0
@@ -448,6 +450,11 @@ class _GroupTest:
             if self.saddle.scale * norm / abs(float(weight.value)) > max(self._rtol * size, floor):
                 return False
         return True
+
+    def _round_off(self, snes: Any, iteration: int, block: int, weight: Any) -> float:
+        """Return the norm of a block's rows that is round-off of all their terms."""
+        sizes = self._rows(snes, iteration, block, weight, True)[1]
+        return ROUND_OFF * math.sqrt(snes.comm.tompi4py().allreduce(float(sizes @ sizes)))
 
     def _rows(
         self, snes: Any, iteration: int, block: int, weight: Any, whole: bool

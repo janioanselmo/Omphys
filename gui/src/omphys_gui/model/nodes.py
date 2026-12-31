@@ -304,7 +304,13 @@ class Catalog:
         if block == VERIFICATION:
             why = there if _written_in(data, block) else tr("needs a physics in the model")
             new = self.parts(data, block)
-            return () if new else ((Offer(block, _line(schema), label=tr("Verification")), why),)
+            return (
+                ()
+                if new
+                else (
+                    (Offer(block, _line(schema), label=tr("Compare with an expected value")), why),
+                )
+            )
         every = tuple(
             Offer(key, _sentence(schema, key), label=_label(rule))
             for key, rule in schema.get("properties", {}).items()
@@ -461,7 +467,11 @@ class Catalog:
         if block == VERIFICATION:
             needs = tuple(schema.get("required", ()))
             new = _part(data, "physics") and not _written_in(data, block)
-            return (Offer(block, _line(schema), needs, label=tr("Verification")),) if new else ()
+            return (
+                (Offer(block, _line(schema), needs, label=tr("Compare with an expected value")),)
+                if new
+                else ()
+            )
         present = _part(data, block)
         return tuple(
             Offer(
@@ -955,6 +965,25 @@ def give_material(document: ModelDocument, library: str, region: str) -> KeyPath
     return _add(document, MATERIALS, library.rsplit("/", 1)[-1], entry)
 
 
+def change_material(document: ModelDocument, path: KeyPath, library: str) -> KeyPath:
+    """Make a material of the model another one of the library; return its place.
+
+    Its regions stay, and the name that the user gave it. What was typed over the values of the
+    other material goes: it was about that one.
+    """
+    old, name = str(document.value((*path, "library")) or ""), str(path[-1])
+    document.set_value((*path, "library"), library)
+    if document.value((*path, "properties")) is not None:
+        document.cut((*path, "properties"))
+    if re.fullmatch(re.escape(old.rsplit("/", 1)[-1]) + r"(_\d+)?", name) is None:
+        return path
+    others = [each for each in _names(document.data, MATERIALS) if each != name]
+    new = unused_name(others, library.rsplit("/", 1)[-1])
+    if new != name:
+        document.rename(path, new)
+    return (*path[:-1], new)
+
+
 def add_physics(document: ModelDocument, kind: str) -> KeyPath:
     """Add a physics, named after its type, on every region.
 
@@ -1144,6 +1173,47 @@ def can_remove(path: KeyPath) -> bool:
     if len(path) == 3:
         return path[:-1] in (INTEGRALS, INTERFACES)
     return len(path) == 4 and path[2] in _LISTS.get(str(path[0]), ())
+
+
+def can_duplicate(path: KeyPath) -> bool:
+    """Whether another node like this one can be made: any that has a name or is in a list."""
+    return can_remove(path) and len(path) > 1 and path[:-1] != INTERFACES
+
+
+def duplicate(document: ModelDocument, path: KeyPath) -> KeyPath:
+    """Write a copy of a node beside it; return its place.
+
+    The copy of a condition, a source or a material has no place in the geometry yet: two on
+    the same one would be a mistake, and another place is what a copy is for.
+    """
+    if views.is_view(path):
+        return views.duplicate(document, path)
+    copy = _copied(document.value(path))
+    if isinstance(copy, CommentedMap) and (path[:1] == MATERIALS or path[2:3] in _PLACED):
+        for key in ("boundaries", "regions"):
+            if key in copy:
+                copy[key] = flow([])
+    if not isinstance(path[-1], int):
+        return _add(document, path[:-1], str(path[-1]), copy)
+    new = _append(document, path[:-1], copy)
+    document.move(new, path[-1] + 1 - int(new[-1]))
+    return (*path[:-1], path[-1] + 1)
+
+
+_PLACED = ((CONDITIONS,), (SOURCES,))
+
+
+def _copied(value: Any) -> Any:
+    """Return a copy without its comments, which speak of the original, in the same layout."""
+    if isinstance(value, Mapping):
+        new: Any = CommentedMap((key, _copied(item)) for key, item in value.items())
+    elif isinstance(value, Sequence) and not isinstance(value, str):
+        new = CommentedSeq(_copied(item) for item in value)
+    else:
+        return value
+    if isinstance(value, CommentedMap | CommentedSeq) and value.fa.flow_style():
+        new.fa.set_flow_style()
+    return new
 
 
 def can_move(data: Any, path: KeyPath, offset: int) -> bool:

@@ -22,10 +22,12 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QFontDatabase,
+    QFontMetrics,
     QGuiApplication,
     QIcon,
     QImage,
     QPainter,
+    QPaintEvent,
     QPalette,
     QPixmap,
     QStandardItemModel,
@@ -58,13 +60,20 @@ from omphys_gui.model.validation import SEVERITY_WORDS
 from omphys_gui.qt.focus import follow_reading_order
 from omphys_gui.view3d.paint import DARK, LIGHT, Paint
 
+MISSING_DOT = "\N{BLACK CIRCLE}"
+"""The sign of what is still missing, where only text can be written."""
+
 SEVERITY_MARKS: Mapping[str, str] = {
     "error": "✖",
-    "missing": "○",
+    "missing": MISSING_DOT,
     "warning": "⚠",
     "note": "ℹ",  # noqa: RUF001
 }
 """The sign of each severity, shown with its word: never colour alone (ADR 0036 §8)."""
+
+
+MARK_GAP = 4
+"""Between the dot of what is still missing and the words beside it, in pixels."""
 
 
 def letter_points(font: QFont) -> float:
@@ -103,6 +112,94 @@ def severity_colour(severity: str, palette: QPalette) -> QColor | None:
     if severity not in colours:
         return None
     return QColor(colours[severity][dark(palette)])
+
+
+def draw_missing(painter: QPainter, place: QRect, colour: QColor) -> None:
+    """Draw the dot of what is still missing and its word at the left of a place."""
+    side = missing_side(painter.fontMetrics())
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(colour)
+    painter.drawEllipse(place.left(), place.center().y() - side // 2 + 1, side, side)
+    painter.setPen(colour)
+    painter.drawText(
+        place.adjusted(side + MARK_GAP, 0, 0, 0),
+        Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+        tr(SEVERITY_WORDS["missing"]),
+    )
+    painter.restore()
+
+
+def missing_side(metrics: QFontMetrics) -> int:
+    """Return how wide the dot of what is still missing is beside such letters."""
+    return max(metrics.height() * 2 // 5, 5)
+
+
+def missing_width(metrics: QFontMetrics) -> int:
+    """Return the room that the dot and its word take."""
+    return (
+        missing_side(metrics) + MARK_GAP + metrics.horizontalAdvance(tr(SEVERITY_WORDS["missing"]))
+    )
+
+
+def missing_icon(widget: QWidget) -> QIcon:
+    """Return the dot of what is still missing as an icon, to stand before its word."""
+    side, ratio = missing_side(widget.fontMetrics()), widget.devicePixelRatioF()
+    picture = QPixmap(QSize(side, side) * ratio)
+    picture.setDevicePixelRatio(ratio)
+    picture.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(picture)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(severity_colour("missing", widget.palette()) or widget.palette().text())
+    painter.drawEllipse(0, 0, side, side)
+    painter.end()
+    return QIcon(picture)
+
+
+class FieldLabel(QLabel):
+    """The label of a field: a sign before it for a problem, a dot and a word for what lacks."""
+
+    def __init__(self, title: str, parent: QWidget | None = None) -> None:
+        super().__init__(title, parent)
+        self._title = title
+        self.severity: str | None = None
+        """The severity shown, ``None`` for a field with nothing to say."""
+
+    def show_severity(self, severity: str | None) -> None:
+        """Say how the field is."""
+        self.severity = severity
+        sign = f"{SEVERITY_MARKS[severity]} " if severity not in (None, "missing") else ""
+        self.setText(sign + self._title)
+        lacks = f"{self._title}, {tr(SEVERITY_WORDS['missing'])}" if severity == "missing" else ""
+        self.setAccessibleName(lacks)
+        self.updateGeometry()
+        self.update()
+
+    def _more(self) -> int:
+        return (
+            MARK_GAP * 2 + missing_width(self.fontMetrics()) if self.severity == "missing" else 0
+        )
+
+    def sizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
+        """With room for the dot and its word."""
+        return super().sizeHint() + QSize(self._more(), 0)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802 (Qt's name)
+        """With room for the dot and its word."""
+        return super().minimumSizeHint() + QSize(self._more(), 0)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt's name)
+        """Draw the dot and its word after the text."""
+        super().paintEvent(event)
+        if self.severity == "missing":
+            start = self.fontMetrics().horizontalAdvance(self.text()) + 2 * MARK_GAP
+            colour = severity_colour("missing", self.palette())
+            assert colour is not None
+            painter = QPainter(self)
+            draw_missing(painter, self.contentsRect().adjusted(start, 0, 0, 0), colour)
+            painter.end()
 
 
 ICON_INK, ICON_ACCENT = "#1d2a2a", "#008075"
@@ -522,7 +619,8 @@ class ProblemsPanel(QTreeWidget):
         self.clear()
         self._rows = list(rows)
         for row in self._rows:
-            icon = self.SEVERITY_ICONS.get(row.severity, "")
+            missing = row.severity == "missing"  # its dot is drawn
+            icon = "" if missing else self.SEVERITY_ICONS.get(row.severity, "")
             item = QTreeWidgetItem(
                 [
                     f"{icon} {tr(SEVERITY_WORDS.get(row.severity, row.severity))}".strip(),
@@ -531,6 +629,8 @@ class ProblemsPanel(QTreeWidget):
                     row.message,
                 ]
             )
+            if missing:
+                item.setIcon(0, missing_icon(self))
             item.setToolTip(1, row.where)
             item.setToolTip(3, "\n".join(filter(None, (row.message, row.detail))))
             self.addTopLevelItem(item)
@@ -562,6 +662,9 @@ class LogPanel(QPlainTextEdit):
 BESIDE_ROLE = Qt.ItemDataRole.UserRole + 20
 """What a tree shows in grey after the text of a node."""
 
+MISSING_ROLE = Qt.ItemDataRole.UserRole + 21
+"""Whether a tree shows, after the text of a node, that something is missing in it."""
+
 
 def contrast(one: QColor, other: QColor) -> float:
     """Return the contrast of two colours as WCAG 2 defines it, from 1 to 21."""
@@ -575,6 +678,10 @@ def contrast(one: QColor, other: QColor) -> float:
 
 SEEN = 3.0
 """The least contrast of a drawing with its background (WCAG 2, 1.4.11)."""
+
+
+def _missing_colour(palette: QPalette) -> QColor:
+    return severity_colour("missing", palette) or palette.color(QPalette.ColorRole.Text)
 
 
 class RowDelegate(QStyledItemDelegate):
@@ -656,8 +763,8 @@ class BesideDelegate(RowDelegate):
         index: QModelIndex | QPersistentModelIndex,
     ) -> None:
         super().paint(painter, option, index)
-        beside = index.data(BESIDE_ROLE)
-        if not beside:
+        beside, missing = index.data(BESIDE_ROLE), index.data(MISSING_ROLE)
+        if not beside and not missing:
             return
         margin = option.widget.style().pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin) + 1
         icon = (
@@ -672,8 +779,17 @@ class BesideDelegate(RowDelegate):
         shown = QStyleOptionViewItem(option)
         self.initStyleOption(shown, index)
         chosen = shown.state & QStyle.StateFlag.State_Selected
-        colour = self.colour_on(shown) if chosen else None
-        colour = QColor(colour or shown.palette.color(QPalette.ColorRole.Text))
+        on_row = self.colour_on(shown) if chosen else None
+        colour = QColor(on_row or shown.palette.color(QPalette.ColorRole.Text))
+        if missing:
+            painter.save()
+            painter.setClipRect(place)
+            painter.setFont(option.font)
+            draw_missing(painter, place, on_row or _missing_colour(option.palette))
+            painter.restore()
+            place = place.adjusted(missing_width(option.fontMetrics) + self.GAP, 0, 0, 0)
+        if not beside or place.width() <= 0:
+            return
         colour.setAlphaF(0.65)
         text = option.fontMetrics.elidedText(beside, Qt.TextElideMode.ElideRight, place.width())
         painter.save()
@@ -688,6 +804,8 @@ class BesideDelegate(RowDelegate):
         size = super().sizeHint(option, index)
         if beside := index.data(BESIDE_ROLE):
             size.setWidth(size.width() + self.GAP + self._width(option, beside))
+        if index.data(MISSING_ROLE):
+            size.setWidth(size.width() + self.GAP + missing_width(option.fontMetrics))
         return size
 
     @staticmethod

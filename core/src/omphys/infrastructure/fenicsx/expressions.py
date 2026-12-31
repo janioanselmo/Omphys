@@ -73,19 +73,38 @@ def interpolate_table(
         ``LINEAR`` (straight lines between points, the default) or ``PREVIOUS``
         (the value of the last point at or before ``x``).
     """
-    import ufl
-
     xs = [point.si_value for point in table.points]
     ys = [value.si_value for value in table.values]
-    result: Any = ys[-1]
-    for i in range(len(xs) - 2, -1, -1):
+    pieces: list[Any] = [ys[0]]
+    for i in range(len(xs) - 1):
         if interpolation is Interpolation.PREVIOUS:
-            piece: Any = ys[i]
+            pieces.append(ys[i])
         else:
             slope = (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i])
-            piece = ys[i] + slope * (x - xs[i])
-        result = ufl.conditional(ufl.lt(x, xs[i + 1]), piece, result)
-    return ufl.conditional(ufl.lt(x, xs[0]), ys[0], result)
+            pieces.append(ys[i] + slope * (x - xs[i]))
+    return _by_interval(x, xs, [*pieces, ys[-1]])
+
+
+def _by_interval(x: Any, knots: Sequence[float], pieces: Sequence[Any]) -> Any:
+    """UFL expression equal to ``pieces[i]`` for ``knots[i - 1] <= x < knots[i]``.
+
+    There is one piece more than knots: the first is for ``x`` below them all, the last from
+    the last knot on. The conditions form a balanced tree, whose depth grows as the logarithm
+    of the number of pieces: UFL differentiates by recursion, and a chain of 200 conditions
+    exceeds the recursion limit of Python. Each ``x`` gets the same piece as with a chain, so the
+    value and the derivative are the same to the last bit.
+    """
+    import ufl
+
+    def between(first: int, last: int) -> Any:
+        if first == last:
+            return pieces[first]
+        middle = (first + last) // 2
+        return ufl.conditional(
+            ufl.lt(x, knots[middle]), between(first, middle), between(middle + 1, last)
+        )
+
+    return between(0, len(pieces) - 1)
 
 
 TableFactor = float | TableLike
@@ -233,12 +252,10 @@ def table_product_integral(
 def integrate_table_product(factors: Sequence[TableFactor], x: Any, reference: float) -> Any:
     """UFL expression of :func:`table_product_integral` in ``x`` (SI units).
 
-    A nested ``ufl.conditional`` of the polynomial pieces, with the structure
-    of :func:`interpolate_table`; UFL differentiates it branch by branch, so
+    Conditions on the polynomial pieces, with the structure of
+    :func:`interpolate_table`; UFL differentiates it branch by branch, so
     its derivative in ``x`` is the product of the interpolated tables.
     """
-    import ufl
-
     h = table_product_integral(factors, reference)
 
     def piece(k: int) -> Any:
@@ -248,12 +265,7 @@ def integrate_table_product(factors: Sequence[TableFactor], x: Any, reference: f
             result = result * s + c
         return result
 
-    if not h.knots:
-        return piece(0)
-    result = piece(len(h.knots))
-    for k in range(len(h.knots) - 1, -1, -1):
-        result = ufl.conditional(ufl.lt(x, h.knots[k]), piece(k), result)
-    return result
+    return _by_interval(x, h.knots, [piece(k) for k in range(len(h.knots) + 1)])
 
 
 def _functions() -> dict[str, Callable[..., Any]]:

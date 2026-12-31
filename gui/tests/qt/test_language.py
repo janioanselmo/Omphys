@@ -17,6 +17,8 @@ from omphys_gui.qt import language as qt_language
 from omphys_gui.qt.forms import QuantityEditor
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.workers import SchemaLoader
+from omphys_runner.progress import RunError, RunWarning
+from omphys_runner.session import OutputLine
 
 
 @pytest.fixture
@@ -61,6 +63,21 @@ def test_the_window_in_portuguese(qtbot: QtBot, examples: Path) -> None:
     assert form is not None
     assert "Tamanho máximo" in [spec.title for spec in form.spec.walk()]
     assert window.document.text == path.read_text(encoding="utf-8")  # the model stays
+
+
+@pytest.mark.usefixtures("portuguese")
+def test_the_log_of_a_run_is_in_portuguese(qtbot: QtBot) -> None:
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window._run_item(OutputLine("    note: plots not drawn (--no-plots)", "stdout"))
+    window._run_item(RunWarning(elapsed_s=0.0, message="plots not drawn (--no-plots)"))
+    window._run_item(RunError(elapsed_s=0.0, message="region wall has no material"))
+    window._run_item(RunError(elapsed_s=0.0, message="a sentence of someone else"))
+    text = window.log.toPlainText()
+    assert "    nota: gráficos não desenhados (--no-plots)" in text
+    assert "aviso: gráficos não desenhados (--no-plots)" in text
+    assert "erro: a região wall não tem material" in text
+    assert "erro: a sentence of someone else" in text
 
 
 @pytest.mark.usefixtures("portuguese")
