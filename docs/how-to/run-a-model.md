@@ -408,6 +408,28 @@ and failed steps and the smallest and largest step (`time_step_min_s`,
 the step falls below `min_step`, the run stops and says at which time. All
 keys are in the [model file reference](../reference/model-file.md#time-stepping).
 
+### Follow a pulse, or a table in time
+
+A step only sees its data at its ends, so a pulse shorter than the step can be lost, or counted
+several times. With `adaptive`, the steps also end where the data of the step bend or jump in time:
+the points of a table, and the instants of `if`, `abs`, `min` and `max` in an expression of `t`. Of a
+table with many points, such as a measurement, they take the ones that change it most, 200 at the
+most. A smooth pulse written as a formula, such as `exp(-((t - 14[s])/1[s])^2)`, has no such instant:
+set `max_step` to a fraction of its width.
+
+A fixed step does not move. `omphys validate` and `omphys run` then warn, with the name of the value,
+the stretch and the step:
+
+```text
+physics heat, boundary condition heat_flux: heat_flux: the time step of 10 s is too long for what
+the table does between 14 s and 15.1 s, and the run does not see it; use a shorter step (a tenth of
+that stretch or less), or adaptive, whose steps end where the table bends
+```
+
+The time of each transient step starts at `span.start`, 0 s if left out, and not at the end of the
+step before it. When two transient steps in a row read the same table, the second reads it from the
+start again, and a note says so. To go on, give the second one `span: {start: 10 s, end: 20 s, ...}`.
+
 The tolerance is relative to the largest value of the field, so a field that
 is zero, or crosses zero (a voltage between pulses, a displacement that
 oscillates), leaves the controller nothing to be relative to: the steps

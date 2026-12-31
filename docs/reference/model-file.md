@@ -1294,6 +1294,14 @@ level, add `absolute_tolerance` (both apply: `absolute + tolerance * max`).
 `time_steps_rejected`, `time_steps_failed` and the smallest and largest
 accepted steps, `time_step_min_s` and `time_step_max_s`.
 
+Steps also end where the data of the step bend or jump in time: the points of a table, and the
+instants of `if`, `abs`, `min` and `max` in an expression of `t`. At most 200 are taken for each value,
+the ones that change it most first; the validation warns if more than 5 % of its range is left out. A
+smooth pulse, such as `exp(-((t - 14[s])/1[s])^2)`, has no such instant: set `max_step`. A fixed step
+does not move, and the validation warns when it is too long for the data. The time of each transient
+step starts at `span.start` (0 s if left out), not at the end of the step before; a note says so when
+both read the same value.
+
 ## Solver settings
 
 Each step may set `solver:`; omitted keys keep their defaults.
@@ -3012,8 +3020,8 @@ at its end, and each Crank-Nicolson start-up half-step at its own end). One that
 field of another physics (species: `concentration`) is interpolated before each solve. An
 initial value in space is interpolated once, at the start of the step. In a
 stationary step `t` is the end of the previous step of the study, or 0 s, for
-fixed values too. Long tables in a coordinate or a field become long chains of
-conditions, which take longer to compile; tables in time do too, for now.
+fixed values too. Long tables, in time too, take longer to compile, the first time only: about
+12 s for 500 points and 1 min for 2000.
 `extrapolation: error` works only for tables in time, whose range `omphys
 validate` checks; a table in a coordinate or a field must hold its end values
 (`constant`), or `omphys validate` refuses it.
