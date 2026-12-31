@@ -347,9 +347,12 @@ def test_times_are_said_in_the_unit_of_the_whole_step() -> None:
     assert time_texts([0.0, 30.0, 60.0]) == ("t = 0 s", "t = 30 s", "t = 60 s")
     assert time_texts([0.0, 3600.0, 86400.0 * 3])[1:] == ("0 d 01 h", "3 d 00 h")
     assert time_texts([0.0, 7199.9999999, 14400.0]) == ("0 h", "2 h", "4 h")
-    # Never two instants with one text, nor a time that is not the instant's.
-    uneven = [0.0, 100.25, 130.5]
-    assert time_texts(uneven) == tuple(f"t = {t:g} s" for t in uneven)
+    # To the nearest second in a long step, and never two instants with one text.
+    steps = [2.5 * n for n in range(361)]
+    assert time_texts(steps)[71] == "2 min 57 s" and time_texts(steps)[-1] == "15 min 00 s"
+    assert len(set(time_texts(steps))) == len(steps)
+    close = [0.0, 100.0, 100.4, 130.5]
+    assert time_texts(close) == tuple(f"t = {t:g} s" for t in close)
     assert time_texts([]) == () and time_texts([720.0]) == ("12 min",)
 
 

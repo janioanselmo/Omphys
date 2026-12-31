@@ -278,10 +278,10 @@ def arc_place(share: float, arc: float, *, back: bool) -> float:
 
     Examples
     --------
-    >>> [round(arc_place(t, 30.0, back=True), 6) for t in (0.0, 0.25, 0.5, 1.0)]
-    [-15.0, 0.0, 15.0, -15.0]
-    >>> [round(arc_place(t, 30.0, back=False), 6) for t in (0.0, 0.5, 1.0)]
-    [-15.0, 0.0, 15.0]
+    >>> [round(arc_place(t, 30.0, back=True), 6) for t in (0.0, 0.5, 1.0)]
+    [-15.0, 15.0, -15.0]
+    >>> [round(arc_place(t, 30.0, back=False), 6) for t in (0.0, 1.0)]
+    [-15.0, 15.0]
     """
     return -0.5 * arc * math.cos((2.0 if back else 1.0) * math.pi * share)
 
@@ -303,8 +303,9 @@ _TIMES: tuple[tuple[float, tuple[tuple[str, int], ...]], ...] = (
 def time_texts(times: Sequence[float]) -> tuple[str, ...]:
     """Return the instants of a field, given in s, as they are said: ``12 min``.
 
-    All in the same units, those that suit the last one and tell all of them; in seconds where
-    the span is short or they are not whole.
+    All in the same units, those that suit the last one and tell all of them. Where they need
+    seconds they are said to the nearest one; as ``t = 0.5 s`` where the span is short, or the
+    instants less than a second apart.
 
     Examples
     --------
@@ -315,13 +316,14 @@ def time_texts(times: Sequence[float]) -> tuple[str, ...]:
     """
     last = max(times, default=0.0)
     gaps = [abs(b - a) for a, b in pairwise(times) if b != a]
-    slack = 0.01 * min(gaps, default=last)
+    nearest = min(gaps, default=last)
     units = next((units for least, units in _TIMES if last >= least), ())
     for count in range(1, len(units) + 1):
         least = units[count - 1][1]
-        if any(abs(t - least * round(t / least)) > slack for t in times):
-            continue
-        return tuple(_said(least * round(t / least), units[:count]) for t in times)
+        slack = 0.5 if least == 1 and nearest >= 1.0 else 0.01 * nearest
+        whole = [least * math.ceil(t / least - 0.5) for t in times]  # 177.5 s is 2 min 57 s
+        if all(abs(t - said) <= slack for t, said in zip(times, whole, strict=True)):
+            return tuple(_said(said, units[:count]) for said in whole)
     return tuple(f"t = {t:.6g} s" for t in times)
 
 

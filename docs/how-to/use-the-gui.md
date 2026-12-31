@@ -765,7 +765,8 @@ deformation, arrows, streamlines, equal values and point of view are those on th
 | *Texts* | *Large* doubles the label and the colour bar, to be read on a phone (*Vertical* chooses it); *None* leaves both out |
 | *File* | where it goes; the results folder is proposed |
 
-The time is written in the unit that suits the whole step: *12 min*, *1 h 05 min*, *t = 0.5 s*. Over
+The time is written in the unit that suits the whole step: *12 min*, *1 h 05 min*, *t = 0.5 s*. In a
+step of minutes or more it is said to the nearest second at best. Over
 the colour bar of a saved picture stand round numbers, each with a mark at its place; the least and
 the largest value, where the colours end, are written beside its two ends as they are, not rounded
 to the next round number.
