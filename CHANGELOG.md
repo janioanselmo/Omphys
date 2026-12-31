@@ -60,6 +60,9 @@ All notable changes to this project are documented here. The format follows
   coarse mesh, an internal flow above a Reynolds number of 2300, a large displacement or strain in a `linear_elastic` solid,
   and a solid with elements of degree 1. `omphys validate` warns of temperatures given below absolute zero (ADR 0086).
 - `omphys validate` and the run warn of an angle without a unit that looks like degrees (`angle: 45` is read as 45 rad).
+- `omphys run` warns before the mesh is made when its sizes ask for more than about 1,000,000 cells, with the number and what
+  to check; the run goes on. The same warning is in the `--progress jsonl` stream, and `omphys.interfaces.api.run` takes
+  `on_warning`.
 
 ### Changed
 
@@ -98,6 +101,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Editing a model in the window keeps the comments after YAML anchors and aliases in their place, and the anchors that no
+  alias names; removing or moving an alias of a list no longer takes the lines of its anchor. When a file has other comments
+  that an edit may move or lose, the window says which lines at opening.
+- A stationary solid without gravity accepts a material whose density is tabulated in temperature, which nothing reads there.
+  Gravity, inertia, modes and couplings still refuse it.
 - Adaptive steps grow again after a small step late in the span. The rounding of the time made the controller take such a step
   for one cut to land on an output instant, and it stayed that small to the end: a slow run, with no message. Runs that
   did not meet this take the same steps as before (ADR 0023).
