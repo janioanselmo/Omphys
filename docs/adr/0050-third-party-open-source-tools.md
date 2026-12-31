@@ -61,6 +61,10 @@ capability, with its own ADR) and under the rule of its licence class:
    or no licence at all): not used, not bundled, not copied; a code under such terms
    can only be an independent reference for validation, run outside the repository
    (as the commercial reference code, rule 9 of `CLAUDE.md`).
+   **One exception** (approved by the author, 2026-12-31): the CUDA libraries of NVIDIA, for the
+   optional solver on a graphics card of ADR 0087. The user downloads them from conda-forge;
+   Omphys never bundles or distributes them, and works in full without them. Any other
+   exception needs its own ADR.
 
 Every tool, whatever its class, also needs:
 

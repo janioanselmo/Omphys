@@ -112,7 +112,7 @@ and not a library).
 
 **Our reading, not legal advice:** BSD-3-Clause code of Omphys that calls PETSc is not affected. But CUDA is not open
 source, and rule 4 of ADR 0050 says of such tools "not used, not bundled": the extra **needs an exception to that
-rule**, which only the author can give. Bundling the libraries is allowed under conditions that a WSL distribution,
+rule**, which the author gave on 2026-12-31 (*Choices to confirm*, 1). Bundling the libraries is allowed under conditions that a WSL distribution,
 whose user has a shell and may call them from anything, makes doubtful.
 
 ### Double precision and published gains
@@ -352,7 +352,7 @@ stage fails: the reason is written here and nothing in Omphys has changed.
 ## Choices to confirm
 
 1. **An exception to rule 4 of ADR 0050** for the CUDA libraries, as optional packages that the user downloads from
-   conda-forge and Omphys never distributes. Without it the work does not begin.
+   conda-forge and Omphys never distributes. **Approved by the author on 2026-12-31.** The other choices are open.
 2. **`device: gpu` stops the run** when there is no card, and there is no `auto`. Suggested.
 3. **The key in the model file.** A file then says something about the machine; the alternative is an option of
    `omphys run`. Suggested: the key, with the option later if missed.
