@@ -34,6 +34,7 @@ from omphys_gui.model.names import rename as rename_read
 from omphys_gui.model.outline import BLOCK_GROUPS, entry_label
 from omphys_gui.model.schema import Schema, SchemaIndex, type_constant
 from omphys_gui.model.sweep_edit import declare
+from omphys_gui.model.symbols import symbol_of
 from omphys_gui.model.titles import AREAS, SYNONYMS, TITLE, TITLES, choice_text
 
 MATERIALS: KeyPath = ("materials",)
@@ -129,6 +130,8 @@ class Offer:
         Other words of its module that find it.
     placement : str, optional
         For a condition: ``outer``, ``interface`` or ``any``, where it may be.
+    symbol : str, optional
+        For a condition: the symbol that a drawing shows (:mod:`~omphys_gui.model.symbols`).
     """
 
     name: str
@@ -139,6 +142,7 @@ class Offer:
     label: str = ""
     synonyms: tuple[str, ...] = ()
     placement: str = ""
+    symbol: str = ""
 
     @property
     def title(self) -> str:
@@ -340,6 +344,7 @@ class Catalog:
                 label=_label(schema),
                 synonyms=_words(schema),
                 placement=str(schema.get("x-omphys-placement", "")),
+                symbol=symbol_of(schema) if block == CONDITIONS else "",
             )
             for name, schema in found.items()
             if (interfaces or schema.get("x-omphys-placement") != "interface")

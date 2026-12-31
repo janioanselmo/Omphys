@@ -1914,5 +1914,7 @@
   "Region \"{0}\"": "Região \"{0}\"",
   "Shape \"{0}\"": "Forma \"{0}\"",
   "Use the shape in a region first": "Use a forma numa região primeiro",
-  "{0} on {1}": "{0} em {1}"
+  "{0} on {1}": "{0} em {1}",
+  "&Conditions": "&Condições",
+  "Show on the geometry where each condition is": "Mostrar na geometria onde está cada condição"
 }

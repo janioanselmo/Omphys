@@ -1,4 +1,4 @@
-"""What a right-click on the geometry offers: the conditions and sources that fit there."""
+"""The conditions on the geometry: their symbols, and what a right-click on a place offers."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from PySide6.QtCore import QObject, QPoint, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMenu
 
-from omphys_gui.model.conditions import PhysicsHere, can_have
+from omphys_gui.model.conditions import PhysicsHere, can_have, shown
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.geometry import Pick
 from omphys_gui.model.icons import BLOCK_ICONS
@@ -17,9 +17,14 @@ from omphys_gui.model.nodes import CONDITIONS, PHYSICS, SOURCES, Offer
 from omphys_gui.model.steps import Step
 from omphys_gui.model.titles import plain
 from omphys_gui.qt.icon import icon
+from omphys_gui.qt.legend import symbol_icon
+from omphys_gui.qt.panels import paint_of
 
 if TYPE_CHECKING:
     from omphys_gui.qt.main_window import MainWindow
+
+SHOWN_IN = (Step.PHYSICS, Step.STUDY)
+"""The steps where the geometry shows its conditions; the others are about something else."""
 
 
 class Conditions(QObject):
@@ -35,6 +40,15 @@ class Conditions(QObject):
         super().__init__(window)
         self._window = window
         window.view.menu_requested.connect(self.open_menu)
+
+    def refresh(self) -> None:
+        """Show on the geometry the conditions of the model as it is now."""
+        window = self._window
+        index, data = window.schema_index, window.document.data
+        if window.step not in SHOWN_IN or index is None:
+            window.view.show_conditions(())
+        elif data is not None:  # else the text cannot be read just now: they stay as they were
+            window.view.show_conditions(shown(data, index))
 
     def open_menu(self, pick: Pick, place: QPoint) -> None:
         """Open the menu of a place of the geometry, at a point of the screen."""
@@ -129,6 +143,8 @@ class Conditions(QObject):
     def _add(self, menu: QMenu, pick: Pick, block: str, physics: PhysicsHere) -> None:
         for offer in physics.offers:
             action = QAction(offer.title.replace("&", "&&"), menu)
+            if offer.symbol:
+                action.setIcon(symbol_icon(offer.symbol, paint_of(menu.palette())))
             action.setToolTip(plain(offer.description) or offer.title)
             action.triggered.connect(partial(self._chosen, pick, block, physics.name, offer))
             menu.addAction(action)

@@ -269,3 +269,83 @@ def test_the_right_button_asks_and_still_looks_closer(drawn: MainWindow, qtbot: 
     x, y = view.scene.display_point((0.6, 0.3, 0.0))
     click((x, y), (x, y))
     assert len(asked) == 3
+
+
+LOADED = PLATE.replace(
+    "studies:",
+    """  solid:
+    type: solid_mechanics_plane_stress
+    boundary_conditions:
+      - {type: fixed, boundaries: bottom}
+      - {type: traction, boundaries: top, traction_y: -1 MPa}
+studies:""",
+)
+
+
+def _red(window: MainWindow) -> Any:
+    """Return where the red of a load is in the picture, in rows from the top and columns."""
+    import numpy as np
+
+    picture = np.asarray(window.view.plotter.screenshot(return_img=True)).astype(int)
+    return np.argwhere(np.abs(picture[..., :3] - [183, 28, 28]).max(axis=2) < 12)
+
+
+def test_the_conditions_are_seen_in_the_steps_about_them(drawn: MainWindow) -> None:
+    show(drawn, LOADED)
+    view = drawn.view
+    drawn.go_to_step(Step.GEOMETRY)
+    assert view.legend.isHidden() and not len(_red(drawn))
+    drawn.go_to_step(Step.PHYSICS)
+    assert not view.legend.isHidden()
+    assert view.legend.words.accessibleName() == (
+        "Temperature: bottom; Fixed support: bottom; Traction: top"
+    )
+    assert "Fixed&nbsp;support" in view.legend.words.text()
+    symbols = [mark.symbol for mark in view.symbols.shown]
+    assert set(symbols) == {"temperature", "fixed", "force"}
+
+
+def test_a_load_that_goes_down_is_drawn_downwards(drawn: MainWindow) -> None:
+    show(drawn, LOADED)
+    drawn.go_to_step(Step.PHYSICS)
+    red = _red(drawn)
+    middle = drawn.view.scene.display_point((0.5, 1.0, 0.0))
+    edge = 400 - middle[1]  # rows go down
+    arrows = red[red[:, 0] < edge - 4]
+    assert len(arrows) > 100, "above the top, outside the plate"
+    assert red[:, 0].min() > edge - 60, "as long as it says"
+    rows = [len({c for r, c in arrows.tolist() if r == row}) for row in sorted({*arrows[:, 0]})]
+    assert rows.index(max(rows)) > len(rows) / 2, "the head, the widest part, is the lower one"
+
+
+def test_one_click_hides_the_conditions_and_it_is_kept(
+    drawn: MainWindow, qtbot: QtBot, complete_schema: dict[str, Any]
+) -> None:
+    show(drawn, LOADED)
+    drawn.go_to_step(Step.PHYSICS)
+    view = drawn.view
+    view.legend.box.click()
+    assert not len(_red(drawn)) and not view.symbols.shown
+    assert view.legend.words.isHidden() and not view.legend.isHidden(), "the box is still there"
+    other = MainWindow(schema=complete_schema, live_validation=False, render_3d=False)
+    qtbot.addWidget(other)
+    assert not other.view.legend.box.isChecked()
+    view.legend.box.click()
+    assert len(_red(drawn))
+
+
+def test_the_symbols_follow_the_model(drawn: MainWindow) -> None:
+    show(drawn, LOADED)
+    drawn.go_to_step(Step.PHYSICS)
+    path = ("physics", "solid", "boundary_conditions", 1, "traction_y")
+    drawn._form_edited(path, "1 MPa")
+    up = next(mark for mark in drawn.view.symbols.shown if mark.symbol == "force")
+    assert up.way == (0.0, 1.0, 0.0)
+    drawn.undo()
+    down = next(mark for mark in drawn.view.symbols.shown if mark.symbol == "force")
+    assert down.way == (0.0, -1.0, 0.0)
+    drawn.document.set_text("physics: [")
+    drawn.conditions.refresh()
+    assert drawn.view.symbols.shown, "a text half typed takes nothing away"
+    drawn.view.show_preview(square())
+    assert drawn.view.symbols.shown, "they are drawn again on a new preview"

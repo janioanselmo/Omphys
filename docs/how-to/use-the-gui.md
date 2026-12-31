@@ -358,6 +358,14 @@ edited, and a face without a name gets one on the way; one *Undo* takes both bac
 the name in the list under the view and press the menu key (or Shift+F10). Held and moved, the right button
 looks closer, as before.
 
+**Where the conditions are.** In the *Physics* and *Study* steps, each face with a condition has a line round
+it and a symbol: a support, a thermometer, a bolt for a voltage... The line above the view says what each symbol is,
+and its tip which boundaries it is on. A force, a pressure and a velocity are arrows that point the way they act:
+one that pushes ends at the face, one that pulls starts there. Where the value is zero, missing or changes with the
+place or the time, a letter stands for the arrow: F, p or v. A condition on many faces has its symbol on the
+largest ones, and in 3D the body hides those behind it. *Conditions*, at the start of that line, hides and shows them
+all.
+
 **Several faces.** With *Select rectangle* pressed, a drag draws a rectangle instead of turning
 the view. The faces (2D: edges) that lie wholly inside and are not hidden behind others are
 added to the field; none is taken out. For a field of regions, the regions of those faces are added. Press the button

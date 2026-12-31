@@ -331,6 +331,7 @@ ELECTROSTATICS = PhysicsInterface(
             description="Fixed potential (an electrode), on outer boundaries or interfaces.",
             placement=Placement.ANY,
             synonyms=("voltage", "electrode", "terminal"),
+            symbol="voltage",
         ),
         BoundaryConditionType(
             Identifier("ground"),
@@ -339,6 +340,7 @@ ELECTROSTATICS = PhysicsInterface(
             description="Zero potential (V = 0), on outer boundaries or interfaces.",
             placement=Placement.ANY,
             synonyms=("earth", "voltage"),
+            symbol="ground",
         ),
         BoundaryConditionType(
             Identifier("zero_charge"),
@@ -350,6 +352,7 @@ ELECTROSTATICS = PhysicsInterface(
             ),
             placement=Placement.OUTER,
             synonyms=("insulated", "symmetry"),
+            symbol="wall",
         ),
         BoundaryConditionType(
             Identifier("surface_charge_density"),
@@ -390,6 +393,7 @@ ELECTROSTATICS = PhysicsInterface(
             ),
             placement=Placement.OUTER,
             synonyms=("unconnected", "isolated"),
+            symbol="voltage",
         ),
         BoundaryConditionType(
             Identifier(LAYER),

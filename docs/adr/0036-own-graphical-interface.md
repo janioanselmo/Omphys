@@ -846,6 +846,9 @@ reads is now a title:
   what to add (Ctrl+K) and icons by field of science. It is an open list: nothing is checked against it.
 - **`synonyms`** of a physics, a boundary condition, a source and a coupling (`voltage` for a potential),
   in `x-omphys-synonyms`: a few words for that search. The GUI has no list of its own.
+- **`symbol`** of a boundary condition (`fixed`, `force`...), in `x-omphys-symbol` (added 2026-12-31): what the
+  geometry view draws where the condition is. An open name, like `area`: the GUI has the drawings, and one that
+  it does not know falls back to that of the condition's kind.
 
 None of it changes what a model file may have. The names stay in the file, the commands, the results
 and the tooltips ("In the file: heat_transfer"); names the user gives are never changed.

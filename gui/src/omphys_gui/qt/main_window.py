@@ -1290,6 +1290,7 @@ class MainWindow(QMainWindow):
 
     def _show_tools(self) -> None:
         """Show the tools of the geometry in its step, with what each can do now."""
+        self.conditions.refresh()
         self.geometry_bar.setVisible(self._step is Step.GEOMETRY)
         self.meshing.show(self._step)
         if self._step is not Step.GEOMETRY:

@@ -33,11 +33,13 @@ from PySide6.QtWidgets import (
 )
 
 from omphys_gui.model import placing
+from omphys_gui.model.conditions import Shown
 from omphys_gui.model.drawing import Drawing, ground_of
 from omphys_gui.model.geometry import Pick, Preview
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.language import later
 from omphys_gui.qt.drawing import DrawingPanel
+from omphys_gui.qt.legend import Legend
 from omphys_gui.qt.panels import CompactBox, paint_of
 from omphys_gui.qt.placing import PlacingRow
 from omphys_gui.view3d.canvas import Canvas
@@ -139,6 +141,10 @@ class GeometryView(QWidget):
         self.hidden_shapes: tuple[str, ...] = ()
         self._press: tuple[int, int] | None = None
         self._right_press: tuple[int, int] | None = None
+        self._conditions: tuple[Shown, ...] = ()
+        self._places: Any = None  # where the symbols of the preview shown go
+        self.symbols: Any = None
+        """The symbols of the conditions (:class:`~omphys_gui.view3d.symbols.Symbols`)."""
         self.handles: Any = None
         """The handles of the shape selected (:class:`~omphys_gui.view3d.handles.Handles`)."""
         self._placing: _Placing | None = None
@@ -242,6 +248,9 @@ class GeometryView(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.bar)
+        self.legend = Legend(self)
+        self.legend.toggled.connect(lambda _on: self._draw_conditions())
+        layout.addWidget(self.legend)
         self.row = PlacingRow(self)
         self.row.typed.connect(self._typed)
         layout.addWidget(self.row)
@@ -314,6 +323,8 @@ class GeometryView(QWidget):
         if self.scene is not None:
             hidden = preview.cells_only_of(self.hidden_shapes)
             self.scene.show(preview, self.color_by, hidden)
+        self._places = None
+        self._draw_conditions()
         self.highlight(())
 
     def hide_shapes(self, names: Sequence[str]) -> None:
@@ -321,6 +332,38 @@ class GeometryView(QWidget):
         self.hidden_shapes = tuple(names)
         if self.scene is not None and self.preview is not None:
             self.scene.hide(self.preview.cells_only_of(self.hidden_shapes))
+            self._draw_conditions()
+
+    def show_conditions(self, conditions: Sequence[Shown]) -> None:
+        """Show on the geometry where some conditions are, with a line that says what each is."""
+        conditions = tuple(conditions)
+        if conditions == self._conditions:
+            return
+        self._conditions = conditions
+        self.legend.show_conditions(conditions)
+        self._draw_conditions()
+
+    def _draw_conditions(self) -> None:
+        if self.scene is None or self.preview is None:
+            return
+        on = self.legend.box.isChecked() and bool(self._conditions)
+        if self.symbols is None:
+            if not on:
+                return
+            from omphys_gui.view3d.symbols import Symbols
+
+            self.symbols = Symbols(self._drawing)
+        if on:
+            from omphys_gui.view3d.symbols import Places
+
+            if self._places is None:
+                self._places = Places(self.preview)
+            self._places.hidden = frozenset(self.preview.cells_only_of(self.hidden_shapes))
+            self.symbols.scale = self.devicePixelRatioF()
+            self.symbols.show(self.scene, self._places, self._conditions, self.scene.paint)
+        else:
+            self.symbols.hide()
+        self._drawing.render()
 
     def clear(self) -> None:
         """Show no preview (the model has no geometry source)."""
@@ -331,7 +374,10 @@ class GeometryView(QWidget):
         self._keep_unnamed(())
         self.names.clear()
         self.highlighted = ()
+        self._places = None
         if self.plotter is not None:
+            if self.symbols is not None:
+                self.symbols.hide()
             self.plotter.clear()
             self.scene.preview = None
             self.plotter.render()
@@ -502,6 +548,7 @@ class GeometryView(QWidget):
         super().changeEvent(event)
         if event.type() == QEvent.Type.PaletteChange and getattr(self, "scene", None) is not None:
             self.scene.repaint(paint_of(self.palette()))
+            self._draw_conditions()
 
     def _make_scene(self) -> None:
         plotter = self.canvas.open()
@@ -941,5 +988,8 @@ class GeometryView(QWidget):
         if self.handles is not None:
             self.handles.close()
             self.handles = None
+        if self.symbols is not None:
+            self.symbols.close()
+            self.symbols = None
         self.canvas.shut()
         self.scene = None
