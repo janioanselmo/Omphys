@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QElapsedTimer, QEvent, QObject, QSignalBlocker, Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence
+from PySide6.QtGui import QKeySequence, QResizeEvent
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -44,6 +44,7 @@ from omphys_gui.model.results import (
     ResultsError,
     RunResults,
     TypeTitles,
+    bytes_of,
     open_results,
 )
 from omphys_gui.model.shown_units import SI, Measured, Scale, ShownUnits, by_size
@@ -60,8 +61,9 @@ from omphys_gui.qt.tool_groups import ToolGroups
 from omphys_gui.qt.unit_settings import choose_unit, chosen_units
 from omphys_gui.qt.video import VideoDialog, VideoRow
 from omphys_gui.qt.workers import LatestTask
-from omphys_gui.view3d.bar import LONG, end_texts
+from omphys_gui.view3d.bar import LONG
 from omphys_gui.view3d.canvas import Canvas
+from omphys_gui.view3d.ends import Ends, find_ends
 from omphys_gui.view3d.framing import Framing
 from omphys_gui.view3d.reading import probe_place
 from omphys_gui.view3d.reading_row import Readings
@@ -77,6 +79,7 @@ from omphys_gui.view3d.results import (
     Section,
     SectionKind,
     automatic_scale,
+    cut_of,
     find_marks,
     load_deformable,
     load_frame,
@@ -86,6 +89,7 @@ from omphys_gui.view3d.results import (
     values,
 )
 from omphys_gui.view3d.results_pages import LinePage, LineRequest, ProbePage, QuantityPage
+from omphys_gui.view3d.summary import steps_text, summary_text
 
 MEMORY_KEPT_KIB = 512 * 1024
 """Frames kept in memory, so an animation and going back and forth do not read them again."""
@@ -106,6 +110,10 @@ CLICK_PX = 4
 
 END_ROOM = 60
 """Of the number beside each end of the colour bar, in points."""
+
+READ_AT_ONCE = 20_000_000
+"""Bytes of all the steps of a field that are read without being asked for, to say when it is
+highest: a few seconds of a thread, as the files are text."""
 
 EQUAL_VALUES = 10
 """How many equal values are drawn, until another number is written."""
@@ -180,8 +188,13 @@ class RangeScan(QObject):
         """The number of the latest request."""
         return self._task.number
 
-    def start(self, field: ResultField, known: Mapping[Path, Any]) -> None:
-        """Read a field's frames, except those in ``known``."""
+    def start(
+        self,
+        field: ResultField,
+        known: Mapping[Path, Any],
+        sides: Mapping[str, tuple[str, ...]],
+    ) -> None:
+        """Read a field's frames, except those in ``known``; ``sides`` names its boundaries."""
         self.stop()
         stop = self._stop = threading.Event()
         number = self._task.number + 1  # the one request() gives
@@ -195,7 +208,7 @@ class RangeScan(QObject):
                 return False
             return True
 
-        self._task.request(lambda: scan_range(field, known, seen))
+        self._task.request(lambda: scan_range(field, known, seen, sides))
 
     def stop(self) -> None:
         """Give the reading up, after the frame it is at."""
@@ -272,6 +285,8 @@ class ResultsView(QWidget):
         self._scan.progress.connect(self._scanned)
         self._scan.finished.connect(self._range_found)
         self._scanning = ""
+        self._ends: tuple[Any, tuple[object, ...], Ends | None] | None = None
+        """The mesh and the way of seeing it that the ends were last found for, and them."""
         self._cache: OrderedDict[Path, Any] = OrderedDict()
         self._finder = LatestTask("omphys-marks", self)
         self._finder.finished.connect(self._marks_found)
@@ -473,7 +488,11 @@ class ResultsView(QWidget):
         self.status = QLabel(self.tr("No results yet."), self)
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
-        self.status.setAccessibleName(self.tr("Values of the field shown"))
+        # No accessible name: it would be read in the place of the text.
+        self.status.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
 
         first = QHBoxLayout()
         first.addWidget(self.open_button)
@@ -796,6 +815,8 @@ class ResultsView(QWidget):
         self._find_nothing()
         self._found = None
         self._stop_scan()
+        self._ends = None
+        self.status.setMinimumHeight(0)
         with QSignalBlocker(self.fixed_box):
             self.fixed_box.setChecked(False)
         self.ranges.clear()
@@ -845,6 +866,7 @@ class ResultsView(QWidget):
         self.field_box.setToolTip(str(tip or ""))
         self.play_button.setChecked(False)
         self._stop_scan()
+        self.status.setMinimumHeight(0)
         self._list_frames()
         self._frame_chosen()
         self._want_range()
@@ -993,7 +1015,7 @@ class ResultsView(QWidget):
         self.play_button.setChecked(False)
         self._loader.drop()
         self._find_nothing()
-        self._found = None
+        self._found = self._ends = None
         self._stop_scan()
         self.mesh, self.busy = None, False
         for box in (self.field_box, self.frame_box, self.component_box):
@@ -1058,6 +1080,8 @@ class ResultsView(QWidget):
         self.mesh = loaded.mesh
         if self._found is not None and self._found[0].mesh is not self.mesh:
             self._found = None  # so as not to keep that mesh in memory
+        if self._ends is not None and self._ends[0] is not self.mesh:
+            self._ends = None
         if self.mesh is not None:
             self._cache[frame.file] = self.mesh
             self._cache.move_to_end(frame.file)
@@ -1282,23 +1306,31 @@ class ResultsView(QWidget):
     def _fixed_toggled(self, on: bool) -> None:
         if on:
             self._want_range()
-        else:
+        elif self.field is None or not self._few_bytes(self.field):
             self._stop_scan()
         self._redraw()
 
     def _want_range(self) -> None:
-        """Start finding the range over all the instants, if it is asked for and not known."""
+        """Start finding the range over all the instants, if it is not known.
+
+        Only if it is asked for, or if there is little to read.
+        """
         field = self.field
         if (
             field is None
-            or not self.fixed_box.isChecked()
+            or self.results is None
             or not _has_instants(field)
             or field.stem in self.ranges
             or self._scanning == field.stem
+            or not (self.fixed_box.isChecked() or self._few_bytes(field))
         ):
             return
         self._scanning = field.stem
-        self._scan.start(field, dict(self._cache))
+        self._scan.start(field, dict(self._cache), self.results.plain_sides(field))
+
+    @staticmethod
+    def _few_bytes(field: ResultField) -> bool:
+        return _has_instants(field) and bytes_of(field) <= READ_AT_ONCE
 
     def _stop_scan(self) -> None:
         self._scanning = ""
@@ -1308,11 +1340,12 @@ class ResultsView(QWidget):
         field = self.field
         if number != self._scan.number or field is None:
             return
-        self._tell(
-            self.tr("Reading all the steps for their range: {0} of {1}...").format(
-                count, len(field.frames)
+        if self.fixed_box.isChecked():  # else nobody waits for it
+            self._tell(
+                self.tr("Reading all the steps for their range: {0} of {1}...").format(
+                    count, len(field.frames)
+                )
             )
-        )
         if (
             mesh is not None
             and frame.file not in self._cache
@@ -1327,10 +1360,16 @@ class ResultsView(QWidget):
         self._scanning = ""
         if isinstance(answer, FieldRange):
             self.ranges[field.stem] = answer
+            if not self.fixed_box.isChecked():
+                if self.mesh is not None and self.frame is not None and not self.finding:
+                    self._say_values(field, self.frame, self.display)
+                return
             self._redraw()
             if answer.problems:
                 self._tell(self.tr("Left out: {0}").format("; ".join(answer.problems)))
             return
+        if not self.fixed_box.isChecked():
+            return  # the text says that only the step shown was read
         self.play_button.setChecked(False)
         with QSignalBlocker(self.fixed_box):
             self.fixed_box.setChecked(False)
@@ -1530,13 +1569,20 @@ class ResultsView(QWidget):
             self.read_at(x, y)
 
     def _say_values(self, field: ResultField, frame: Frame, display: Display) -> None:
-        """Write the range shown and the manifest's, so the numbers need no picture."""
+        """Say how high and how low the field is, and where, so that it needs no picture.
+
+        The tip has the range, with more digits, and the manifest's.
+        """
+        import numpy as np
+
         assert self.results is not None
         colours = values(self.mesh, field, display.component)
         shown = display.shown
         sign = unit_sign(shown.label(field.unit))
         unit = f" {sign}" if sign else ""
-        low, high = shown.value(float(colours.min())), shown.value(float(colours.max()))
+        known = colours[np.isfinite(colours)]
+        ends = (float(known.min()), float(known.max())) if len(known) else (math.nan, math.nan)
+        low, high = map(shown.value, ends)
         text = self.tr("{0}, {1}: {2}, {3:.6g} to {4:.6g}{5}").format(
             self.results.model,
             frame.label,
@@ -1556,7 +1602,7 @@ class ResultsView(QWidget):
         spacing = ""
         if display.equal_values:
             ends = value_range(self.mesh, field, display)
-            spacing = self.tr(". One equal value every {0:.4g}{1}").format(
+            spacing = " " + self.tr("One equal value every {0:.4g}{1}.").format(
                 (ends[1] - ends[0]) / (display.equal_values + 1), unit
             )
         if not display.section.plane:
@@ -1569,15 +1615,54 @@ class ResultsView(QWidget):
             self.position_label.setText(
                 f"{field.axes[axis]} = {where:.4g} {unit_sign(length.unit)}"
             )
-        texts = end_texts(low, high) if high > low else (f"{low:.4g}",) * 2
-        said = self.tr("Lowest {0}{2} \N{MIDDLE DOT} Highest {1}{2}").format(*texts, unit)
-        self._tell(said + spacing, text)
+        self._tell(self._summary(field, frame, display) + spacing, text)
+        # A step with less to say leaves the picture its size, or it would jump as they play.
+        room = self.status.heightForWidth(self.status.width())
+        self.status.setMinimumHeight(max(self.status.minimumHeight(), room))
+
+    def _summary(self, field: ResultField, frame: Frame, display: Display) -> str:
+        """Return what the result says in words: of what is seen, and of all the steps."""
+        picture = self.pages.currentWidget() is self.canvas
+        cut = picture and display.section.plane
+        part = self.tr("in the part shown") if cut else ""
+        if not picture:  # the page shows a line or some places: not to be taken for them
+            part = self.tr("in the whole geometry")
+        bounds, shown = self.mesh.bounds, display.shown
+        ends = self._ends_of(field, display.component, display.section if cut else None)
+        said = summary_text(field, display.component, frame, ends, shown, bounds, part=part)
+        if cut or not _has_instants(field):
+            return said
+        known = self.ranges.get(field.stem)
+        return f"{said}\n{steps_text(field, display.component, known, shown, bounds)}"
+
+    def _ends_of(
+        self, field: ResultField, component: int | None, cut: Section | None
+    ) -> Ends | None:
+        """Return the ends of the frame, or of what a plane leaves of it, found once."""
+        assert self.results is not None
+        seen = (field.stem, component, cut)
+        if self._ends is None or self._ends[0] is not self.mesh or self._ends[1] != seen:
+            found = find_ends(
+                self.mesh if cut is None else cut_of(self.mesh, cut),
+                field.name,
+                component,
+                sides=self.results.plain_sides(field),
+                bounds=None if cut is None else self.mesh.bounds,
+                size_only=field.modes,
+            )
+            self._ends = self.mesh, seen, found
+        return self._ends[2]
 
     def _tell(self, text: str, detail: str = "") -> None:
         """Write the line under the picture, and what else there is to know in its tip."""
         self.status.setText(text)
         self.status.setToolTip(detail)
         self.status.setAccessibleDescription(detail)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt's name)
+        """Give the text under the picture the room that it needs at the new width."""
+        self.status.setMinimumHeight(0)
+        super().resizeEvent(event)
 
 
 def _names(*boxes: QCheckBox) -> str:
