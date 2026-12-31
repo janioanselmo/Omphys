@@ -953,6 +953,22 @@ class PhysicsSetup:
         spec = self.interface.option(name)
         return next((choice for key, choice in self.options if key == spec.name), spec.default)
 
+    @property
+    def options_used(self) -> dict[str, str]:
+        """Every option with its choice, but for a default that does not count here.
+
+        That is one left out by the model whose :attr:`PhysicsOption.only_with
+        <omphys.domain.physics.PhysicsOption.only_with>` is not met.
+        """
+        given = {key for key, _ in self.options}
+        return {
+            str(o.name): self.option(o.name)
+            for o in self.interface.options
+            if o.name in given
+            or o.only_with is None
+            or self.option(o.only_with[0]) == o.only_with[1]
+        }
+
     def parameter(self, name: Identifier | str) -> ParameterValue | None:
         """Return a physics parameter (ADR 0027 section 2): the value given, else the default.
 

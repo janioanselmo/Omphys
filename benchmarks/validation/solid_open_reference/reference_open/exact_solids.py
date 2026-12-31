@@ -41,6 +41,30 @@ def ring() -> dict[str, float]:
     return {"factor_1": 4 * unit, "factor_following": 3 * unit}
 
 
+def ring_fluid() -> dict[str, float]:
+    """Load factor of the same pipe when the pressure follows the wall."""
+    return {"factor_1": ring()["factor_following"]}
+
+
+def shell_fluid() -> dict[str, float]:
+    """Load factor of a thin pipe pressed from outside on its side, its ends kept round.
+
+    Von Mises's formula (1914) for the pressure of a fluid, over the even numbers of waves ``n``,
+    those of a quarter (Timoshenko and Gere, *Theory of Elastic Stability*, 1961, 11.5).
+    """
+    a, b = solids.RING_RADII
+    steel, radius, wall = solids.STEEL, (a + b) / 2, b - a
+    nu, along = steel.poisson, 2 * solids.SHELL_LENGTH / (math.pi * radius)
+
+    def pressure(n: int) -> float:
+        waves = 1 + (n * along) ** 2
+        stretch = (1 - nu**2) / ((n**2 - 1) * waves**2)
+        bend = (wall / radius) ** 2 / 12 * (n**2 - 1 + (2 * n**2 - 1 - nu) / waves)
+        return steel.young * wall / (radius * (1 - nu**2)) * (stretch + bend)
+
+    return {"factor_1": min(map(pressure, range(2, 20, 2))) / solids.RING_PRESSURE}
+
+
 def beam() -> dict[str, float]:
     """Load factor of a narrow cantilever loaded at its end.
 
@@ -224,6 +248,8 @@ def pulse(degree: int = 100) -> dict[str, float]:
 
 CASES = {
     "ring": ring,
+    "ring_fluid": ring_fluid,
+    "shell_fluid": shell_fluid,
     "beam": beam,
     "membrane": membrane,
     "tube": tube,

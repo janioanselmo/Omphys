@@ -113,6 +113,7 @@ from omphys.infrastructure.fenicsx.context import (
     FenicsxContext,
     FenicsxFormulation,
     LinearForms,
+    LoadStiffness,
 )
 from omphys.infrastructure.fenicsx.direct import set_up_eigensolver
 from omphys.infrastructure.fenicsx.free_level import fix_free_constant
@@ -521,6 +522,7 @@ def solve_modes(
         raise SimulationError(msg)
     stiffness = unloaded_stiffness = forms.a  # K
     geometric: Any = None  # K_sigma
+    following: LoadStiffness | None = None  # of the loads that follow the body (ADR 0081)
     if about_state:
         reference = _reference(
             state,
@@ -549,6 +551,10 @@ def solve_modes(
                     "stiffness, which its formulation does not offer"
                 )
                 raise SimulationError(msg)
+            loads = getattr(formulation, "load_stiffness", None)
+            following = loads(context, setup, forms.space) if loads is not None else None
+            if following is not None:
+                geometric = geometric + following.form
             if prestressed:
                 stiffness = forms.a + geometric
     periodic = periodic_space(model, context, setup, forms, homogeneous=True)  # ADR 0052
@@ -576,6 +582,13 @@ def solve_modes(
         matrix.assemble()
         return matrix
 
+    if following is not None:  # on its own: next to K the skew part would not show
+        change = assembled(following.form, 0.0)
+        skew = asymmetry(change)
+        change.destroy()
+        if skew > SYMMETRY_TOLERANCE:
+            msg = f"physics {label}: {following.refusal} (relative asymmetry {skew:.2g})"
+            raise SimulationError(msg)
     if buckling:
         a = assembled(geometric, 0.0)  # K_sigma
         b = assembled(stiffness, 1.0)  # K

@@ -20,7 +20,7 @@ builds itself, solve one quick configuration again and check it
   of 30 time steps, and ``waveguide_iris_reference`` and
   ``waveguide_capacitive_iris_reference``, an order 3 run (relative 1e-7); and Omphys's
   finest mesh, with one tolerance per kind of quantity (``NGSOLVE_CASES``). Also the three plane
-  cases of ``thermal_stress_reference``, at order 8 (not its 3D case), and the coarse run of ten
+  cases of ``thermal_stress_reference``, at order 8 (not its 3D case), and the coarse run of twelve
   cases of ``solid_open_reference`` (``SOLID_CASES``: not its 3D bars nor one of the slow motions)
   and of the four 3D flows of ``flow_3d_open_reference`` (``FLOW_CASES``).
 
@@ -124,6 +124,8 @@ NGSOLVE_CASES: dict[str, tuple[str, str, dict[str, float]]] = {
 # ``compare.py`` (a component of a displacement may cross zero).
 SOLID_CASES: dict[str, tuple[str, float]] = {
     "ring": ("h1", 6e-06),
+    "ring_fluid": ("h1", 6e-06),
+    "shell_fluid": ("h7", 8e-3),
     "plate": ("h2", 0.02),
     "tube": ("h0.5", 0.003),
     "cylinder": ("h0.5", 0.0003),

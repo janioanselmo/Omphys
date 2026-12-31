@@ -401,11 +401,22 @@ $\mu = -1/\lambda$, with $\mathbf{K}$ positive definite. The initial-displacemen
 stiffness (the terms linear in the prebuckling displacement gradient) is left out,
 as in the classical linear buckling analysis; the verification checks that the
 Saint Venant–Kirchhoff tangent minus $\mathbf{K}$, that term and
-$\mathbf{K}_\sigma$ is of second order in the prestrain. The change of
-a `pressure` as the surface turns is left out too: the load keeps its direction. In a thin ring pressed from
-outside the coefficient of $E I / R^3$ is then 4, and 3 under a fluid, whose pressure follows the
-wall (Lévy 1884; Timoshenko and Gere, *Theory of Elastic Stability*, 7.3); the validation and the
-run warn. Euler columns (plane
+$\mathbf{K}_\sigma$ is of second order in the prestrain. With
+`pressure_direction: follows_surface`, the default here (ADR 0081), a pressure turns with the surface, and $\mathbf{K}_\sigma$ gains the
+derivative of its work,
+
+$$
+k_p(\mathbf{u}, \mathbf{v}) = \int_\Gamma p \left[ (\nabla \cdot \mathbf{u}) \, \mathbf{n} -
+(\nabla \mathbf{u})^T \mathbf{n} \right] \cdot \mathbf{v} \, ds ,
+$$
+
+which is symmetric for a uniform pressure on a closed surface, or on one whose edges are held or on planes of symmetry; the run
+refuses the others. In plane stress the change of the thickness is left out. With `fixed` the load keeps its
+direction and $k_p$ is left out; prestressed modes take it unless the option is given. In a thin ring pressed from outside the coefficient of $E' I / R^3$ is 3 with the first (Lévy
+1884; Timoshenko and Gere, *Theory of Elastic Stability*, 7.3) and 4 with the second. The first is found to $-0.19$,
+$-0.048$ and $-0.012$ % for walls of 1/25, 1/50 and 1/100 of the radius (`test_solid_following_pressure.py`).
+
+Euler columns (plane
 stress, P2, $L/h = 50$): fixed–free $-2.8 \times 10^{-4}$ from
 $\pi^2 EI / (4 L^2)$ (shear), pinned–pinned within $3.4 \times 10^{-3}$ of
 $\pi^2 EI / L^2$.
@@ -564,8 +575,8 @@ $$
   with `prestress: previous` (the tangent `K_T(u₀)` as stiffness) or a `buckling` step
   (`K = K_T(0)`, `K_σ = K_T(u₀) − K_T(0)`); see the model file reference.
 - **Not available** (refused with a message): natural modes of a hyperelastic solid
-  without prestress and a follower pressure in an eigenvalue step (non-symmetric
-  tangent). Incompressible materials: see
+  without prestress, and an eigenvalue step with a pressure on a surface with a free edge
+  (non-symmetric tangent). Incompressible materials: see
   the next section.
 
 ### Hyperelastic plane stress (thin plates)
@@ -1039,7 +1050,7 @@ The tests are in `modules/solid/tests/integration/`; all of them also run with
     Saint Venant-Kirchhoff P1); the continuous projection of the same runs overshoots
     both by about 13 % (linear P1: 594 to 3306 Pa for 977 and 2930 Pa).
 - **Buckling, large strains and motion against another program** (`test_solid_open_reference.py`):
-  fourteen cases against NGSolve and exact or published answers, coarse here and refined by hand
+  sixteen cases against NGSolve and exact or published answers, coarse here and refined by hand
   ([README](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/solid_open_reference/README.md)).
 - **Stiffness that follows the temperature** (`test_stiffness_of_temperature.py` in
   `omphys-multiphysics`), $E$ from 200 to 80 GPa and $\nu$ from 0.2 to 0.4 between 300 K and 500 K:

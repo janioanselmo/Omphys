@@ -228,7 +228,8 @@ part with NGSolve alone. NGSolve differentiates an energy, keeps a pressure that
 eigenvalues with a Krylov method of the script and marches with a Runge–Kutta method of order 4, so it shares
 neither weak forms, nor elements, nor schemes with Omphys. No discrepancy. The weekly job solves the first run of ten
 cases again. On the way it showed that a `pressure` in a linear `buckling` step keeps its direction, which
-nothing said: 4 instead of 3 E I / R³ for a pipe pressed from outside (#744).
+nothing said: 4 instead of 3 E I / R³ for a pipe pressed from outside (#744). ADR 0081
+adds the other kind of pressure, and two pipes under it to these cases.
 
 ## Note (2026-12-30): laminar flow in three dimensions (`STABLE_COMPARISONS`)
 

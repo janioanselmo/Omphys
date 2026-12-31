@@ -27,6 +27,7 @@ physics:
   solid:
     type: solid_mechanics
     discretization: {degree: 2}
+    options: {pressure_direction: fixed}
     boundary_conditions:
       - {type: prescribed_displacement, boundaries: cut_x, displacement_x: 0 m}
       - {type: prescribed_displacement, boundaries: cut_y, displacement_y: 0 m}
