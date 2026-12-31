@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-31
+
+Only corrections of results. Who has small fields, monolithic groups or data that change in time should update.
+
+### Fixed
+
+- **Small fields were wrong with `linear_solver: iterative`, without a warning (0.1.0 to 1.6.0).** The solver stopped at an
+  absolute 1e-10 in the unit of the field: a steel beam of 10 x 2 mm under 10 Pa was 30 % off, and coupled species at
+  1 mol/m³ were wrong or failed. In a monolithic group the check of each physics had the same floor, with the direct solver
+  too: 1 nV across a heated body was not solved. Without `absolute_tolerance` neither has a floor now. Ordinary problems take
+  a few more iterations (ADR 0029).
+- **Adaptive time steps end where the data bend or jump in time** (tables, `if`, `abs`, `min`, `max`), at most 200 times for
+  each value: a pulse shorter than the step was lost, with no message. Fixed steps do not move, and `omphys validate` and
+  `omphys run` now warn when they miss a stretch of the data or count it more than once. A note tells when the clock of a
+  transient step starts again. Adaptive results of models with such data change (ADR 0023).
+- Adaptive steps grow again after a small step late in the span. The rounding of the time made the controller take such a step
+  for one cut to land on an output instant, and it stayed that small to the end: a slow run, with no message (ADR 0023).
+- An adaptive step is never shorter than the digits of the time can tell (8 units in the last one). The error of a run that
+  stops at `min_step` says where that limit comes from and, when the error estimate is the cause, what to look for.
+- A property given by a table of about 200 points or more no longer fails; values and derivatives are the same.
+- A field whose data go back to zero, such as the potential after a voltage pulse, no longer stops the run with a failed line
+  search.
+
 ## [1.6.0] - 2026-12-31
 
 ### Added
@@ -2096,7 +2119,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/janioanselmo/Omphys/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/janioanselmo/Omphys/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/janioanselmo/Omphys/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/janioanselmo/Omphys/compare/v1.3.1...v1.4.0
