@@ -177,7 +177,7 @@ mesh:
     "selector that is not a length": (
         BREP + BOXES + "    boundaries:\n      hot: {line: {x: 7 s}}  # <-\n",
         "geometry.source.boundaries.hot.line.x",
-        "must have",
+        "expected a length with its unit",
     ),
     "CAD face in two regions": (
         BREP
@@ -196,14 +196,16 @@ mesh:
         "no physical group third",
     ),
 }
+STL_FACE = "    boundaries: {hot: {plane: {x: 0 m}}}\n"
 SOLID_CASES = {
     "open STL file": (
-        "  source:\n    cad:\n      - body.stl\n      - open.stl  # <-\n    unit: m\n",
+        "  source:\n    cad:\n      - body.stl\n      - open.stl  # <-\n    unit: m\n" + STL_FACE,
         "geometry.source.cad",
         "is not closed",
     ),
     "malformed STL file": (
-        "  source:\n    cad:\n      - body.stl\n      - broken.stl  # <-\n    unit: m\n",
+        "  source:\n    cad:\n      - body.stl\n      - broken.stl  # <-\n    unit: m\n"
+        + STL_FACE,
         "geometry.source.cad[1]",
         "",
     ),

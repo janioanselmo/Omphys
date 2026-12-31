@@ -40,7 +40,7 @@ from omphys.application.dto.convert import quantity
 from omphys.application.dto.selectors import (
     BoxSelector,
     PlaneSelector,
-    check_selector,
+    check_selectors,
 )
 from omphys.application.ports.documents import Location, dotted
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
@@ -65,6 +65,7 @@ from omphys.infrastructure.gmsh.cad import (
     fragment_entities,
     map_entities,
     map_interfaces,
+    names_of,
 )
 from omphys.infrastructure.gmsh.common import (
     GmshPlan,
@@ -143,13 +144,6 @@ class FreeCadFile:
         )
 
 
-def _names(selector: Selector) -> list[str]:
-    """Labels of a selector; none if it is geometric."""
-    if isinstance(selector, str):
-        return [selector]
-    return selector if isinstance(selector, list) else []
-
-
 def parse_freecad_source(
     model: SimulationModel, source: Mapping[str, Any], base_dir: Path
 ) -> FreeCadFile:
@@ -181,9 +175,7 @@ def parse_freecad_source(
         str(n): spec.regions.get(str(n), str(n)) for n in geometry.region_names
     }
     boundaries: dict[str, Any] = {name: spec.boundaries.get(name, name) for name in outer}
-    for what, selectors in (("boundaries", boundaries), ("interfaces", spec.interfaces)):
-        for name, selector in selectors.items():
-            check_selector(selector, space, (*SOURCE, what, name))
+    check_selectors({"boundaries": boundaries, "interfaces": spec.interfaces}, space)
 
     path = Path(spec.freecad)
     if not path.is_absolute():
@@ -226,7 +218,7 @@ def _shapes(
     for what, selectors in (("boundaries", boundaries), ("interfaces", interfaces)):
         for name, selector in selectors.items():
             where: Location = (*SOURCE, what, name)
-            for label in _names(selector):
+            for label in names_of(selector):
                 try:
                     faces[label] = document.faces(label)
                 except FreeCadError as error:
@@ -319,7 +311,7 @@ def _solids(
     owner: dict[str, str] = {}
     for region, selector in regions.items():
         where: Location = (*SOURCE, "regions", region)
-        for label in _names(selector):
+        for label in names_of(selector):
             try:
                 solids[label] = document.solids(label)
             except FreeCadError as error:

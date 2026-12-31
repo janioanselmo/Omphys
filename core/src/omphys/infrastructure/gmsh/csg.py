@@ -55,6 +55,7 @@ from omphys.application.dto.schema import NameList
 from omphys.application.ports.documents import Location, dotted
 from omphys.application.ports.preview import FaceSides
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
+from omphys.application.use_cases.geometry_extent import Extent
 from omphys.domain.geometry import Contour, Space
 from omphys.domain.model import SimulationModel
 from omphys.infrastructure.gmsh.common import (
@@ -309,6 +310,16 @@ class Shape:
     def dimension(self) -> int:
         """1, 2 or 3."""
         return SHAPE_DIMENSION[self.kind]
+
+    @property
+    def measure(self) -> float:
+        """Length, area or volume of one copy, in m, m^2 or m^3."""
+        if self.size:
+            return math.prod(self.size)
+        if self.kind == "sphere":
+            return 4 / 3 * math.pi * (self.radius**3 - self.inner_radius**3)
+        ring = math.pi * (self.radius**2 - self.inner_radius**2)
+        return ring * self.height if self.kind == "cylinder" else ring / (2 if self.half else 1)
 
     @property
     def sides(self) -> tuple[str, ...]:
@@ -926,6 +937,8 @@ class CsgModel:
     unused : Mapping of str to Shape, optional
         The shapes that no region uses, by name; not in ``shapes``. They are not built for a
         run; the preview shows them apart (ADR 0066).
+    measure : float, optional
+        Length, area or volume of all the regions, in m, m^2 or m^3, when it is known.
     """
 
     space: Space
@@ -934,6 +947,39 @@ class CsgModel:
     boundaries: Mapping[str, tuple[tuple[str, str], ...]]
     source: str = "csg"
     unused: Mapping[str, AnyShape] = field(default_factory=dict)
+    measure: float | None = None
+
+    @property
+    def extent(self) -> Extent:
+        """Where the regions lie: a box that has them all, larger than needed after a cut."""
+        boxes: dict[str, Box] = {}
+        for name, copy in placed(self.shapes).items():
+            shape = name.partition("[")[0]
+            around = _around([copy.side_box(side) for side in self.shapes[shape].sides])
+            boxes[shape] = _around([boxes[shape], around]) if shape in boxes else around
+        low, high = _around([_box_of(e, boxes) for e in self.regions.values()])
+        n = self.space.dimension
+        return Extent(tuple(low[:n]), tuple(high[:n]), self.measure)
+
+
+type Box = tuple[list[float], list[float]]
+"""Lowest and highest corner, in m."""
+
+
+def _around(boxes: Sequence[Box]) -> Box:
+    """Return the box that has all of some boxes."""
+    lows, highs = zip(*boxes, strict=True)
+    return [min(x) for x in zip(*lows, strict=True)], [max(x) for x in zip(*highs, strict=True)]
+
+
+def _box_of(expression: Expression, boxes: Mapping[str, Box]) -> Box:
+    """Return a box that has the whole of an expression."""
+    if isinstance(expression, str):
+        return boxes[expression]
+    operation, operands = expression
+    if operation == "union":
+        return _around([_box_of(operand, boxes) for operand in operands])
+    return _box_of(operands[0], boxes)  # a cut or a common part is inside its first operand
 
 
 _SINGULAR = {"regions": "region", "boundaries": "outer boundary"}
@@ -1157,6 +1203,7 @@ def csg_plan(model: SimulationModel, csg: CsgModel) -> GmshPlan:
         build,
         faces=faces if csg.source == "csg" else None,
         unused={name: shape.add for name, shape in csg.unused.items()},
+        extent=csg.extent,
     )
 
 
