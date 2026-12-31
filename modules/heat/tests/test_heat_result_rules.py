@@ -32,6 +32,7 @@ def _report(
     *conditions: dict[str, Any],
     sources: tuple[dict[str, Any], ...] = (),
     step: dict[str, Any] = STEADY,
+    antiperiodic: bool = False,
     **physics: Any,
 ) -> Any:
     data = {
@@ -62,6 +63,9 @@ def _report(
         },
         "studies": {"main": {"steps": [step]}},
     }
+    if antiperiodic:
+        sides = {"source": "left", "target": "right", "translation": ["1 m"]}
+        data["constraints"] = {"flip": {"type": "periodic", "antiperiodic": True, **sides}}
     path = tmp_path / "model.yaml"
     path.write_text(json.dumps(data), encoding="utf-8")
     report = validate(path)
@@ -109,6 +113,12 @@ def test_a_result_below_zero(tmp_path: Path) -> None:
     assert "goes down to -700 K, below absolute zero" in _said(report, -700.0, LOW)
     assert _said(report, 5.0, LOW) == ""
     assert _said(report, -1e-10, 300.0) == ""  # the round-off of a body at 0 K
+
+
+def test_a_difference_of_temperature_has_no_absolute_zero(tmp_path: Path) -> None:
+    source = {"type": "heat_source", "power_density": "1 W/m^3"}
+    report = _report(tmp_path, sources=(source,), antiperiodic=True)
+    assert _said(report, -5.0, 5.0) == ""
 
 
 def test_a_field_out_of_its_data(tmp_path: Path) -> None:

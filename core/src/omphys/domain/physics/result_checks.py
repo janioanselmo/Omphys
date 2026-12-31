@@ -111,8 +111,14 @@ def _unit_of(setup: PhysicsSetup, item: SetupValue) -> str | None:
 def below_absolute_zero(
     model: SimulationModel, setup: PhysicsSetup, step: Step, solved: SolvedField
 ) -> Iterator[str]:
-    """Say that a computed temperature is below absolute zero (a :data:`ResultRule`)."""
-    del model, step
+    """Say that a computed temperature is below absolute zero (a :data:`ResultRule`).
+
+    Not with a periodic condition of the opposite sign, which has a meaning only for a
+    difference of temperature.
+    """
+    del step
+    if _changes_sign(model, setup):
+        return
     if setup.interface.variable(solved.name).unit != KELVIN:
         return
     if solved.minimum < -ZERO_MARGIN * (solved.maximum - solved.minimum):
@@ -182,7 +188,7 @@ def outside_the_data(
         if (
             model.co_simulation is not None
             or tuple(model.couplings_into(label))
-            or any(c.antiperiodic for c in model.constraints_of(label))
+            or _changes_sign(model, setup)
         ):
             return None
         found = [solved.start] if isinstance(step, Transient) else []
@@ -205,6 +211,11 @@ def outside_the_data(
         return min(low for low, _ in found), max(high for _, high in found)
 
     return rule
+
+
+def _changes_sign(model: SimulationModel, setup: PhysicsSetup) -> bool:
+    """Whether a periodic condition repeats the field of the setup with the opposite sign."""
+    return any(c.antiperiodic for c in model.constraints_of(str(setup.label)))
 
 
 def _all_zero(parameters: Parameters) -> bool:

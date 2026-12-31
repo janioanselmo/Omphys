@@ -74,7 +74,7 @@ core and know only units and equations.
 | Rule | Physics | Says something when | Why this limit |
 | --- | --- | --- | --- |
 | Absolute zero, given (`validate`) | heat, bioheat, reference temperature of the thermal expansion | a constant or a table goes below 0 K | no margin needed |
-| Absolute zero, computed | heat, bioheat | below 0 K by 0.1 % of the range | the margin is round-off |
+| Absolute zero, computed | heat, bioheat | below 0 K by 0.1 % of the range | the margin is round-off; silent for a difference of temperature (a periodic condition with the opposite sign) |
 | Out of its data | heat, species | 5 % of the range of its data, with no source, flux or coupling | P2 elements that resolve a shock pass it by 1 to 2 % |
 | Reynolds number | laminar flow with inertia | above 2300, where at least half of the outer surface is a wall | the usual limit of a pipe, on the mean speed and the hydraulic diameter $4V/S$; lowest density and highest viscosity |
 | Large displacement | `linear_elastic` | the displacement varies by 10 % of the longest side | the tip of a cantilever is then off by less than 1 % |
