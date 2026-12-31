@@ -15,6 +15,7 @@ from omphys.interfaces.api import mesh_quality
 
 pytestmark = pytest.mark.integration
 
+pytest.importorskip("dolfinx")  # where Gmsh has the libraries it needs
 pytest.importorskip("gmsh")
 
 TEMPLATE = """\
