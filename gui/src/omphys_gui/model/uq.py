@@ -141,7 +141,9 @@ def open_study(path: str | Path, model: Path | None) -> ModelDocument:
         raise DocumentError(tr("{0} is not UTF-8 text: {1}").format(path, error)) from error
     if document.syntax_problem is not None:
         problem = document.syntax_problem
-        raise DocumentError(tr("{0}, line {1}: {2}").format(path, problem.line, problem.message))
+        raise DocumentError(
+            tr("{0}, line {1}: {2}").format(path, problem.line, in_language(problem.message))
+        )
     if document.value(("uq_version",)) is None:
         raise DocumentError(
             tr("{0} is not a sensitivity study: it has no uq_version").format(path)

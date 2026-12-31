@@ -50,9 +50,9 @@ MEGABYTES = 1500
 START_SECONDS = 180.0
 """The most that the process may take to start: it reads every module."""
 
-WAITING = ("document.py:",)
-"""Where in the window a known failure is: the reader of the editor lets errors that are not of
-YAML through. They are counted, not reported; empty this when the ticket closes."""
+WAITING: tuple[str, ...] = ()
+"""Where in the window a known failure is (``document.py:``), while its ticket is open: it is
+counted, not reported."""
 
 _PYTHON = re.compile(
     r"Traceback|object at 0x|NoneType|<class |<function |\bunhashable\b|has no attribute"
@@ -474,7 +474,6 @@ def check_file(path: Path) -> list[Failure]:
     before = path.read_bytes()
     lines = len(re.split(rb"\r\n|\r|\n|\xc2\x85|\xe2\x80[\xa8\xa9]", before))
     failures: list[Failure] = []
-    too_deep = False
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         try:
@@ -483,7 +482,6 @@ def check_file(path: Path) -> list[Failure]:
                 failures.append(Failure("validate", "not valid, and no problem", ""))
             told = (*report.problems, *report.warnings)
             failures.extend(_message_failures("validate", told, lines))
-            too_deep = any("inside one another" in p.message for p in report.problems)
         except Exception as error:  # noqa: BLE001 (this is what is looked for)
             failures.append(_raised("validate", error))
         try:
@@ -492,15 +490,14 @@ def check_file(path: Path) -> list[Failure]:
                 failures.append(Failure("migrate", "a current file was written", ""))
         except Exception as error:  # noqa: BLE001
             failures.append(_raised("migrate", error))
-        if not too_deep:  # see WAITING: the window takes many seconds to give up
-            failures.extend(_window_failures(path))
+        failures.extend(_window_failures(path, lines))
     if path.read_bytes() != before:
         failures.append(Failure("file", "the file was changed", ""))
         path.write_bytes(before)
     return failures
 
 
-def _window_failures(path: Path) -> Iterator[Failure]:
+def _window_failures(path: Path, lines: int) -> Iterator[Failure]:
     """Open the file as the window does, without a window, if the window is installed."""
     try:
         from omphys_gui.model.document import ModelDocument
@@ -518,6 +515,9 @@ def _window_failures(path: Path) -> Iterator[Failure]:
         if document.data is not None:
             _ = document.title
             outline(document.data)
+            document.comments_at_risk()
+        if document.syntax_problem is not None:
+            yield from _message_failures("window", [document.syntax_problem], lines)
     except Exception as error:  # noqa: BLE001
         yield _raised("window", error)
 
@@ -528,14 +528,14 @@ class Bench:
     def __init__(self, folder: Path) -> None:
         self._folder = folder
 
-    def check(self, case: Case) -> list[Failure]:
-        """Write the file of a case beside the files its example needs, and check it."""
+    def write(self, case: Case) -> Path:
+        """Write the file of a case beside the files its example needs."""
         folder = self._folder / case.example
         if not folder.exists():
             shutil.copytree(EXAMPLES / case.example, folder)
         path = folder / "model.yaml"
         path.write_bytes(case.content()[0])
-        return check_file(path)
+        return path
 
 
 # ------------------------------------------------------------------------------ the process
@@ -554,9 +554,10 @@ def _work(folder: Path) -> None:
     for line in sys.stdin:
         asked = json.loads(line)
         case = Case(asked["example"], asked["seed"], tuple(asked["without"]))
+        path = bench.write(case)  # spoiling a file may take seconds, which do not count
         say(start=True)
         start = time.perf_counter()
-        failures = bench.check(case)
+        failures = check_file(path)
         seconds = time.perf_counter() - start
         say(seconds=seconds, failures=[asdict(f) for f in failures])
 
