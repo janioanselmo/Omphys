@@ -9,10 +9,12 @@ each physics reads and the shapes of
 `geometry.source`, so an editor also completes and checks those keys. Omphys keywords
 (`x-omphys-unit`, `x-omphys-dimension`, `x-omphys-varies-in`, `x-omphys-picks`, `x-omphys-advanced`,
 `x-omphys-title`, `x-omphys-titles`, `x-omphys-areas`, `x-omphys-synonyms`,
-`x-omphys-placement`, `x-omphys-needed-by`, `x-omphys-primitives`,
+`x-omphys-placement`, `x-omphys-symbol`, `x-omphys-needed-by`, `x-omphys-primitives`,
 `x-omphys-boundary-flows`, `x-omphys-read-flags`, `x-omphys-flux-forms`, bounds) carry what JSON
 Schema cannot; they are
-generated from the modules (`omphys.application.dto.complete_schema`).
+generated from the modules (`omphys.application.dto.complete_schema`). `x-omphys-symbol`, on a boundary
+condition, is the symbol a drawing of the model shows where it is (`fixed`, `force`, `temperature`...);
+without it, the symbol is that of `x-omphys-kind`.
 
 Physical values are text with a unit (`"5 mm"`, `"25 W/(m^2*K)"`, `"37 degC"`);
 a bare number is dimensionless. A lone `degC` is an absolute temperature.

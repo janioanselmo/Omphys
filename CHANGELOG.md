@@ -6,6 +6,48 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- GUI: *New here? Start with three questions*, on the start page: what to calculate (how hot a part gets, how much it bends,
+  how much current it carries), its shape (bar, rod or pipe) and its material make a complete model, ready to run, with its
+  sizes and loads as named parameters.
+- GUI: a run without a material opens the library, with only the materials that the model can have, and goes on after the
+  choice. An example says that it is complete, with the button that runs it, and the *Mesh* step says that the mesh is made by
+  itself.
+- GUI: the geometry view shows where the conditions are, with a symbol, a colour and, for a force, a pressure or a velocity,
+  arrows in the direction they act. One click hides them.
+- GUI: a right-click on a face or a region of the geometry (or the menu key on its name in the list) adds the conditions and
+  sources that fit there, or edits those there are. A face without a name gets one on the way.
+- GUI: a click on the picture of a result reads the value there, from the shape functions of the element and not from the
+  colour; the place can be typed too. *Largest and smallest* marks where they are (#733).
+- GUI: *Check mesh...* runs the same model again on a finer mesh and says how much each number changed. It never says that a
+  result is right (ADR 0078, #731).
+- GUI: a model with changes not saved comes back after a crash: the next start offers to recover it. The copy stays on the
+  computer, away from the user's file (#729).
+- GUI: *Export...* writes the picture shown or the animation, plain or for a presentation, horizontal, square or vertical.
+  The shade of a presentation only darkens the colours, and the bar shows by how much (#756).
+- GUI: the whole body of an axisymmetric result, cut open; slow motion for a mode shape; a camera that goes around a solid;
+  round numbers on the colour bar of a saved picture, with the true least and largest value (#758).
+- GUI: a saved view keeps the speed of its animation, `pictures_per_second` (ADR 0082, #753).
+- Example `bio/electroporation_tumor`, also in the gallery: a tumor under the skin between two plates, in 3D, with four
+  tissues whose conductivities rise with the field, next to a published curve.
+- Modules can declare the `symbol` of a boundary condition (`x-omphys-symbol` in the schema), and `api.constant_in` reads a
+  constant value of a model file in a unit.
+
+### Changed
+
+- GUI: the page of the results has two rows of controls in place of five, with groups that open one at a time, so the picture
+  is larger (#743).
+- GUI: a flat geometry is framed with room round it for the symbols.
+
+### Fixed
+
+- GUI: a library material whose property changes with a quantity that the model does not calculate (AISI 1020 steel, Inconel
+  625 and 718, alumina 99.5 %) was reported as missing a value. The message now says why, and what to do.
+- GUI: a solid coloured by a field that jumps between cells no longer has the lines of its mesh drawn over it.
+- GUI: a cut written by hand in a saved view is drawn exactly where the file says; it was rounded to 1 % (#753).
+- GUI: a check of the mesh that is killed leaves no copy of the model behind (#753).
+
 ## [1.6.0] - 2026-12-31
 
 ### Added
