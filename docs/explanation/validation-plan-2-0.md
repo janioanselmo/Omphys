@@ -178,7 +178,7 @@ A run may end in two ways: a right result, or a message that says what to change
 | B7 | Newton's method does not accept a bad solution in silence | CI | Residual relative to its start above the tolerance on exit: always a note | The rule and the steep cases (gap 2) |
 | B8 | A cancelled or killed run is told apart from a finished one | CI | Stopped at 10 instants, 1 and 2 processes: no process left, the manifest does not say "ok", the next run works, the files written are readable | The runner has tests of stopping; the state of the results has not |
 | B9 | A full disk, a folder without permission, a path with accents and 260 characters | CI | A message with the folder; no damaged file that looks complete; the model untouched | The engine side |
-| B10 | Too large a model is refused before the PC stops | CI | The estimate of the mesh and the memory is told before meshing | `omphys run` does not estimate |
+| B10 | Too large a model is refused before the PC stops | CI | The estimate of the mesh and the memory is told before meshing | `omphys run` warns above one million cells since #776 (after this measurement); it says nothing of the memory and refuses nothing |
 
 ### 3. Processes and reproducibility
 
