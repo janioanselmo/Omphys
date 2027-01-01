@@ -202,13 +202,13 @@ jobs:
           ignored=()
           for file in $WITHOUT; do ignored+=("--ignore=$file"); done
           if [ -n "$FOLDERS" ]; then
-            python -m pytest -m integration -q --durations=0 --durations-min=0.05 $FOLDERS "${ignored[@]}"
+            python -m pytest -m integration -q --durations=20 $FOLDERS "${ignored[@]}"
           else
             for dir in $ELSEWHERE; do
               test -d "$dir" || { echo "::error::$dir does not exist"; exit 1; }
               ignored+=("--ignore=$dir")
             done
-            python -m pytest -m integration -q --durations=0 --durations-min=0.05 "${ignored[@]}"
+            python -m pytest -m integration -q --durations=20 "${ignored[@]}"
           fi
       - name: Integration tests with MPI (2 processes)
         # One mpirun per test folder: in a single run of ~880 tests both processes aborted inside
@@ -235,7 +235,7 @@ jobs:
           for dir in "${chosen[@]}"; do
             echo "::group::mpirun -n 2 pytest $dir"
             timeout --kill-after=30 1500 mpirun -n 2 python -m pytest -m integration -q \
-              --durations=0 --durations-min=0.05 -p no:cacheprovider -o faulthandler_timeout=300 $dir "${ignored[@]}"
+              -p no:cacheprovider -o faulthandler_timeout=300 $dir "${ignored[@]}"
             rc=$?
             echo "::endgroup::"
             if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then
