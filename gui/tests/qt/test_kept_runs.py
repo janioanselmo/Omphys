@@ -228,3 +228,20 @@ def test_an_engine_that_writes_elsewhere(
     assert window.last_outcome is not None and window.last_outcome.ok
     assert window.results_view.results is not None
     qtbot.waitUntil(lambda: [f.name for f in results.iterdir()] == ["heated_plate"])
+
+
+def test_the_window_is_told_of_the_end_when_the_folders_fail(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(self: RunFolders, run: object) -> Path:
+        raise RuntimeError("not foreseen")
+
+    monkeypatch.setattr(RunFolders, "finish", fail)
+    monkeypatch.setattr("threading.excepthook", lambda _: None)
+    keeper = RunKeeper()
+    asked = keeper.begin(tmp_path, "fin", "name: fin")
+    assert asked is not None
+    (tmp_path / asked / "manifest.json").write_text("{}", encoding="utf-8")
+    with qtbot.waitSignal(keeper.placed, timeout=5000) as told:
+        assert keeper.end(well=True)
+    assert told.args == [tmp_path / asked]

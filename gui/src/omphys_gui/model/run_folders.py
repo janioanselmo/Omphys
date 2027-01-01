@@ -48,6 +48,9 @@ RESULTS = "results"
 ABANDONED_S = 86400.0
 """An engine may outlive its window: a run without an end is removed only after so long."""
 
+_PLAIN_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
+"""The names that the engine takes: with another, the folder could be outside the results."""
+
 _ROOM = 2
 """Free space asked for, in times the size of the latest run."""
 
@@ -175,6 +178,8 @@ class RunFolders:
         Without room for one more run beside the latest and the one before, the one before goes:
         :meth:`recover` removes it. This only changes names and is quick.
         """
+        if _PLAIN_NAME.fullmatch(self.model) is None:  # the engine will refuse it, by its line
+            return NotKept.CANNOT
         try:
             if _is_link(self.now):
                 return NotKept.LINK
@@ -267,7 +272,8 @@ class RunFolders:
         now = _started(self.now)
         for folder in self._ours("previous"):
             record = read_record(folder)
-            assert record is not None
+            if record is None:  # another window has just changed it
+                continue
             if now and record.followed_by == now and _started(folder) == record.started:
                 return folder
         return None
@@ -464,7 +470,8 @@ class RunFolders:
             return True
         for old in self._ours("previous"):
             record = read_record(old)
-            assert record is not None
+            if record is None:  # another window has just changed it
+                continue
             size = _size(old)
             aside = self._free("replaced")
             _write(old, replace(record, state=State.LEAVING, keep=False))
