@@ -166,6 +166,11 @@ those of a release, `sign_release.py publish 2.0.0rc1` included. What is differe
 Who has the candidate is offered 2.0.0 when it is out, by the button too: it comes after every `2.0.0rcN`. The next
 candidate is installed by hand.
 
+A candidate goes beside the final version, and does not offer by itself to remove it, neither the interface nor the
+engine; *Help → Remove older versions...* still does, and 2.0.0 offers it again. Who runs `Install-Omphys.ps1` of a
+candidate by hand adds `-KeepOld`: without it, the script asks, and then removes the older engines. The shortcut
+*Omphys* opens the version installed last, and goes back to the final version when the candidate is removed.
+
 ### What a new major version must still do
 
 In an update the **old** version runs the new one, and what it runs was already published:

@@ -19,6 +19,7 @@ from omphys_gui.update.install_files import DownloadError
 from omphys_gui.update.install_record import Phase
 from omphys_gui.update.old_versions import Kept
 
+from . import update_world
 from .update_world import COPIES_FROM_WSL, NEW, NEW_ENGINE, OLD, PowerCut, PowerCutError, World
 
 BEFORE = (["omphys-gui-1.4.0"], ["Omphys", "Ubuntu-24.04"], "Omphys")
@@ -64,6 +65,35 @@ def test_the_new_version_takes_over_and_then_removes_the_old_one(world: World) -
     world.check("at the end")
     assert world.start(NEW) == Outcome(Result.NOTHING)
     assert {path.name for path in world.place.updates.iterdir()} == {install_record.LOCK}
+
+
+def test_from_a_candidate_to_its_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The candidate goes, as any version that an update leaves; the 1.x beside it is offered."""
+    monkeypatch.setattr(update_world, "OLD", "2.0.0rc1")
+    monkeypatch.setattr(update_world, "NEW", "2.0.0")
+    world = World(tmp_path / "pc").make()
+    monkeypatch.setattr(install_files, "_bring", world.bring)
+    world._interface(world.folder("1.7.0"), "1.7.0")
+    world._distribution("Omphys-1.7.0", "1.7.0")
+    world.shortcut.write_text(str(world.folder("2.0.0rc1")), encoding="utf-8")
+    world.place.engines.mkdir(parents=True, exist_ok=True)
+    record = {"distribution": "Omphys-1.7.0", "version": "1.7.0", "state": "ready"}
+    (world.place.engines / "Omphys-1.7.0.json").write_text(json.dumps(record), encoding="utf-8")
+
+    assert world.install() == Outcome(Result.OPENED, folder=world.folder("2.0.0"))
+    assert world.start("2.0.0").result is Result.DONE
+    assert world.state() == (
+        ["omphys-gui-1.7.0", "omphys-gui-2.0.0"],
+        ["Omphys-1.7.0", "Omphys-2.0.0", "Ubuntu-24.04"],
+        "Omphys-2.0.0",
+    )
+    world.check("at the end")
+    here = world.folder("2.0.0")
+    assert Path(world.shortcut.read_text(encoding="utf-8")) == here
+    left = old.old_interfaces(world.interfaces(), "2.0.0", here)
+    assert [item.version for item in left] == ["1.7.0"]
+    engines = old.old_engines(world.wsl, world.place.engines, "Omphys-2.0.0", "2.0.0")
+    assert engines == (old.Engine("Omphys-1.7.0", "1.7.0"),)
 
 
 def test_the_steps_and_the_bytes_are_told(world: World) -> None:

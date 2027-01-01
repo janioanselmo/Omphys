@@ -31,6 +31,8 @@ def _own_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         old_versions, "QSettings", lambda: QSettings(file, QSettings.Format.IniFormat)
     )
+    # Whatever the version of this source is, which may be a candidate.
+    monkeypatch.setattr(old_versions, "__version__", "1.7.0")
 
 
 def test_it_removes_what_is_ticked_and_says_what_happened(qtbot: QtBot) -> None:
@@ -95,6 +97,48 @@ def test_at_the_start_it_is_offered_once(qtbot: QtBot) -> None:
     offer_at_start(window, EngineSettings(), does)
     qtbot.wait(300)
     assert dialogs() == []
+
+
+def test_a_candidate_offers_nothing_and_its_release_does(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Neither the interface nor the engine; what the candidate did not ask is not "kept"."""
+    window = QWidget()
+    qtbot.addWidget(window)
+    looked: list[str] = []
+    said: list[str] = []
+
+    def find(**_: object) -> tuple[Interface | Engine, ...]:
+        looked.append(old_versions.__version__)
+        return FOUND
+
+    does = Actions(find, Removal)
+    monkeypatch.setattr(old_versions, "__version__", "2.0.0rc1")
+    offer_at_start(window, EngineSettings(), does, lambda: said.append("now"))
+    assert said == ["now"]
+    qtbot.wait(200)
+    assert not looked and not window.findChildren(OldVersionsDialog)
+    assert old_versions._kept() == set()
+
+    monkeypatch.setattr(old_versions, "__version__", "2.0.0")
+    offer_at_start(window, EngineSettings(), does)
+    qtbot.waitUntil(lambda: bool(window.findChildren(OldVersionsDialog)))
+    assert looked == ["2.0.0"]
+    assert window.findChildren(OldVersionsDialog)[0].list.count() == 2
+
+
+def test_the_menu_of_a_candidate_still_finds_the_older_versions(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    final = Interface("1.7.0", Path("C:/omphys-gui-1.7.0"))
+    monkeypatch.setattr(old_versions, "__version__", "2.0.0rc1")
+    monkeypatch.setattr(old_versions.old, "interfaces", lambda: (final,))
+    monkeypatch.setattr(old_versions.old, "old_engines", lambda *_: (Engine("Omphys", "1.7.0"),))
+    window = QWidget()
+    qtbot.addWidget(window)
+    dialog = old_versions.show(window, EngineSettings())
+    qtbot.waitUntil(lambda: dialog.list.count() == 2)
+    assert "1.7.0" in dialog.list.item(0).text()
 
 
 @pytest.mark.parametrize("found", [(), FOUND, OSError("no registry")])
