@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from omphys_gui.view3d.named import Held, NamedNodes
 from omphys_gui.view3d.reading import NEAR, SAME
 
 Point = tuple[float, float, float]
@@ -36,6 +37,11 @@ class Place:
         The boundaries that hold all the places that have it.
     element : bool, optional
         Whether it is the value of an element, whose centre is the point.
+    region : str, optional
+        The region, of several, that alone holds all the places that have it. Not where it meets
+        another, nor where a boundary tells more.
+    filled : bool, optional
+        Whether all of that region has it, and no other place.
     """
 
     point: Point
@@ -44,6 +50,8 @@ class Place:
     over: tuple[str, ...] = ()
     on: tuple[str, ...] = ()
     element: bool = False
+    region: str = ""
+    filled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +79,7 @@ def find_ends(
     component: int | None,
     *,
     sides: Mapping[str, Sequence[str]] | None = None,
+    named: NamedNodes | None = None,
     bounds: Sequence[float] | None = None,
     size_only: bool = False,
 ) -> Ends | None:
@@ -87,6 +96,10 @@ def find_ends(
     sides : mapping, optional
         The sides (``xmin``) of the box around the geometry that each boundary is made of
         (:meth:`~omphys_gui.model.results.RunResults.plain_sides`).
+    named : NamedNodes, optional
+        The nodes of the boundaries and regions, where the run says them
+        (:func:`~omphys_gui.view3d.named.named_nodes`): for the boundaries that are not such
+        sides, and for the regions.
     bounds : sequence of float, optional
         Of the whole geometry, where a section leaves a part of it: no boundary is then said to
         have a value all over.
@@ -120,7 +133,20 @@ def find_ends(
     whole = bounds is None
     limits = shown.bounds if bounds is None else bounds
     near = NEAR * max(limits[2 * axis + 1] - limits[2 * axis] for axis in range(3))
-    on = {} if element else _on_boundaries(places, sides or {}, limits, near)
+    on: dict[str, Held] = {}
+    regions: dict[str, Held] = {}
+    if element:
+        if named is not None:
+            regions = _of_cells(named.regions(shown.points, near), shown)
+    else:
+        if named is not None:
+            on = named.boundaries(shown.points, near)
+            regions = named.regions(shown.points, near)
+        if gaps:
+            on = {name: Held(held.here[known], held.whole) for name, held in on.items()}
+        on |= _on_sides(places, sides or {}, limits, near)
+    if gaps:
+        regions = {name: Held(held.here[known], held.whole) for name, held in regions.items()}
 
     def place(at: int, value: float) -> Place:
         x, y, z = places[at].tolist()
@@ -128,27 +154,62 @@ def find_ends(
         several = bool((np.linalg.norm(places[have] - places[at], axis=1) > near).any())
         over: tuple[str, ...] = ()
         if several and whole and not gaps:
-            full = [name for name, held in on.items() if held.any() and have[held].all()]
-            if full and np.logical_or.reduce([on[name] for name in full])[have].all():
+            full = [
+                name
+                for name, held in on.items()
+                if held.whole and held.here.any() and have[held.here].all()
+            ]
+            if full and np.logical_or.reduce([on[name].here for name in full])[have].all():
                 over = tuple(full)
-        holding = tuple(name for name, held in on.items() if held[have].all())
-        return Place((x, y, z), several, over=over, on=holding, element=element)
+        holding = tuple(name for name, held in on.items() if held.here[have].all())
+        region, filled = "", False
+        if not over and not holding:
+            touched = [name for name, held in regions.items() if held.here[have].any()]
+            inside = [name for name in touched if regions[name].here[have].all()]
+            full = [n for n in inside if regions[n].whole and have[regions[n].here].all()]
+            if several and whole and not gaps and len(full) == 1:
+                region, filled = full[0], True
+            elif len(touched) == 1 and inside:
+                region = inside[0]
+        return Place(
+            (x, y, z),
+            several,
+            over=over,
+            on=holding,
+            element=element,
+            region=region,
+            filled=filled,
+        )
 
     lowest = place(int(data.argmin()), low)
     return Ends(low, high, lowest, place(int(data.argmax()), high), gaps)
 
 
-def _on_boundaries(
+def _on_sides(
     places: Any, sides: Mapping[str, Sequence[str]], bounds: Sequence[float], near: float
-) -> dict[str, Any]:
-    """Return, for each boundary, which of some places are on it."""
+) -> dict[str, Held]:
+    """Return, for each boundary made of sides of the box, which of some places are on it."""
     import numpy as np
 
     found = {}
     for name, own in sides.items():
-        held = np.zeros(len(places), dtype=bool)
+        here = np.zeros(len(places), dtype=bool)
         for side in own:
             axis = "xyz".index(side[0])
-            held |= np.abs(places[:, axis] - bounds[2 * axis + (side[1:] == "max")]) <= near
-        found[name] = held
+            here |= np.abs(places[:, axis] - bounds[2 * axis + (side[1:] == "max")]) <= near
+        found[name] = Held(here, True)
     return found
+
+
+def _of_cells(regions: Mapping[str, Held], shown: Any) -> dict[str, Held]:
+    """Return which cells each region has: those with all their nodes in it."""
+    import numpy as np
+
+    if not regions or not hasattr(shown, "cell_connectivity"):  # a slice has no nodes of the mesh
+        return {}
+    nodes = np.asarray(shown.cell_connectivity)
+    starts = np.asarray(shown.GetCells().GetOffsetsArray())[:-1]
+    return {
+        name: Held(np.logical_and.reduceat(held.here[nodes], starts), held.whole)
+        for name, held in regions.items()
+    }

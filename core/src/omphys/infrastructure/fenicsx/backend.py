@@ -28,6 +28,7 @@ from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel, SolvePlan
 from omphys.domain.physics import FieldRank, PhysicsSetup
+from omphys.domain.results import OutputFormat
 from omphys.domain.shared import Quantity
 from omphys.domain.study import (
     EigenStep,
@@ -100,6 +101,7 @@ from omphys.infrastructure.fenicsx.krylov import prepare_linear_solver
 from omphys.infrastructure.fenicsx.level_support import Block, require_level
 from omphys.infrastructure.fenicsx.matrices import MatrixReport, matrix_entry, write_matrix
 from omphys.infrastructure.fenicsx.mixed import FieldView, carry
+from omphys.infrastructure.fenicsx.named_places import write_named_places
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace, near_nullspace
 from omphys.infrastructure.fenicsx.nonlinear import (
     STATIONARY_ADVICE,
@@ -942,6 +944,11 @@ class FenicsxSolverBackend:
         notes.extend(events.warned())
         if notes:
             info["notes"] = notes
+        names: dict[str, Any] = {}
+        if OutputFormat.VTK in model.output.formats:
+            names = write_named_places(mesh, output_dir, str(model.name))
+            if names:
+                files.append(Path(names["file"]))
         return SolveResult(
             tuple(files),
             tuple(fields),
@@ -952,6 +959,7 @@ class FenicsxSolverBackend:
             tuple(modes),
             tuple(regions),
             tuple(histories),
+            names=names,
         )
 
     def _solve_modes(

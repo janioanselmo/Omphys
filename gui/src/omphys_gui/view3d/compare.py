@@ -16,6 +16,7 @@ from typing import Any
 from omphys_gui.model.language import tr
 from omphys_gui.model.results import Frame, ResultField, ResultsError, RunResults
 from omphys_gui.view3d.ends import Ends, find_ends
+from omphys_gui.view3d.named import named_nodes
 from omphys_gui.view3d.results import (
     DISPLACEMENT,
     Display,
@@ -255,6 +256,7 @@ def _ends(run: RunResults, field: ResultField, mesh: Any, display: Display) -> E
         field.name,
         display.component,
         sides=run.plain_sides(field),
+        named=named_nodes(run),
         bounds=mesh.bounds if cut.plane else None,
         size_only=field.modes,
     )

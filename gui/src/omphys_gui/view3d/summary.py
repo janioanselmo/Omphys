@@ -285,15 +285,23 @@ def place_words(place: Place, bounds: Sequence[float], axes: Sequence[str]) -> s
         return tr("everywhere")
     if place.over:
         return tr("everywhere on {0}").format(", ".join(place.over))
+    if place.filled:
+        return tr("everywhere in {0}").format(place.region)
     if place.several and place.on:
         return tr("in several places on {0}").format(", ".join(place.on))
     point = place_text(place.point, bounds, axes=axes)
+    if place.several and place.region:
+        return tr("in several places in {0}, one at {1}").format(place.region, point)
     if place.several:
         return tr("in several places, one at {0}").format(point)
+    if place.element and place.region:
+        return tr("in the element at {0} (in {1})").format(point, place.region)
     if place.element:
         return tr("in the element at {0}").format(point)
     if place.on:
         return tr("at {0} (on {1})").format(point, ", ".join(place.on))
+    if place.region:
+        return tr("at {0} (in {1})").format(point, place.region)
     return tr("at {0}").format(point)
 
 

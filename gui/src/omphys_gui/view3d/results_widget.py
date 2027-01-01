@@ -66,6 +66,7 @@ from omphys_gui.view3d.canvas import Canvas
 from omphys_gui.view3d.compare_view import Comparison
 from omphys_gui.view3d.ends import Ends, find_ends
 from omphys_gui.view3d.framing import Framing
+from omphys_gui.view3d.named import NamedNodes, named_nodes
 from omphys_gui.view3d.reading import probe_place
 from omphys_gui.view3d.reading_row import Readings
 from omphys_gui.view3d.results import (
@@ -194,8 +195,12 @@ class RangeScan(QObject):
         field: ResultField,
         known: Mapping[Path, Any],
         sides: Mapping[str, tuple[str, ...]],
+        named: NamedNodes | None,
     ) -> None:
-        """Read a field's frames, except those in ``known``; ``sides`` names its boundaries."""
+        """Read a field's frames, except those in ``known``.
+
+        ``sides`` and ``named`` say where its boundaries and regions are.
+        """
         self.stop()
         stop = self._stop = threading.Event()
         number = self._task.number + 1  # the one request() gives
@@ -209,7 +214,7 @@ class RangeScan(QObject):
                 return False
             return True
 
-        self._task.request(lambda: scan_range(field, known, seen, sides))
+        self._task.request(lambda: scan_range(field, known, seen, sides, named))
 
     def stop(self) -> None:
         """Give the reading up, after the frame it is at."""
@@ -1343,7 +1348,12 @@ class ResultsView(QWidget):
         ):
             return
         self._scanning = field.stem
-        self._scan.start(field, dict(self._cache), self.results.plain_sides(field))
+        self._scan.start(
+            field,
+            dict(self._cache),
+            self.results.plain_sides(field),
+            named_nodes(self.results),
+        )
 
     @staticmethod
     def _few_bytes(field: ResultField) -> bool:
@@ -1719,6 +1729,7 @@ class ResultsView(QWidget):
                 field.name,
                 component,
                 sides=self.results.plain_sides(field),
+                named=named_nodes(self.results),
                 bounds=None if cut is None else self.mesh.bounds,
                 size_only=field.modes,
             )
