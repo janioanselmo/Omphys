@@ -1,0 +1,304 @@
+runs:
+  bio.electroporation_needles:
+    model: examples/bio/electroporation_needles/model.yaml
+    numbers: []
+  bio.electroporation_needles.finer:
+    model: examples/bio/electroporation_needles/model.yaml
+    set:
+      fine: 0.10 mm
+      coarse: 1.4 mm
+    numbers: []
+  bio.electroporation_needles.thick:
+    model: examples/bio/electroporation_needles/model.yaml
+    set:
+      needle_radius: 0.7 mm
+    replace:
+      'origin: [2.85 mm,': 'origin: [3.2 mm,'
+    numbers: []
+  bio.electroporation_tumor:
+    model: examples/bio/electroporation_tumor/model.yaml
+    numbers: []
+  bio.electroporation_tumor.conducts_more:
+    model: examples/bio/electroporation_tumor/model.yaml
+    set:
+      tumor_0: 0.9 S/m
+    numbers: []
+  bio.electroporation_tumor.intact:
+    model: examples/bio/electroporation_tumor/model.yaml
+    set:
+      opens: 0
+    numbers: []
+  bio.muscle_slab:
+    model: examples/bio/muscle_slab/model.yaml
+    numbers: []
+  bio.rf_ablation:
+    model: examples/bio/rf_ablation/model.yaml
+    numbers: []
+  bio.rf_ablation.no_refinements:
+    model: examples/bio/rf_ablation/model.yaml
+    replace:
+      ? "  refinements:                       # the current crowds at the two ends\
+        \ of the bare tip\n    at_the_tip: {boundaries: active_tip, size: 0.2 mm}\n"
+      : ''
+    numbers: []
+  electric.busbar:
+    model: examples/electric/busbar/model.yaml
+    numbers: []
+  electric.busbar_joint:
+    model: examples/electric/busbar_joint/model.yaml
+    numbers: []
+  electric.capacitor_fringing:
+    model: examples/electric/capacitor_fringing/model.yaml
+    numbers: []
+  electric.capacitor_fringing.coarse:
+    model: examples/electric/capacitor_fringing/model.yaml
+    replace:
+      'max_size: 0.25 mm': 'max_size: 0.5 mm'
+    numbers: []
+  electric.capacitor_fringing.fine:
+    model: examples/electric/capacitor_fringing/model.yaml
+    replace:
+      'max_size: 0.25 mm': 'max_size: 0.125 mm'
+    numbers: []
+  flow.copper_coil:
+    model: examples/flow/copper_coil/model.yaml
+    numbers: []
+  flow.heated_cavity:
+    model: examples/flow/heated_cavity/model.yaml
+    numbers: []
+  flow.heated_pipe:
+    model: examples/flow/heated_pipe/model.yaml
+    numbers: []
+  flow.lid_driven_cavity:
+    model: examples/flow/lid_driven_cavity/model.yaml
+    numbers: []
+  flow.thermosolutal_cavity:
+    model: examples/flow/thermosolutal_cavity/model.yaml
+    numbers: []
+  flow.vortex_street:
+    model: examples/flow/vortex_street/model.yaml
+    numbers: []
+  multiphysics.battery_discharge:
+    model: examples/multiphysics/battery_discharge/model.yaml
+    numbers: []
+  multiphysics.battery_discharge.cooled:
+    model: examples/multiphysics/battery_discharge/model.yaml
+    set:
+      h: 50 W/(m^2*K)
+    numbers: []
+  multiphysics.battery_discharge.faster:
+    model: examples/multiphysics/battery_discharge/model.yaml
+    set:
+      I: 7.5 A
+    numbers: []
+  multiphysics.battery_discharge.spme:
+    model: examples/multiphysics/battery_discharge/model.yaml
+    replace:
+      'model: DFN': 'model: SPMe'
+    numbers: []
+  multiphysics.exothermic_slab:
+    model: examples/multiphysics/exothermic_slab/model.yaml
+    numbers: []
+  multiphysics.exothermic_slab.coupling:
+    model: examples/multiphysics/exothermic_slab/model_coupling.yaml
+    numbers: []
+  multiphysics.joule_wire:
+    model: examples/multiphysics/joule_wire/model.yaml
+    numbers: []
+  multiphysics.thermal_stress_bar:
+    model: examples/multiphysics/thermal_stress_bar/model.yaml
+    numbers: []
+  multiphysics.thermal_stress_bar.free:
+    model: examples/multiphysics/thermal_stress_bar/model.yaml
+    replace:
+      'prescribed_displacement, boundaries: [left, right]': 'prescribed_displacement,
+        boundaries: left'
+    numbers: []
+  multiphysics.thermal_stress_pipe:
+    model: examples/multiphysics/thermal_stress_pipe/model.yaml
+    numbers: []
+  pde.boundary_layer:
+    model: examples/pde/boundary_layer/model.yaml
+    numbers: []
+  pde.manufactured:
+    model: examples/pde/manufactured/model.yaml
+    numbers: []
+    command: verify
+  rf.waveguide_window:
+    model: examples/rf/waveguide_window/model.yaml
+    numbers: []
+  rf.waveguide_window.sweep:
+    model: examples/rf/waveguide_window/model.yaml
+    command: sweep
+    numbers: []
+  solid.bracket_with_hole:
+    model: examples/solid/bracket_with_hole/model.yaml
+    numbers: []
+  solid.cantilever:
+    model: examples/solid/cantilever/model.yaml
+    numbers: []
+  solid.cantilever.degree_1:
+    model: examples/solid/cantilever/model.yaml
+    replace:
+      ? '    discretization: {degree: 2}
+
+        '
+      : '    discretization: {degree: 1}
+
+        '
+    numbers: []
+  solid.cantilever_modes:
+    model: examples/solid/cantilever_modes/model.yaml
+    numbers: []
+  solid.connecting_rod:
+    model: examples/solid/connecting_rod/model.yaml
+    numbers: []
+  solid.glockenspiel_bar:
+    model: examples/solid/glockenspiel_bar/model.yaml
+    numbers: []
+  solid.glockenspiel_bar.octave:
+    model: examples/solid/glockenspiel_bar/model.yaml
+    set:
+      L: 121.3 mm
+    numbers: []
+  solid.rubber_pad:
+    model: examples/solid/rubber_pad/model.yaml
+    numbers: []
+  solid.tuning_fork:
+    model: examples/solid/tuning_fork/model.yaml
+    numbers: []
+  solid.tuning_fork.fine:
+    model: examples/solid/tuning_fork/model.yaml
+    set:
+      cell: 1.5 mm
+    numbers: []
+  solid.tuning_fork.g:
+    model: examples/solid/tuning_fork/model.yaml
+    set:
+      L: 91.5 mm
+    numbers: []
+  species.consecutive_reactions:
+    model: examples/species/consecutive_reactions/model.yaml
+    numbers: []
+  species.reactive_channel:
+    model: examples/species/reactive_channel/model.yaml
+    numbers: []
+  species.sorption_in_a_slab:
+    model: examples/species/sorption_in_a_slab/model.yaml
+    numbers: []
+  thermal.angle_ply_laminate:
+    model: examples/thermal/angle_ply_laminate/model.yaml
+    numbers: []
+  thermal.angle_ply_laminate.one_way:
+    model: examples/thermal/angle_ply_laminate/model.yaml
+    replace:
+      'e1: [1, -1, 0], e2: [1, 1, 0]': 'e1: [1, 1, 0], e2: [-1, 1, 0]'
+    numbers: []
+  thermal.boiled_egg:
+    model: examples/thermal/boiled_egg/model.yaml
+    numbers: []
+  thermal.circuit_board:
+    model: examples/thermal/circuit_board/model.yaml
+    numbers: []
+  thermal.circuit_board.degree_3:
+    model: examples/thermal/circuit_board/model.yaml
+    replace:
+      'max_size: 0.75 mm': 'max_size: 1.5 mm'
+      'degree: 2': 'degree: 3'
+    numbers: []
+  thermal.circuit_board.mesh_1_0:
+    model: examples/thermal/circuit_board/model.yaml
+    replace:
+      'max_size: 0.75 mm': 'max_size: 1.0 mm'
+    numbers: []
+  thermal.circuit_board.mesh_1_5:
+    model: examples/thermal/circuit_board/model.yaml
+    replace:
+      'max_size: 0.75 mm': 'max_size: 1.5 mm'
+    numbers: []
+  thermal.copper_slab:
+    model: examples/thermal/copper_slab/model.yaml
+    numbers: []
+  thermal.copper_trace:
+    model: examples/thermal/copper_trace/model.yaml
+    numbers: []
+  thermal.cup_of_coffee:
+    model: examples/thermal/cup_of_coffee/model.yaml
+    numbers: []
+  thermal.fin_sweep:
+    model: examples/thermal/fin_sweep/model.yaml
+    numbers: []
+  thermal.fin_sweep.sweep:
+    model: examples/thermal/fin_sweep/model.yaml
+    command: sweep
+    numbers: []
+  thermal.heat_sink:
+    model: examples/thermal/heat_sink/model.yaml
+    numbers: []
+  thermal.heated_floor:
+    model: examples/thermal/heated_floor/model.yaml
+    numbers: []
+  thermal.heated_plate:
+    model: examples/thermal/heated_plate/model.yaml
+    numbers: []
+  thermal.hollow_sphere:
+    model: examples/thermal/hollow_sphere/model.yaml
+    numbers: []
+  thermal.hot_water_pipe:
+    model: examples/thermal/hot_water_pipe/model.yaml
+    numbers: []
+  thermal.insulated_wall:
+    model: examples/thermal/insulated_wall/model.yaml
+    numbers: []
+  thermal.layered_plate:
+    model: examples/thermal/layered_plate/model.yaml
+    numbers: []
+  thermal.oscillating_wall:
+    model: examples/thermal/oscillating_wall/model.yaml
+    numbers: []
+  thermal.pipe_insulation:
+    model: examples/thermal/pipe_insulation/model.yaml
+    numbers: []
+  thermal.pipe_insulation.degree_1:
+    model: examples/thermal/pipe_insulation/model.yaml
+    replace:
+      'degree: 2': 'degree: 1'
+    numbers: []
+  thermal.pipe_insulation.degree_3:
+    model: examples/thermal/pipe_insulation/model.yaml
+    replace:
+      'degree: 2': 'degree: 3'
+    numbers: []
+  thermal.processor_board:
+    model: examples/thermal/processor_board/model.yaml
+    numbers: []
+  thermal.processor_board.no_fan:
+    model: examples/thermal/processor_board/model.yaml
+    set:
+      h_fan: 10 W/(m^2*K)
+    numbers: []
+  thermal.radiant_oven:
+    model: examples/thermal/radiant_oven/model.yaml
+    numbers: []
+  thermal.radiant_oven.warm_up:
+    model: examples/thermal/radiant_oven/warm_up.yaml
+    numbers: []
+  thermal.ramped_wall:
+    model: examples/thermal/ramped_wall/model.yaml
+    numbers: []
+  thermal.reentrant_corner:
+    model: examples/thermal/reentrant_corner/model.yaml
+    numbers: []
+  thermal.steel_wall:
+    model: examples/thermal/steel_wall/model.yaml
+    numbers: []
+  thermal.wall_sweep:
+    model: examples/thermal/wall_sweep/model.yaml
+    numbers: []
+  thermal.wall_sweep.sweep:
+    model: examples/thermal/wall_sweep/model.yaml
+    command: sweep
+    numbers: []
+elsewhere:
+  cosim.stirred_tank: x
+  cosim.two_slabs: x

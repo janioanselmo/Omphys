@@ -1,0 +1,75 @@
+# Every example of examples/ on the engine of this commit, and the numbers that their READMEs
+# promise (benchmarks/example_numbers.yaml, test R8 of docs/explanation/validation-plan-2-0.md).
+# Weekly, by hand, and on PRs that touch the job itself: not on those that touch an example, whose
+# texts the unit tests compare with the table. It is not a required check: a number that differs
+# is to be explained, in the README or in the engine, never in the tolerance.
+# The two examples of examples/cosim need preCICE and two programs at once: cosimulation.yml.
+name: Examples
+
+on:
+  schedule:
+    - cron: "23 7 * * 1" # Mondays, 07:23 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/examples.yml"
+      - "scripts/example_numbers.py"
+      - "benchmarks/example_numbers.yaml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  UCX_TLS: self,sm,tcp # see ci.yml (MPICH and the runners' RDMA card)
+  PYBAMM_DISABLE_TELEMETRY: "true"
+
+jobs:
+  examples:
+    name: Examples, ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: 1 of 3, name: "1", choice: "--skip *battery* --part 1/3"}
+          - {part: 2 of 3, name: "2", choice: "--skip *battery* --part 2/3"}
+          - {part: 3 of 3, name: "3", choice: "--skip *battery* --part 3/3"}
+          - {part: battery, name: battery, choice: "--only *battery*"}
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Omphys engine (locked environment)
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-file: conda-lock.yml
+          environment-name: omphys
+          cache-environment: true
+      - run: pip install -e ./core -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species -e ./modules/flow -e ./modules/pde -e ./modules/multiphysics -e ./modules/bio -e ./modules/cosim -e ./modules/chemistry -e ./modules/battery -e ./modules/rf
+      - name: PyBaMM (the range that the module declares; battery.yml has why it is apart)
+        if: matrix.name == 'battery'
+        run: pip install -e "./modules/battery[pybamm]"
+      - name: Solve and check
+        env:
+          CHOICE: ${{ matrix.choice }}
+        run: |
+          set -f # the patterns are for the script, not for the shell
+          python scripts/example_numbers.py run --work "$RUNNER_TEMP/work" $CHOICE \
+            --summary "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }} # the tables behind a number that differs
+        with:
+          name: examples-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/work/out/**/*.csv
+            ${{ runner.temp }}/work/out/**/*.json
+            ${{ runner.temp }}/work/out/**/printed.txt
+          retention-days: 30
