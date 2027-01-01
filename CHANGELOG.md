@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: *Edit → Preferences...* (Ctrl+,) has the language, the units, the appearance (new: as the system, light or dark), the
+  daily check for versions, the VTK files of the results and the engine, on one page. The choices made before stay.
+- GUI: the form of the mesh has a table of the zones with smaller cells: where, the size and the transition.
 - GUI: after a run, a line over the results says what changed in the model since the run before ("height 25 mm → 40 mm"), and
   *See side by side* shows both: the same field, time, section and point of view, one range of colours, and how much the
   highest and the lowest value changed. The run before is kept in `results/<model>_previous` (ADR 0088).
@@ -82,6 +85,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- GUI: the model tree is the only list of shapes, regions and boundaries: it says what each is made of, its ticks show or hide
+  a shape, and Ctrl or Shift selects several for the tools above the view. *Create* also imports a file, and *Names in the
+  geometry* folds into a line.
+- GUI: *View → Units*, *View → Language*, *Run → Write VTK files for the results view* and *Help → Check for new versions once
+  a day* are now in *Edit → Preferences...*. *Run → Engine settings...* opens it at the engine.
+- GUI: the forms no longer show the version of the file, the level of the mesh (the buttons above the view choose it), nor the
+  source of a geometry that is empty or made of shapes.
 - **Behaviour change:** a transient step of a physics that stores nothing in time (electric
   currents, a `pde` without a time derivative) is refused, as a stationary one, where nothing fixes
   the value of the field in a connected part of the domain. A condition that the time, an event or
@@ -121,6 +131,10 @@ All notable changes to this project are documented here. The format follows
 - GUI: the page of the results has two rows of controls in place of five, with groups that open one at a time, so the picture
   is larger (#743).
 - GUI: a flat geometry is framed with room round it for the symbols.
+
+### Removed
+
+- GUI: the button *Add geometry* and the menu *Edit → Geometry → Primitive*: *Create*, above the view, makes the same shapes.
 
 ### Fixed
 
