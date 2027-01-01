@@ -44,14 +44,14 @@ def with_state_faults(error: SimulationError, contexts: Sequence[FenicsxContext]
         Those of the physics solved together, at the time of the failed solve.
     """
     said = str(error)
-    if not _newton_failed(error):
+    if not newton_failed(error):
         return said
     labels = {str(context.setup.label) for context in contexts}
     found = [_fault(v, labels) for context in contexts for v in user_states(context)]
     return ". ".join([said, *(text for text in found if text)])
 
 
-def _newton_failed(error: BaseException | None) -> bool:
+def newton_failed(error: BaseException | None) -> bool:
     """Whether Newton's method caused the error, through the ones that add where and when."""
     while error is not None:
         if isinstance(error, NewtonFailedError):
