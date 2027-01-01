@@ -1,0 +1,1949 @@
+# The numbers that the READMEs of examples/ promise, and where each is in the results (test R8 of
+# docs/explanation/validation-plan-2-0.md). scripts/example_numbers.py solves the runs and checks
+# them, every week in .github/workflows/examples.yml.
+#
+# A run is an example as it is, or with the change that its README tells to make (`set` is a
+# parameter, `replace` a text of the model), or with more points on a line of probes.
+# `origin` is what its numbers are. Of a number:
+#
+#   value      as the README prints it, with its unit
+#   says       the text of the README that has it; `readme` if it is another file
+#   read       where it is in the results: a name as in benchmarks/compatibility, a place in a
+#              table (`file`, `column`, `at`, `take`) or in the manifest, a text `printed`, or a
+#              coefficient of the vortex street (`vortices`);
+#              with a `formula`, the names of what it uses, which may be a quantity of the model
+#   tolerance  only with `why`. Without them it is half a unit of the last digit of `value`: what
+#              somebody who runs the example and rounds as the README sees.
+#
+# A number that differs is a finding: explain it and correct the README or the engine. A wider
+# tolerance needs a reason that was true before the run.
+#
+# Not here: times, numbers worked out by hand that no run gives, the published and measured ones
+# that an example is compared with, and the runs that only a table of a README has and that need
+# another geometry, a mesh of over 60 000 cells or a file written by hand.
+elsewhere:
+  cosim.stirred_tank: >-
+    needs preCICE and a second program; cosimulation.yml runs it weekly, in
+    modules/cosim/tests/integration/test_cosim_examples.py
+  cosim.two_slabs: >-
+    needs preCICE and two runs at once; cosimulation.yml runs it weekly, in
+    modules/cosim/tests/integration/test_cosim_examples.py
+runs:
+  bio.electroporation_needles:
+    model: examples/bio/electroporation_needles/model.yaml
+    origin: "an earlier run, with the mesh of the example"
+    numbers:
+      - value: 0.1136 A
+        says: "| 0.15 / 2 mm (the example) | 10 952 | 0.1136 A | 0.3337 A | 0.7935 A | 552 mm³ | 264 mm³ |"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 1, quantity: current, boundary: middle}}
+        formula: "2*half"
+      - value: 0.3337 A
+        says: "| 0.15 / 2 mm (the example) | 10 952 | 0.1136 A | 0.3337 A | 0.7935 A | 552 mm³ | 264 mm³ |"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 2, quantity: current, boundary: middle}}
+        formula: "2*half"
+      - value: 0.7935 A
+        says: "| 0.15 / 2 mm (the example) | 10 952 | 0.1136 A | 0.3337 A | 0.7935 A | 552 mm³ | 264 mm³ |"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 3, quantity: current, boundary: middle}}
+        formula: "2*half"
+      - value: 552 mm^3
+        says: "| 0.15 / 2 mm (the example) | 10 952 | 0.1136 A | 0.3337 A | 0.7935 A | 552 mm³ | 264 mm³ |"
+        read:
+          quarter: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 3, quantity: volume_above_400, region: banana}}
+        formula: "4*quarter"
+      - value: 264 mm^3
+        says: "| 0.15 / 2 mm (the example) | 10 952 | 0.1136 A | 0.3337 A | 0.7935 A | 552 mm³ | 264 mm³ |"
+        read:
+          quarter: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 3, quantity: volume_above_600, region: banana}}
+        formula: "4*quarter"
+      - value: 0.317 A
+        says: "Back at 200 V the current is 0.317 A, 2.8 times that of the first time"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 4, quantity: current, boundary: middle}}
+        formula: "2*half"
+      - value: "2.8"
+        says: "Back at 200 V the current is 0.317 A, 2.8 times that of the first time"
+        read:
+          back: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 4, quantity: current, boundary: middle}}
+          first: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 1, quantity: current, boundary: middle}}
+        formula: back/first
+      - value: 0.794 A
+        says: "electroporation: 0.794 A at 500 V"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 3, quantity: current, boundary: middle}}
+        formula: "2*half"
+        readme: examples/README.md
+  bio.electroporation_needles.finer:
+    model: examples/bio/electroporation_needles/model.yaml
+    set:
+      fine: 0.10 mm
+      coarse: 1.4 mm
+    origin: an earlier run
+    numbers:
+      - value: 0.1138 A
+        says: "| 0.10 / 1.4 mm | 30 322 | 0.1138 A | 0.3343 A | 0.7952 A | 553 mm³ | 263 mm³ |"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 1, quantity: current, boundary: middle}}
+        formula: "2*half"
+      - value: 0.3343 A
+        says: "| 0.10 / 1.4 mm | 30 322 | 0.1138 A | 0.3343 A | 0.7952 A | 553 mm³ | 263 mm³ |"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 2, quantity: current, boundary: middle}}
+        formula: "2*half"
+      - value: 0.7952 A
+        says: "| 0.10 / 1.4 mm | 30 322 | 0.1138 A | 0.3343 A | 0.7952 A | 553 mm³ | 263 mm³ |"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 3, quantity: current, boundary: middle}}
+        formula: "2*half"
+      - value: 553 mm^3
+        says: "| 0.10 / 1.4 mm | 30 322 | 0.1138 A | 0.3343 A | 0.7952 A | 553 mm³ | 263 mm³ |"
+        read:
+          quarter: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 3, quantity: volume_above_400, region: banana}}
+        formula: "4*quarter"
+      - value: 263 mm^3
+        says: "| 0.10 / 1.4 mm | 30 322 | 0.1138 A | 0.3343 A | 0.7952 A | 553 mm³ | 263 mm³ |"
+        read:
+          quarter: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 3, quantity: volume_above_600, region: banana}}
+        formula: "4*quarter"
+  bio.electroporation_needles.thick:
+    model: examples/bio/electroporation_needles/model.yaml
+    set:
+      needle_radius: 0.7 mm
+      fine: 0.10 mm
+      coarse: 1.4 mm
+    replace:
+      "origin: [2.85 mm,": "origin: [3.2 mm,"
+    origin: an earlier run
+    numbers:
+      - value: 0.137 A
+        says: "with a radius of 0.7 mm, twice the stated one, it is 0.137, 0.398 and 0.971 A (on the 0.10 / 1.4 mm mesh below"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 1, quantity: current, boundary: middle}}
+        formula: "2*half"
+      - value: 0.398 A
+        says: "with a radius of 0.7 mm, twice the stated one, it is 0.137, 0.398 and 0.971 A (on the 0.10 / 1.4 mm mesh below"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 2, quantity: current, boundary: middle}}
+        formula: "2*half"
+      - value: 0.971 A
+        says: "with a radius of 0.7 mm, twice the stated one, it is 0.137, 0.398 and 0.971 A (on the 0.10 / 1.4 mm mesh below"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 3, quantity: current, boundary: middle}}
+        formula: "2*half"
+  bio.electroporation_needles.thick_coarser:
+    model: examples/bio/electroporation_needles/model.yaml
+    set:
+      needle_radius: 0.7 mm
+    replace:
+      "origin: [2.85 mm,": "origin: [3.2 mm,"
+    origin: an earlier run
+    numbers:
+      - value: 0.397 A
+        says: "on that of the example, 0.397 A at 350 V"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 2, quantity: current, boundary: middle}}
+        formula: "2*half"
+  bio.electroporation_tumor:
+    model: examples/bio/electroporation_tumor/model.yaml
+    origin: an earlier run
+    numbers:
+      - value: 0 percent
+        says: "| 100 V | 0 % | 0 % | 0.300 S/m | 0.10 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 2, quantity: opened, region: tumor}}
+      - value: 0 percent
+        says: "| 100 V | 0 % | 0 % | 0.300 S/m | 0.10 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 2, quantity: destroyed, region: tumor}}
+      - value: 0.300 S/m
+        says: "| 100 V | 0 % | 0 % | 0.300 S/m | 0.10 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 2, quantity: conductivity, region: tumor}}
+      - value: 0.10 A
+        says: "| 100 V | 0 % | 0 % | 0.300 S/m | 0.10 A |"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 2, quantity: current, boundary: minus}}
+        formula: "2*half"
+      - value: 3 percent
+        says: "| 200 V | 3 % | 0 % | 0.300 S/m | 0.33 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 4, quantity: opened, region: tumor}}
+      - value: 0 percent
+        says: "| 200 V | 3 % | 0 % | 0.300 S/m | 0.33 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 4, quantity: destroyed, region: tumor}}
+      - value: 0.300 S/m
+        says: "| 200 V | 3 % | 0 % | 0.300 S/m | 0.33 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 4, quantity: conductivity, region: tumor}}
+      - value: 0.33 A
+        says: "| 200 V | 3 % | 0 % | 0.300 S/m | 0.33 A |"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 4, quantity: current, boundary: minus}}
+        formula: "2*half"
+      - value: 55 percent
+        says: "| 250 V | 55 % | 0 % | 0.317 S/m | 0.50 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 5, quantity: opened, region: tumor}}
+      - value: 0 percent
+        says: "| 250 V | 55 % | 0 % | 0.317 S/m | 0.50 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 5, quantity: destroyed, region: tumor}}
+      - value: 0.317 S/m
+        says: "| 250 V | 55 % | 0 % | 0.317 S/m | 0.50 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 5, quantity: conductivity, region: tumor}}
+      - value: 0.50 A
+        says: "| 250 V | 55 % | 0 % | 0.317 S/m | 0.50 A |"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 5, quantity: current, boundary: minus}}
+        formula: "2*half"
+      - value: 98 percent
+        says: "| 300 V | 98 % | 0 % | 0.400 S/m | 0.71 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 6, quantity: opened, region: tumor}}
+      - value: 0 percent
+        says: "| 300 V | 98 % | 0 % | 0.400 S/m | 0.71 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 6, quantity: destroyed, region: tumor}}
+      - value: 0.400 S/m
+        says: "| 300 V | 98 % | 0 % | 0.400 S/m | 0.71 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 6, quantity: conductivity, region: tumor}}
+      - value: 0.71 A
+        says: "| 300 V | 98 % | 0 % | 0.400 S/m | 0.71 A |"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 6, quantity: current, boundary: minus}}
+        formula: "2*half"
+      - value: 100 percent
+        says: "| 400 V | 100 % | 0 % | 0.586 S/m | 1.22 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 8, quantity: opened, region: tumor}}
+      - value: 0 percent
+        says: "| 400 V | 100 % | 0 % | 0.586 S/m | 1.22 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 8, quantity: destroyed, region: tumor}}
+      - value: 0.586 S/m
+        says: "| 400 V | 100 % | 0 % | 0.586 S/m | 1.22 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 8, quantity: conductivity, region: tumor}}
+      - value: 1.22 A
+        says: "| 400 V | 100 % | 0 % | 0.586 S/m | 1.22 A |"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 8, quantity: current, boundary: minus}}
+        formula: "2*half"
+      - value: 100 percent
+        says: "| 500 V | 100 % | 39 % | 0.715 S/m | 1.76 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 10, quantity: opened, region: tumor}}
+      - value: 39 percent
+        says: "| 500 V | 100 % | 39 % | 0.715 S/m | 1.76 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 10, quantity: destroyed, region: tumor}}
+      - value: 0.715 S/m
+        says: "| 500 V | 100 % | 39 % | 0.715 S/m | 1.76 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 10, quantity: conductivity, region: tumor}}
+      - value: 1.76 A
+        says: "| 500 V | 100 % | 39 % | 0.715 S/m | 1.76 A |"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 10, quantity: current, boundary: minus}}
+        formula: "2*half"
+      - value: 100 percent
+        says: "| 600 V | 100 % | 93 % | 0.748 S/m | 2.28 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 12, quantity: opened, region: tumor}}
+      - value: 93 percent
+        says: "| 600 V | 100 % | 93 % | 0.748 S/m | 2.28 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 12, quantity: destroyed, region: tumor}}
+      - value: 0.748 S/m
+        says: "| 600 V | 100 % | 93 % | 0.748 S/m | 2.28 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 12, quantity: conductivity, region: tumor}}
+      - value: 2.28 A
+        says: "| 600 V | 100 % | 93 % | 0.748 S/m | 2.28 A |"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 12, quantity: current, boundary: minus}}
+        formula: "2*half"
+      - value: 100 percent
+        says: "| 700 V | 100 % | 100 % | 0.750 S/m | 2.79 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 14, quantity: opened, region: tumor}}
+      - value: 100 percent
+        says: "| 700 V | 100 % | 100 % | 0.750 S/m | 2.79 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 14, quantity: destroyed, region: tumor}}
+      - value: 0.750 S/m
+        says: "| 700 V | 100 % | 100 % | 0.750 S/m | 2.79 A |"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 14, quantity: conductivity, region: tumor}}
+      - value: 2.79 A
+        says: "| 700 V | 100 % | 100 % | 0.750 S/m | 2.79 A |"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 14, quantity: current, boundary: minus}}
+        formula: "2*half"
+      - value: 98 percent
+        says: "98 % of the tumor opened at 300 V"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 6, quantity: opened, region: tumor}}
+        readme: examples/README.md
+  bio.electroporation_tumor.conducts_more:
+    model: examples/bio/electroporation_tumor/model.yaml
+    set:
+      tumor_0: 0.9 S/m
+    origin: an earlier run
+    numbers:
+      - value: 61 percent
+        says: "61 % opened at 300 V in place of 98 %"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 6, quantity: opened, region: tumor}}
+      - value: 27 percent
+        says: "27 % above 800 V/cm at 700 V in place of 100 %"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 14, quantity: destroyed, region: tumor}}
+  bio.electroporation_tumor.intact:
+    model: examples/bio/electroporation_tumor/model.yaml
+    set:
+      opens: "0"
+    origin: an earlier run
+    numbers:
+      - value: 0.08 A
+        says: "not even at 700 V, and the current would be 0.08 A"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 14, quantity: current, boundary: minus}}
+        formula: "2*half"
+      - value: 0 percent
+        says: "no part of the tumor would pass 400 V/cm, not even at 700 V"
+        read: {file: pulses_electric_regions.csv, column: value, at: {"time [s]": 14, quantity: opened, region: tumor}}
+        tolerance: 0 percent
+        why: "no part: not one point of integration"
+  bio.muscle_slab:
+    model: examples/bio/muscle_slab/model.yaml
+    origin: closed form
+    numbers:
+      - value: 34.263 degC
+        says: "| surface (x = 0) | 34.263 °C |"
+        read: "probe.steady.1.tissue.temperature [surface]"
+      - value: 35.635 degC
+        says: "| x = 10 mm | 35.635 °C |"
+        read: "probe.steady.1.tissue.temperature [depth_10mm]"
+      - value: 36.490 degC
+        says: "| deep face (x = 30 mm) | 36.490 °C |"
+        read: "probe.steady.1.tissue.temperature [deep]"
+      - value: 92.63 W/m^2
+        says: "| heat flow out through the surface, h (T_s − T_∞) | 92.63 W/m² |"
+        read: "boundary.steady.1.tissue.heat_flow [surface]"
+  bio.rf_ablation:
+    model: examples/bio/rf_ablation/model.yaml
+    origin: "an earlier run; within 0.2 % of an independent program"
+    numbers:
+      - value: 0.13061 A
+        says: "| current through the tip | 0.13061 A |"
+        read: {tip: "boundary.ablation.1.electric.current [active_tip]"}
+        formula: "-tip"
+      - value: 2.8735 W
+        says: "| Joule power | 2.8735 W |"
+        read: {printed: "joule\\.joule_power \\(total\\): (\\S+) W", unit: W}
+      - value: 168.4 ohm
+        says: "| impedance U / I | 168.4 Ω |"
+        read: {tip: "boundary.ablation.1.electric.current [active_tip]", volts: 22 V}
+        formula: "-volts/tip"
+      - value: 89.32 degC
+        says: "| peak temperature | 89.32 °C |"
+        read: "field.ablation.1.tissue.temperature [max]"
+      - value: "1.44e4"
+        says: "| peak damage Ω | 1.44e4 |"
+        read: "field.ablation.1.tissue.thermal_damage [max]"
+      - value: 0.6758 cm^3
+        says: "| lesion volume | 0.6758 cm³ |"
+        read: "region.ablation.1.tissue.lesion_volume [liver]"
+      - value: 47.9 degC
+        says: "`beside_tip`), 47.9, 54.6, 60.4 and 72.4 °C at 20, 40, 60 and 120 s"
+        read: {file: ablation_tissue_probes.csv, column: "temperature [K]", at: {"time [s]": 20, probe: beside_tip}}
+      - value: 54.6 degC
+        says: "`beside_tip`), 47.9, 54.6, 60.4 and 72.4 °C at 20, 40, 60 and 120 s"
+        read: {file: ablation_tissue_probes.csv, column: "temperature [K]", at: {"time [s]": 40, probe: beside_tip}}
+      - value: 60.4 degC
+        says: "`beside_tip`), 47.9, 54.6, 60.4 and 72.4 °C at 20, 40, 60 and 120 s"
+        read: {file: ablation_tissue_probes.csv, column: "temperature [K]", at: {"time [s]": 60, probe: beside_tip}}
+      - value: 72.4 degC
+        says: "`beside_tip`), 47.9, 54.6, 60.4 and 72.4 °C at 20, 40, 60 and 120 s"
+        read: {file: ablation_tissue_probes.csv, column: "temperature [K]", at: {"time [s]": 120, probe: beside_tip}}
+      - value: 89.3 degC
+        says: "RF ablation: 89.3 degC, lesion 0.676 cm^3"
+        read: "field.ablation.1.tissue.temperature [max]"
+        readme: examples/README.md
+      - value: 0.676 cm^3
+        says: "RF ablation: 89.3 degC, lesion 0.676 cm^3"
+        read: "region.ablation.1.tissue.lesion_volume [liver]"
+        readme: examples/README.md
+  bio.rf_ablation.no_refinements:
+    model: examples/bio/rf_ablation/model.yaml
+    replace:
+      "  refinements:                       # the current crowds at the two ends of the bare tip\n    at_the_tip: {boundaries: active_tip, size: 0.2 mm}\n": ""
+    origin: an earlier run
+    numbers:
+      - value: 89.0 degC
+        says: "| without the `refinements` | 89.0 °C | +0.5 % |"
+        read: "field.ablation.1.tissue.temperature [max]"
+      - value: 0.5 percent
+        says: "| without the `refinements` | 89.0 °C | +0.5 % |"
+        read: {lesion: "region.ablation.1.tissue.lesion_volume [liver]", converged: 0.6757 cm^3}
+        formula: lesion/converged - 1
+        tolerance: 0.058 percent
+        why: "the converged lesion is known to four digits, 0.0074 % beside the half digit"
+  electric.busbar:
+    model: examples/electric/busbar/model.yaml
+    origin: "Ohm's law"
+    numbers:
+      - value: 298.0 A
+        says: "`current` is +298.0 A on `ground_end` (current leaves there) and −298.0 A on `terminal`"
+        read: "boundary.steady.1.electric.current [ground_end]"
+      - value: "-298.0 A"
+        says: "`current` is +298.0 A on `ground_end` (current leaves there) and −298.0 A on `terminal`"
+        read: "boundary.steady.1.electric.current [terminal]"
+      - value: 298 A
+        says: "electric currents: 298 A for 10 mV"
+        read: "boundary.steady.1.electric.current [ground_end]"
+        readme: examples/README.md
+  electric.busbar_joint:
+    model: examples/electric/busbar_joint/model.yaml
+    origin: resistances in series
+    numbers:
+      - value: "-186.72 A"
+        says: "−186.72 A through `terminal` (it enters), +186.72 A through `ground_end`, and through `joint` +186.72 A"
+        read: "boundary.steady.1.electric.current [terminal]"
+      - value: 186.72 A
+        says: "−186.72 A through `terminal` (it enters), +186.72 A through `ground_end`, and through `joint` +186.72 A"
+        read: "boundary.steady.1.electric.current [ground_end]"
+      - value: 186.72 A
+        says: "−186.72 A through `terminal` (it enters), +186.72 A through `ground_end`, and through `joint` +186.72 A"
+        read: "boundary.steady.1.electric.current [joint, left_bar to right_bar]"
+      - value: 0.6973 W
+        says: "`contact_power` on `joint`: 0.6973 W"
+        read: "boundary.steady.1.electric.contact_power [joint, left_bar to right_bar]"
+      - value: 6.867 mV
+        says: "falls linearly from 10 mV to 6.867 mV at the joint, jumps to 3.133 mV"
+        read: {file: steady_electric_probes.csv, column: "electric_potential [V]", at: {"x [m]": 0.05}}
+      - value: 186.7 A
+        says: "contact resistance: 186.7 A, 0.697 W in the joint"
+        read: "boundary.steady.1.electric.current [joint, left_bar to right_bar]"
+        readme: examples/README.md
+      - value: 0.697 W
+        says: "contact resistance: 186.7 A, 0.697 W in the joint"
+        read: "boundary.steady.1.electric.contact_power [joint, left_bar to right_bar]"
+        readme: examples/README.md
+  electric.capacitor_fringing:
+    model: examples/electric/capacitor_fringing/model.yaml
+    origin: "an earlier run, with the mesh of the example"
+    numbers:
+      - value: 0.978 pF
+        says: "| Capacitance | 0.978 pF |"
+        read: "matrix.main.1.es.capacitance_matrix [upper, upper]"
+      - value: 3.79 uN
+        says: "| Force on each disc | 3.79 µN, attractive |"
+        read: "boundary.main.1.es.maxwell_force_z [lower]"
+      - value: 0.9781 pF
+        says: "the capacitance is 0.9819, 0.9781 and 0.9767 pF, the force 3.799, 3.786 and 3.781 µN"
+        read: "matrix.main.1.es.capacitance_matrix [upper, upper]"
+      - value: 3.786 uN
+        says: "the capacitance is 0.9819, 0.9781 and 0.9767 pF, the force 3.799, 3.786 and 3.781 µN"
+        read: "boundary.main.1.es.maxwell_force_z [lower]"
+      - value: 41 percent
+        says: "The fringing field adds 41 %."
+        read:
+          c: "matrix.main.1.es.capacitance_matrix [upper, upper]"
+          eps: 8.8541878188e-12 F/m
+          r: 5 mm
+          d: 1 mm
+        formula: "c/(1.0006*eps*pi*r**2/d) - 1"
+      - value: 100 kV/m
+        says: "along the middle plane: uniform, 100 kV/m, between the discs"
+        read: {file: main_es_electric_field_norm_probes.csv, column: "electric_field_norm [V/m]", at: {index: 0}}
+      - value: 0.978 pF
+        says: "electrostatics: 0.978 pF, 3.79 uN between the discs"
+        read: "matrix.main.1.es.capacitance_matrix [upper, upper]"
+        readme: examples/README.md
+      - value: 3.79 uN
+        says: "electrostatics: 0.978 pF, 3.79 uN between the discs"
+        read: "boundary.main.1.es.maxwell_force_z [lower]"
+        readme: examples/README.md
+  electric.capacitor_fringing.coarse:
+    model: examples/electric/capacitor_fringing/model.yaml
+    replace:
+      "max_size: 0.25 mm": "max_size: 0.5 mm"
+    origin: an earlier run
+    numbers:
+      - value: 0.9819 pF
+        says: "the capacitance is 0.9819, 0.9781 and 0.9767 pF, the force 3.799, 3.786 and 3.781 µN"
+        read: "matrix.main.1.es.capacitance_matrix [upper, upper]"
+      - value: 3.799 uN
+        says: "the capacitance is 0.9819, 0.9781 and 0.9767 pF, the force 3.799, 3.786 and 3.781 µN"
+        read: "boundary.main.1.es.maxwell_force_z [lower]"
+  electric.capacitor_fringing.fine:
+    model: examples/electric/capacitor_fringing/model.yaml
+    replace:
+      "max_size: 0.25 mm": "max_size: 0.125 mm"
+    origin: an earlier run
+    numbers:
+      - value: 0.9767 pF
+        says: "the capacitance is 0.9819, 0.9781 and 0.9767 pF, the force 3.799, 3.786 and 3.781 µN"
+        read: "matrix.main.1.es.capacitance_matrix [upper, upper]"
+      - value: 3.781 uN
+        says: "the capacitance is 0.9819, 0.9781 and 0.9767 pF, the force 3.799, 3.786 and 3.781 µN"
+        read: "boundary.main.1.es.maxwell_force_z [lower]"
+  flow.copper_coil:
+    model: examples/flow/copper_coil/model.yaml
+    origin: an earlier run
+    numbers:
+      - value: 37.0 degC
+        says: "| The water leaves at (mean over the flow) | 33.2 °C | 37.0 °C |"
+        read:
+          heat: "boundary.steady.1.heat.enthalpy_flow [outlet]"
+          flow: "boundary.steady.1.flow.volumetric_flow [outlet]"
+          rho: 996 kg/m^3
+          c: "4180 J/(kg*K)"
+        formula: "heat/(rho*c*flow)"
+      - value: 16.3 W
+        says: The heat the water takes is 16.3 W for the whole coil
+        read:
+          out: "boundary.steady.1.heat.enthalpy_flow [outlet]"
+          into: "boundary.steady.1.heat.enthalpy_flow [inlet]"
+        formula: "2*(out + into)"
+      - value: 1.6 K
+        says: a few points are up to 1.6 °C below the 20 °C that the water can have
+        read: {least: "field.steady.1.heat.temperature [min]", inlet: 293.15 K}
+        formula: inlet - least
+      - value: 0.23 mL/s
+        says: "| Mean speed of the water | U | 3.3 cm/s, 0.23 mL/s |"
+        read: {half: "boundary.steady.1.flow.volumetric_flow [outlet]"}
+        formula: "2*half"
+  flow.heated_cavity:
+    model: examples/flow/heated_cavity/model.yaml
+    origin: "an earlier run, beside the benchmark of de Vahl Davis (1983)"
+    numbers:
+      - value: "16.205"
+        says: "| Largest horizontal velocity at x = L/2 | 16.178 | 16.205 |"
+        read:
+          v: "probe.main.1.flow.velocity [vertical, x, max]"
+          k: "0.0262 W/(m*K)"
+          rho: 1.177 kg/m^3
+          c: "1005 J/(kg*K)"
+          side: 2 cm
+        formula: "v*side*rho*c/k"
+      - value: "19.643"
+        says: "| Largest vertical velocity at y = L/2 | 19.617 | 19.643 |"
+        read:
+          v: "probe.main.1.flow.velocity [horizontal, y, max]"
+          k: "0.0262 W/(m*K)"
+          rho: 1.177 kg/m^3
+          c: "1005 J/(kg*K)"
+          side: 2 cm
+        formula: "v*side*rho*c/k"
+      - value: "2.246"
+        says: "| Mean Nusselt number | 2.243 | 2.246 |"
+        read:
+          heat: "boundary.main.1.heat.heat_flow [cold]"
+          k: "0.0262 W/(m*K)"
+          warm: "field.main.1.heat.temperature [max]"
+          cold: "field.main.1.heat.temperature [min]"
+        formula: "heat/(k*(warm - cold))"
+      - value: "0.822"
+        says: "| at y / L | 0.823 | 0.822 |"
+        read:
+          y: {file: main_flow_probes.csv, column: "velocity[0] [m/s]", at: {probe: vertical}, take: "where max y [m]"}
+          side: 2 cm
+        formula: y/side
+      - value: "0.120"
+        says: "| at x / L | 0.119 | 0.120 |"
+        read:
+          x: {file: main_flow_probes.csv, column: "velocity[1] [m/s]", at: {probe: horizontal}, take: "where max x [m]"}
+          side: 2 cm
+        formula: x/side
+      - value: "16"
+        says: "The coupling takes 16 sweeps with `acceleration: aitken`"
+        read: {printed: "coupling \\(\\w+, step 1\\): flow.*?: (\\d+) iteration"}
+  flow.heated_cavity.monolithic:
+    model: examples/flow/heated_cavity/model.yaml
+    replace:
+      "coupling: {acceleration: aitken}": "coupling_strategy: monolithic"
+    origin: an earlier run
+    numbers:
+      - value: "7"
+        says: "one Newton's method takes 7 iterations"
+        read: {printed: "coupling \\(\\w+, step 1\\): flow.*?: (\\d+) iteration"}
+  flow.heated_pipe:
+    model: examples/flow/heated_pipe/model.yaml
+    origin: "theory of the developed flow, and an earlier run"
+    numbers:
+      - value: 3.92699e-8 m^3/s
+        says: "| Flow rate, `pi R^4 dp / (8 mu L)` | 3.92699e-8 m³/s | 3.92699e-8 m³/s |"
+        read: "boundary.main.1.flow.volumetric_flow [outlet]"
+      - value: 0.632 K
+        says: "at 80 mm, `3 q R / (4 k)` | 0.625 K | 0.632 K |"
+        read:
+          wall: "probe.main.1.heat.temperature [at_wall]"
+          axis: "probe.main.1.heat.temperature [axis]"
+        formula: wall - axis
+      - value: "0"
+        says: "over all boundaries / heat given | 0 | 2e-12 |"
+        read:
+          a: "boundary.main.1.heat.heat_flow [inlet]"
+          b: "boundary.main.1.heat.heat_flow [outlet]"
+          wall: "boundary.main.1.heat.heat_flow [wall]"
+          d: "boundary.main.1.heat.enthalpy_flow [inlet]"
+          e: "boundary.main.1.heat.enthalpy_flow [outlet]"
+        formula: "(a + b + wall + d + e)/wall"
+        tolerance: "1e-9"
+        why: "a balance that closes to rounding, next to two flows 150 times larger"
+      - value: 0.8 percent
+        says: "Part of the heat given, 0.8 %, leaves by conduction through the inlet"
+        read:
+          a: "boundary.main.1.heat.heat_flow [inlet]"
+          wall: "boundary.main.1.heat.heat_flow [wall]"
+        formula: "-a/wall"
+  flow.lid_driven_cavity:
+    model: examples/flow/lid_driven_cavity/model.yaml
+    origin: "an earlier run, beside the tables of Ghia, Ghia and Shin (1982)"
+    numbers:
+      - value: "-0.20914"
+        says: "| `u` at the centre | -0.20581 | -0.20914 |"
+        read:
+          v: {file: main_flow_probes.csv, column: "y [m]", at: {probe: vertical}, take: "when 0.005 velocity[0] [m/s]"}
+          lid: 1 cm/s
+        formula: v/lid
+  flow.lid_driven_cavity.fine_lines:
+    model: examples/flow/lid_driven_cavity/model.yaml
+    replace:
+      "vertical: {line: {from: [5 mm, 0 mm], to: [5 mm, 10 mm], points: 101}}": "vertical: {line: {from: [5 mm, 0 mm], to: [5 mm, 10 mm], points: 2001}}"
+      "horizontal: {line: {from: [0 mm, 5 mm], to: [10 mm, 5 mm], points: 101}}": "horizontal: {line: {from: [0 mm, 5 mm], to: [10 mm, 5 mm], points: 2001}}"
+    origin: "an earlier run, at points that are between those of the lines of the example; a straight line between two of these is 2e-4 off"
+    numbers:
+      - value: "-0.15767"
+        says: "| `u` at y = 2.813 mm | -0.15662 | -0.15767 |"
+        read:
+          v: {file: main_flow_probes.csv, column: "y [m]", at: {probe: vertical}, take: "when 0.002813 velocity[0] [m/s]"}
+          lid: 1 cm/s
+        formula: v/lid
+      - value: "0.17956"
+        says: "| `v` at x = 2.344 mm | 0.17527 | 0.17956 |"
+        read:
+          v: {file: main_flow_probes.csv, column: "x [m]", at: {probe: horizontal}, take: "when 0.002344 velocity[1] [m/s]"}
+          lid: 1 cm/s
+        formula: v/lid
+      - value: "-0.25355"
+        says: "| `v` at x = 8.047 mm | -0.24533 | -0.25355 |"
+        read:
+          v: {file: main_flow_probes.csv, column: "x [m]", at: {probe: horizontal}, take: "when 0.008047 velocity[1] [m/s]"}
+          lid: 1 cm/s
+        formula: v/lid
+  flow.thermosolutal_cavity:
+    model: examples/flow/thermosolutal_cavity/model.yaml
+    origin: "an earlier run, beside the benchmark of de Vahl Davis (1983)"
+    numbers:
+      - value: "16.205"
+        says: "| Largest horizontal velocity at x = L/2 | 16.178 | 16.205 |"
+        read:
+          v: "probe.main.1.flow.velocity [vertical, x, max]"
+          k: "0.0262 W/(m*K)"
+          rho: 1.177 kg/m^3
+          c: "1005 J/(kg*K)"
+          side: 2 cm
+        formula: "v*side*rho*c/k"
+      - value: "19.643"
+        says: "| Largest vertical velocity at y = L/2 | 19.617 | 19.643 |"
+        read:
+          v: "probe.main.1.flow.velocity [horizontal, y, max]"
+          k: "0.0262 W/(m*K)"
+          rho: 1.177 kg/m^3
+          c: "1005 J/(kg*K)"
+          side: 2 cm
+        formula: "v*side*rho*c/k"
+      - value: "2.246"
+        says: "| Mean Nusselt number | 2.243 | 2.246 |"
+        read:
+          heat: "boundary.main.1.heat.heat_flow [cold]"
+          k: "0.0262 W/(m*K)"
+          warm: "field.main.1.heat.temperature [max]"
+          cold: "field.main.1.heat.temperature [min]"
+        formula: "heat/(k*(warm - cold))"
+      - value: "2.246"
+        says: "| Mean Sherwood number | 2.243 | 2.246 |"
+        read:
+          flow: "boundary.main.1.vapour.molar_flow [cold]"
+          k: "0.0262 W/(m*K)"
+          rho: 1.177 kg/m^3
+          c: "1005 J/(kg*K)"
+          rich: "field.main.1.vapour.concentration [max]"
+          poor: "field.main.1.vapour.concentration [min]"
+        formula: "flow/(k/(rho*c)*(rich - poor))"
+      - value: 10.7 K
+        says: "follow from them, 10.7 K and 0.95 mol/m³"
+        read:
+          warm: "field.main.1.heat.temperature [max]"
+          cold: "field.main.1.heat.temperature [min]"
+        formula: warm - cold
+      - value: 0.95 mol/m^3
+        says: "follow from them, 10.7 K and 0.95 mol/m³"
+        read:
+          rich: "field.main.1.vapour.concentration [max]"
+          poor: "field.main.1.vapour.concentration [min]"
+        formula: rich - poor
+      - value: "6"
+        says: "Newton's method takes 6 iterations"
+        read: {printed: "coupling \\(\\w+, step 1\\): flow.*?: (\\d+) iteration"}
+  flow.vortex_street:
+    model: examples/flow/vortex_street/model.yaml
+    origin: an earlier run
+    numbers:
+      - value: "0.288"
+        says: "| Strouhal number, D f/U: the rhythm | 0.302 | 0.288 | −5 % |"
+        read: {vortices: Strouhal number, file: shedding_flow_boundaries.csv, boundary: cylinder}
+      - value: "3.17"
+        says: "| Drag, largest coefficient | 3.227 | 3.17 | −2 % |"
+        read: {vortices: largest drag, file: shedding_flow_boundaries.csv, boundary: cylinder}
+      - value: "0.80"
+        says: "| Lift, largest coefficient | 0.987 | 0.80 | −19 % |"
+        read: {vortices: largest lift, file: shedding_flow_boundaries.csv, boundary: cylinder}
+  multiphysics.battery_discharge:
+    model: examples/multiphysics/battery_discharge/model.yaml
+    needs: pybamm
+    origin: "an earlier run, beside three measured cells"
+    numbers:
+      - value: 3371 s
+        says: "| End, at 2.5 V | 3371 s |"
+        read: {manifest: engine.co_simulation.stopped.time_s, unit: s}
+      - value: 11.3 K
+        says: "| Surface at mid-height, rise after 1685 s | 11.3 K |"
+        read:
+          then: {file: discharge_heat_probes.csv, column: "time [s]", at: {probe: surface}, take: "when 1685 temperature [K]"}
+          start: 299.65 K
+        formula: then - start
+      - value: 20.8 K
+        says: "| Surface at mid-height, rise at the end of each | 20.8 K |"
+        read: {end: "probe.discharge.1.heat.temperature [surface]", start: 299.65 K}
+        formula: end - start
+      - value: 47.3 degC
+        says: At the end the surface is at 47.3 °C and the axis at 48.2 °C
+        read: "probe.discharge.1.heat.temperature [surface]"
+      - value: 48.2 degC
+        says: At the end the surface is at 47.3 °C and the axis at 48.2 °C
+        read: "probe.discharge.1.heat.temperature [centre]"
+      - value: 1.11 K
+        says: the largest difference inside the cell is 1.11 K
+        read: {manifest: engine.co_simulation.cells.lg_m50.largest_temperature_difference.value_K, unit: K}
+      - value: 3.2 kJ
+        says: The cell gives 3.2 kJ.
+        read: {manifest: engine.co_simulation.heat_given_J, unit: J}
+      - value: 47.3 degC
+        says: "battery cell: 47.3 degC at the surface, 2.5 V at 3371 s"
+        read: "probe.discharge.1.heat.temperature [surface]"
+        readme: examples/README.md
+      - value: 3371 s
+        says: "battery cell: 47.3 degC at the surface, 2.5 V at 3371 s"
+        read: {manifest: engine.co_simulation.stopped.time_s, unit: s}
+        readme: examples/README.md
+  multiphysics.battery_discharge.cooled:
+    model: examples/multiphysics/battery_discharge/model.yaml
+    needs: pybamm
+    set:
+      h: "50 W/(m^2*K)"
+    origin: an earlier run
+    numbers:
+      - value: 35 degC
+        says: "The surface ends at 35 °C, the difference inside grows to 1.9 K, and the colder cell gives more heat, 3.7 kJ."
+        read: "probe.discharge.1.heat.temperature [surface]"
+      - value: 1.9 K
+        says: "The surface ends at 35 °C, the difference inside grows to 1.9 K, and the colder cell gives more heat, 3.7 kJ."
+        read: {manifest: engine.co_simulation.cells.lg_m50.largest_temperature_difference.value_K, unit: K}
+      - value: 3.7 kJ
+        says: "The surface ends at 35 °C, the difference inside grows to 1.9 K, and the colder cell gives more heat, 3.7 kJ."
+        read: {manifest: engine.co_simulation.heat_given_J, unit: J}
+  multiphysics.battery_discharge.faster:
+    model: examples/multiphysics/battery_discharge/model.yaml
+    needs: pybamm
+    set:
+      I: 7.5 A
+    origin: an earlier run
+    numbers:
+      - value: 32 K
+        says: 1.5C. The surface warms by about 32 K.
+        read: {end: "probe.discharge.1.heat.temperature [surface]", start: 299.65 K}
+        formula: end - start
+  multiphysics.battery_discharge.spme:
+    model: examples/multiphysics/battery_discharge/model.yaml
+    needs: pybamm
+    replace:
+      "model: DFN": "model: SPMe"
+    origin: an earlier run
+    numbers:
+      - value: 0.3 K
+        says: "a simpler model of the cell, faster to solve, and 0.3 K cooler at the end here"
+        read: {end: "probe.discharge.1.heat.temperature [surface]", full: 320.45 K}
+        formula: full - end
+        tolerance: 0.1 K
+        why: both this and the 47.3 °C it is compared with are rounded to a tenth
+  multiphysics.exothermic_slab:
+    model: examples/multiphysics/exothermic_slab/model.yaml
+    origin: an independent solution (shooting)
+    numbers:
+      - value: 66.5332 mol/m^3
+        says: "| 0.5 mm | 66.5332 | 41.8334 | 506.693 |"
+        read: {file: steady_c_e_probes.csv, column: "c_e [mol/m**3]", at: {"x [m]": 0.0005}}
+      - value: 41.8334 mol/m^3
+        says: "| 0.5 mm | 66.5332 | 41.8334 | 506.693 |"
+        read: {file: steady_c_p_probes.csv, column: "c_p [mol/m**3]", at: {"x [m]": 0.0005}}
+      - value: 506.693 K
+        says: "| 0.5 mm | 66.5332 | 41.8334 | 506.693 |"
+        read: {file: steady_heat_probes.csv, column: "temperature [K]", at: {"x [m]": 0.0005}}
+      - value: 50.0520 mol/m^3
+        says: "| 1 mm | 50.0520 | 62.4350 | 509.990 |"
+        read: {file: steady_c_e_probes.csv, column: "c_e [mol/m**3]", at: {"x [m]": 0.001}}
+      - value: 62.4350 mol/m^3
+        says: "| 1 mm | 50.0520 | 62.4350 | 509.990 |"
+        read: {file: steady_c_p_probes.csv, column: "c_p [mol/m**3]", at: {"x [m]": 0.001}}
+      - value: 509.990 K
+        says: "| 1 mm | 50.0520 | 62.4350 | 509.990 |"
+        read: {file: steady_heat_probes.csv, column: "temperature [K]", at: {"x [m]": 0.001}}
+      - value: 42.8928 mol/m^3
+        says: "| 1.5 mm | 42.8928 | 71.3840 | 511.421 |"
+        read: {file: steady_c_e_probes.csv, column: "c_e [mol/m**3]", at: {"x [m]": 0.0015}}
+      - value: 71.3840 mol/m^3
+        says: "| 1.5 mm | 42.8928 | 71.3840 | 511.421 |"
+        read: {file: steady_c_p_probes.csv, column: "c_p [mol/m**3]", at: {"x [m]": 0.0015}}
+      - value: 511.421 K
+        says: "| 1.5 mm | 42.8928 | 71.3840 | 511.421 |"
+        read: {file: steady_heat_probes.csv, column: "temperature [K]", at: {"x [m]": 0.0015}}
+      - value: 40.9195 mol/m^3
+        says: "| 2 mm (centre) | 40.9195 | 73.8506 | 511.816 |"
+        read: {file: steady_c_e_probes.csv, column: "c_e [mol/m**3]", at: {"x [m]": 0.002}}
+      - value: 73.8506 mol/m^3
+        says: "| 2 mm (centre) | 40.9195 | 73.8506 | 511.816 |"
+        read: {file: steady_c_p_probes.csv, column: "c_p [mol/m**3]", at: {"x [m]": 0.002}}
+      - value: 511.816 K
+        says: "| 2 mm (centre) | 40.9195 | 73.8506 | 511.816 |"
+        read: {file: steady_heat_probes.csv, column: "temperature [K]", at: {"x [m]": 0.002}}
+      - value: "-0.0904945 mol/(m^2*s)"
+        says: "The slab takes in 0.0904945 mol/(m²·s) of E, gives back as much P, and releases 5429.67 W/m²"
+        read: "boundary.steady.1.c_e.molar_flow [surface]"
+      - value: "0.0904945 mol/(m^2*s)"
+        says: "The slab takes in 0.0904945 mol/(m²·s) of E, gives back as much P, and releases 5429.67 W/m²"
+        read: "boundary.steady.1.c_p.molar_flow [surface]"
+      - value: 5429.67 W/m^2
+        says: "The slab takes in 0.0904945 mol/(m²·s) of E, gives back as much P, and releases 5429.67 W/m²"
+        read: "boundary.steady.1.heat.heat_flow [surface]"
+  multiphysics.exothermic_slab.coupling:
+    model: examples/multiphysics/exothermic_slab/model_coupling.yaml
+    origin: an independent solution (shooting)
+    numbers:
+      - value: 66.5332 mol/m^3
+        says: "| 0.5 mm | 66.5332 | 41.8334 | 506.693 |"
+        read: {file: steady_c_e_probes.csv, column: "c_e [mol/m**3]", at: {"x [m]": 0.0005}}
+      - value: 41.8334 mol/m^3
+        says: "| 0.5 mm | 66.5332 | 41.8334 | 506.693 |"
+        read: {file: steady_c_p_probes.csv, column: "c_p [mol/m**3]", at: {"x [m]": 0.0005}}
+      - value: 506.693 K
+        says: "| 0.5 mm | 66.5332 | 41.8334 | 506.693 |"
+        read: {file: steady_heat_probes.csv, column: "temperature [K]", at: {"x [m]": 0.0005}}
+      - value: 50.0520 mol/m^3
+        says: "| 1 mm | 50.0520 | 62.4350 | 509.990 |"
+        read: {file: steady_c_e_probes.csv, column: "c_e [mol/m**3]", at: {"x [m]": 0.001}}
+      - value: 62.4350 mol/m^3
+        says: "| 1 mm | 50.0520 | 62.4350 | 509.990 |"
+        read: {file: steady_c_p_probes.csv, column: "c_p [mol/m**3]", at: {"x [m]": 0.001}}
+      - value: 509.990 K
+        says: "| 1 mm | 50.0520 | 62.4350 | 509.990 |"
+        read: {file: steady_heat_probes.csv, column: "temperature [K]", at: {"x [m]": 0.001}}
+      - value: 42.8928 mol/m^3
+        says: "| 1.5 mm | 42.8928 | 71.3840 | 511.421 |"
+        read: {file: steady_c_e_probes.csv, column: "c_e [mol/m**3]", at: {"x [m]": 0.0015}}
+      - value: 71.3840 mol/m^3
+        says: "| 1.5 mm | 42.8928 | 71.3840 | 511.421 |"
+        read: {file: steady_c_p_probes.csv, column: "c_p [mol/m**3]", at: {"x [m]": 0.0015}}
+      - value: 511.421 K
+        says: "| 1.5 mm | 42.8928 | 71.3840 | 511.421 |"
+        read: {file: steady_heat_probes.csv, column: "temperature [K]", at: {"x [m]": 0.0015}}
+      - value: 40.9195 mol/m^3
+        says: "| 2 mm (centre) | 40.9195 | 73.8506 | 511.816 |"
+        read: {file: steady_c_e_probes.csv, column: "c_e [mol/m**3]", at: {"x [m]": 0.002}}
+      - value: 73.8506 mol/m^3
+        says: "| 2 mm (centre) | 40.9195 | 73.8506 | 511.816 |"
+        read: {file: steady_c_p_probes.csv, column: "c_p [mol/m**3]", at: {"x [m]": 0.002}}
+      - value: 511.816 K
+        says: "| 2 mm (centre) | 40.9195 | 73.8506 | 511.816 |"
+        read: {file: steady_heat_probes.csv, column: "temperature [K]", at: {"x [m]": 0.002}}
+      - value: "-0.0904945 mol/(m^2*s)"
+        says: "The slab takes in 0.0904945 mol/(m²·s) of E, gives back as much P, and releases 5429.67 W/m²"
+        read: "boundary.steady.1.c_e.molar_flow [surface]"
+      - value: "0.0904945 mol/(m^2*s)"
+        says: "The slab takes in 0.0904945 mol/(m²·s) of E, gives back as much P, and releases 5429.67 W/m²"
+        read: "boundary.steady.1.c_p.molar_flow [surface]"
+      - value: 5429.67 W/m^2
+        says: "The slab takes in 0.0904945 mol/(m²·s) of E, gives back as much P, and releases 5429.67 W/m²"
+        read: "boundary.steady.1.heat.heat_flow [surface]"
+      - value: "0.0904945 mol/(m^2*s)"
+        says: "(`reaction_rate_1`, 0.0904945 mol/(m²·s)) and the heat released (`reaction_heat`, 5429.67 W/m²)"
+        read: {printed: "reaction_rate_1 \\(region slab\\): (\\S+)", unit: "mol/(m^2*s)"}
+      - value: 5429.67 W/m^2
+        says: "(`reaction_rate_1`, 0.0904945 mol/(m²·s)) and the heat released (`reaction_heat`, 5429.67 W/m²)"
+        read: {printed: "reaction_heat \\(region slab\\): (\\S+)", unit: W/m^2}
+  multiphysics.joule_wire:
+    model: examples/multiphysics/joule_wire/model.yaml
+    origin: fixed point by hand
+    numbers:
+      - value: 0.1775 W
+        says: "`joule.joule_power`: 0.1775 W, equal to U I and to the heat flow out"
+        read: {printed: "joule\\.joule_power \\(total\\): (\\S+) W", unit: W}
+      - value: 0.1775 W
+        says: "`joule.joule_power`: 0.1775 W, equal to U I and to the heat flow out"
+        read: "boundary.steady.1.heat.heat_flow [surface]"
+      - value: 307.12 K
+        says: "`heat.temperature`: 307.12 K"
+        read: "field.steady.1.heat.temperature [max]"
+      - value: 17.75 A
+        says: "≈ 17.75 A"
+        read: "boundary.steady.1.electric.current [ground_end]"
+      - value: "2"
+        says: the fixed-point iterations (2 here
+        read: {printed: "coupling \\(\\w+, step 1\\): electric.*?: (\\d+) iteration"}
+      - value: 307.1 K
+        says: "Joule heating: 307.1 K, 17.75 A"
+        read: "field.steady.1.heat.temperature [max]"
+        readme: examples/README.md
+      - value: 17.75 A
+        says: "Joule heating: 307.1 K, 17.75 A"
+        read: "boundary.steady.1.electric.current [ground_end]"
+        readme: examples/README.md
+  multiphysics.thermal_stress_bar:
+    model: examples/multiphysics/thermal_stress_bar/model.yaml
+    origin: closed form
+    numbers:
+      - value: 240 MPa
+        says: "| σ_xx (von Mises = \\|σ_xx\\|) | −EαΔT = −240 MPa | von Mises 2.4e+08 Pa, min and max |"
+        read: "field.steady.1.solid.von_mises_stress [min]"
+        tolerance: 1e-6 MPa
+        why: the README has the field equal to the closed form to rounding (1e-13)
+      - value: 240 MPa
+        says: "| σ_xx (von Mises = \\|σ_xx\\|) | −EαΔT = −240 MPa | von Mises 2.4e+08 Pa, min and max |"
+        read: "field.steady.1.solid.von_mises_stress [max]"
+        tolerance: 1e-6 MPa
+        why: the README has the field equal to the closed form to rounding (1e-13)
+      - value: 1.2e7 N/m
+        says: "`reaction_force_x` ±1.2e+07 N/m (left, right)"
+        read: "boundary.steady.1.solid.reaction_force_x [left]"
+        tolerance: 0.1 N/m
+        why: the README has the field equal to the closed form to rounding (1e-13)
+      - value: "-1.2e7 N/m"
+        says: "`reaction_force_x` ±1.2e+07 N/m (left, right)"
+        read: "boundary.steady.1.solid.reaction_force_x [right]"
+        tolerance: 0.1 N/m
+        why: the README has the field equal to the closed form to rounding (1e-13)
+      - value: 78 um
+        says: "| Rise of the top face | (1 + ν)αΔT H = 78 µm | 7.8e-05 m (probe `top_end`) |"
+        read: "probe.steady.1.solid.displacement [top_end, y]"
+        tolerance: 1e-6 um
+        why: the README has the field equal to the closed form to rounding (1e-13)
+      - value: 240 MPa
+        says: "thermal stress: 240 MPa between two walls"
+        read: "field.steady.1.solid.von_mises_stress [max]"
+        readme: examples/README.md
+  multiphysics.thermal_stress_bar.free:
+    model: examples/multiphysics/thermal_stress_bar/model.yaml
+    replace:
+      "prescribed_displacement, boundaries: [left, right]": "prescribed_displacement, boundaries: left"
+    origin: closed form
+    numbers:
+      - value: 1.2 mm
+        says: "the right end moves by αΔT L = 1.2 mm"
+        read: "probe.steady.1.solid.displacement [top_end, x]"
+        tolerance: 1e-6 mm
+        why: the README has the field equal to the closed form to rounding (1e-13)
+      - value: 60 um
+        says: "the top rises by αΔT H = 60 µm"
+        read: "probe.steady.1.solid.displacement [top_end, y]"
+        tolerance: 1e-6 um
+        why: the README has the field equal to the closed form to rounding (1e-13)
+      - value: 0 Pa
+        says: the stress vanishes (von Mises below 2 × 10⁻⁴ Pa)
+        read: "field.steady.1.solid.von_mises_stress [max]"
+        tolerance: 2e-4 Pa
+        why: the limit that the README gives
+  multiphysics.thermal_stress_pipe:
+    model: examples/multiphysics/thermal_stress_pipe/model.yaml
+    origin: closed form (Timoshenko and Goodier)
+    numbers:
+      - value: 60.53 um
+        says: "| 100 mm (bore) | 60.53 µm | 0 | −209.8 MPa | −302.9 MPa | 268.8 MPa | 268.7 MPa |"
+        read: "probe.steady.1.solid.displacement [bore, r]"
+      - value: 268.7 MPa
+        says: "| 100 mm (bore) | 60.53 µm | 0 | −209.8 MPa | −302.9 MPa | 268.8 MPa | 268.7 MPa |"
+        read: "probe.steady.1.solid.von_mises_stress [bore]"
+      - value: 116.83 um
+        says: "| 150 mm | 116.83 µm | −26.7 MPa | 17.4 MPa | −102.4 MPa | 105.0 MPa | 105.0 MPa |"
+        read: "probe.steady.1.solid.displacement [middle, r]"
+      - value: 105.0 MPa
+        says: "| 150 mm | 116.83 µm | −26.7 MPa | 17.4 MPa | −102.4 MPa | 105.0 MPa | 105.0 MPa |"
+        read: "probe.steady.1.solid.von_mises_stress [middle]"
+      - value: 121.06 um
+        says: "| 200 mm (outside) | 121.06 µm | 0 | 133.0 MPa | 39.9 MPa | 118.2 MPa | 118.2 MPa |"
+        read: "probe.steady.1.solid.displacement [outside, r]"
+      - value: 118.2 MPa
+        says: "| 200 mm (outside) | 121.06 µm | 0 | 133.0 MPa | 39.9 MPa | 118.2 MPa | 118.2 MPa |"
+        read: "probe.steady.1.solid.von_mises_stress [outside]"
+      - value: 0.02 percent
+        says: "stress is the derived field `steady_solid_von_mises_stress`, within 0.02 %"
+        read: {run: "probe.steady.1.solid.von_mises_stress [bore]", exact: 268.770 MPa}
+        formula: 1 - run/exact
+  pde.boundary_layer:
+    model: examples/pde/boundary_layer/model.yaml
+    origin: "an earlier run, beside the closed form"
+    numbers:
+      - value: 0.60951 mol/m^3
+        says: "| `u` at x = 0.5 m | 0.60951 | 0.60951 |"
+        read: "probe.steady.1.u.u [middle]"
+      - value: 0.36484 mol/m^3
+        says: "| `u` at x = 0.97 m | 0.36484 | 0.36475 |"
+        read: {file: steady_u_probes.csv, column: "u [mol/m**3]", at: {probe: centre, "x [m]": 0.97}}
+      - value: 0.32968 mol/m^3
+        says: "| `u` at x = 0.98 m | 0.32968 | 0.32964 |"
+        read: {file: steady_u_probes.csv, column: "u [mol/m**3]", at: {probe: centre, "x [m]": 0.98}}
+      - value: 0.23946 mol/m^3
+        says: "| `u` at x = 0.99 m | 0.23946 | 0.23988 |"
+        read: {file: steady_u_probes.csv, column: "u [mol/m**3]", at: {probe: centre, "x [m]": 0.99}}
+      - value: 0.14800 mol/m^3
+        says: "| `u` at x = 0.995 m | 0.14800 | 0.14913 |"
+        read: {file: steady_u_probes.csv, column: "u [mol/m**3]", at: {probe: centre, "x [m]": 0.995}}
+      - value: "-9.9023e-4 mol/(m*s)"
+        says: "| `flow`, inlet | −9.9023e-4 mol/(m·s) |"
+        read: "boundary.steady.1.u.flow [inlet]"
+      - value: "3.78862e-2 mol/(m*s)"
+        says: "| `flow`, outlet | 3.78862e-2 mol/(m·s) |"
+        read: "boundary.steady.1.u.flow [outlet]"
+      - value: 0.6095 mol/m^3
+        says: "generic PDE: u = 0.6095 mol/m^3 at x = 0.5 m"
+        read: "probe.steady.1.u.u [middle]"
+        readme: examples/README.md
+  pde.manufactured:
+    model: examples/pde/manufactured/model.yaml
+    command: verify
+    origin: an earlier run
+    numbers:
+      - value: "3.26"
+        says: L2 and H1 rates 3.26 and 2.13 with P2
+        read: {printed: "L2 rate (\\S+)"}
+        readme: examples/README.md
+      - value: "2.13"
+        says: L2 and H1 rates 3.26 and 2.13 with P2
+        read: {printed: "H1 rate (\\S+)"}
+        readme: examples/README.md
+  rf.waveguide_window:
+    model: examples/rf/waveguide_window/model.yaml
+    origin: "an earlier run, equal to the transmission line to 5e-4"
+    numbers:
+      - value: "0.0610"
+        says: "# 10 GHz: S11 0.0610, S21 0.9981"
+        read: "region.response.1.waves.s_11_modulus [all]"
+      - value: "0.9981"
+        says: "# 10 GHz: S11 0.0610, S21 0.9981"
+        read: "region.response.1.waves.s_21_modulus [all]"
+      - value: "3757"
+        says: 2.5 mm (3757 cells
+        read: {manifest: mesh.cells}
+        tolerance: "0"
+        why: a count
+  rf.waveguide_window.sweep:
+    model: examples/rf/waveguide_window/model.yaml
+    command: sweep
+    origin: "an earlier run, equal to the transmission line to 5e-4"
+    numbers:
+      - value: "0.4751"
+        says: "| 8 | 0.4751 | 0.4751 | 0.8799 | 0.8799 |"
+        read: "total.waves.s_11_modulus [point 0]"
+      - value: "0.8799"
+        says: "| 8 | 0.4751 | 0.4751 | 0.8799 | 0.8799 |"
+        read: "total.waves.s_21_modulus [point 0]"
+      - value: "0.1897"
+        says: "| 9 | 0.1897 | 0.1897 | 0.9818 | 0.9818 |"
+        read: "total.waves.s_11_modulus [point 1]"
+      - value: "0.9818"
+        says: "| 9 | 0.1897 | 0.1897 | 0.9818 | 0.9818 |"
+        read: "total.waves.s_21_modulus [point 1]"
+      - value: "0.0578"
+        says: "| 9.5 | 0.0578 | 0.0578 | 0.9983 | 0.9983 |"
+        read: "total.waves.s_11_modulus [point 2]"
+      - value: "0.9983"
+        says: "| 9.5 | 0.0578 | 0.0578 | 0.9983 | 0.9983 |"
+        read: "total.waves.s_21_modulus [point 2]"
+      - value: "0.0035"
+        says: "| 9.75 | 0.0035 | 0.0035 | 1.0000 | 1.0000 |"
+        read: "total.waves.s_11_modulus [point 3]"
+      - value: "1.0000"
+        says: "| 9.75 | 0.0035 | 0.0035 | 1.0000 | 1.0000 |"
+        read: "total.waves.s_21_modulus [point 3]"
+      - value: "0.0610"
+        says: "| 10 | 0.0610 | 0.0610 | 0.9981 | 0.9981 |"
+        read: "total.waves.s_11_modulus [point 4]"
+      - value: "0.9981"
+        says: "| 10 | 0.0610 | 0.0610 | 0.9981 | 0.9981 |"
+        read: "total.waves.s_21_modulus [point 4]"
+      - value: "0.2466"
+        says: "| 11 | 0.2466 | 0.2465 | 0.9691 | 0.9691 |"
+        read: "total.waves.s_11_modulus [point 5]"
+      - value: "0.9691"
+        says: "| 11 | 0.2466 | 0.2465 | 0.9691 | 0.9691 |"
+        read: "total.waves.s_21_modulus [point 5]"
+      - value: "0.3604"
+        says: "| 12 | 0.3604 | 0.3601 | 0.9328 | 0.9329 |"
+        read: "total.waves.s_11_modulus [point 6]"
+      - value: "0.9328"
+        says: "| 12 | 0.3604 | 0.3601 | 0.9328 | 0.9329 |"
+        read: "total.waves.s_21_modulus [point 6]"
+      - value: "0.475"
+        says: "S11 = 0.0035 at 9.75 GHz, 0.475 at 8 GHz"
+        read: "total.waves.s_11_modulus [point 0]"
+        readme: examples/README.md
+  solid.bracket_with_hole:
+    model: examples/solid/bracket_with_hole/model.yaml
+    origin: "an earlier run; Heywood's fit gives 83.7 MPa"
+    numbers:
+      - value: 83.9 MPa
+        says: "| Stress beside the hole | 83.7 MPa | 83.9 MPa |"
+        read: "probe.steady.1.solid.von_mises_stress [beside_the_hole]"
+      - value: "3.36"
+        says: the stress is 3.36 times that of the plain bar
+        read: {hole: "probe.steady.1.solid.von_mises_stress [beside_the_hole]", bar: 25 MPa}
+        formula: hole/bar
+        readme: examples/README.md
+  solid.cantilever:
+    model: examples/solid/cantilever/model.yaml
+    origin: "beam theory, and an earlier run"
+    numbers:
+      - value: "-0.1601 mm"
+        says: 0 at the clamp to −0.1601 mm at the tip
+        read: {file: steady_solid_probes.csv, column: "displacement[1] [m]", at: {"x [m]": 2.0}}
+      - value: 1000 N/m
+        says: "`reaction_force_y` is +1000 N/m on `clamped` (the support holds the load up) and −1000 N/m on `tip`"
+        read: "boundary.steady.1.solid.reaction_force_y [clamped]"
+      - value: "-1000 N/m"
+        says: "`reaction_force_y` is +1000 N/m on `clamped` (the support holds the load up) and −1000 N/m on `tip`"
+        read: "boundary.steady.1.solid.reaction_force_y [tip]"
+      - value: 1.2 MPa
+        says: The stress peaks at about 1.2 MPa at the corners of the clamp
+        read: "field.steady.1.solid.von_mises_stress [max]"
+      - value: 0.160 mm
+        says: "linear elasticity: 0.160 mm at the tip"
+        read: {tip: "probe.steady.1.solid.displacement [axis, y, min]"}
+        formula: "-tip"
+        readme: examples/README.md
+  solid.cantilever.degree_1:
+    model: examples/solid/cantilever/model.yaml
+    replace:
+      "discretization: {degree: 2}": "discretization: {degree: 1}"
+    origin: an earlier run
+    numbers:
+      - value: 8 percent
+        says: "gives a deflection about 8 % smaller"
+        read: {tip: "probe.steady.1.solid.displacement [axis, y, min]", quadratic: "-0.1601 mm"}
+        formula: 1 - tip/quadratic
+  solid.cantilever_modes:
+    model: examples/solid/cantilever_modes/model.yaml
+    origin: "beam theory, and an earlier run"
+    numbers:
+      - value: 40.77 Hz
+        says: "f_1 = 40.77 Hz (twice: bending in y and in z, equal for a square section)"
+        read: "mode.modes.1.solid.frequency [1]"
+        tolerance: 0.082 Hz
+        why: "the README has the first pair within 0.2 % of the beam"
+      - value: 40.77 Hz
+        says: "f_1 = 40.77 Hz (twice: bending in y and in z, equal for a square section)"
+        read: "mode.modes.1.solid.frequency [2]"
+        tolerance: 0.082 Hz
+        why: "the README has the first pair within 0.2 % of the beam"
+      - value: 1 percent
+        says: "lower the second pair by about 1 %"
+        read: {f: "mode.modes.1.solid.frequency [3]", beam: 255.5 Hz}
+        formula: 1 - f/beam
+      - value: 61 percent
+        says: "moves about 61 % of the beam's mass (`total_mass`) in each direction, the second pair about 19 %"
+        read:
+          a: "mode.modes.1.solid.effective_mass_y [1]"
+          b: "mode.modes.1.solid.effective_mass_y [2]"
+          all: {manifest: modes.0.total_mass, unit: kg}
+        formula: "(a + b)/all"
+      - value: 19 percent
+        says: "moves about 61 % of the beam's mass (`total_mass`) in each direction, the second pair about 19 %"
+        read:
+          a: "mode.modes.1.solid.effective_mass_z [3]"
+          b: "mode.modes.1.solid.effective_mass_z [4]"
+          all: {manifest: modes.0.total_mass, unit: kg}
+        formula: "(a + b)/all"
+      - value: 40.8 Hz
+        says: "natural frequencies: 40.8 Hz (twice)"
+        read: "mode.modes.1.solid.frequency [1]"
+        readme: examples/README.md
+  solid.connecting_rod:
+    model: examples/solid/connecting_rod/model.yaml
+    origin: an earlier run; the pull over the section gives 55.56 MPa
+    numbers:
+      - value: 55.55 MPa
+        says: "| Stress halfway along the shank, F/(w t) | 55.56 MPa | 55.55 MPa |"
+        read: "probe.steady.1.solid.von_mises_stress [mid_shank]"
+      - value: 19999.5 N
+        says: "| Force at the held hole | 20 000 N | 19 999.5 N |"
+        read: "boundary.steady.1.solid.reaction_force_x [pin]"
+      - value: 0.050 mm
+        says: "The largest displacement, 0.050 mm, is in the small end"
+        read: "field.steady.1.solid.displacement [max]"
+  solid.glockenspiel_bar:
+    model: examples/solid/glockenspiel_bar/model.yaml
+    origin: "an earlier run, beside the beam of Euler and Bernoulli"
+    numbers:
+      - value: 880.3 Hz
+        says: "| First | 882.0 Hz | 880.3 Hz |"
+        read: "mode.notes.1.solid.frequency [7]"
+      - value: 2419 Hz
+        says: "| Second | 2431 Hz | 2419 Hz |"
+        read: "mode.notes.1.solid.frequency [8]"
+      - value: 0 Hz
+        says: "**The first six frequencies are zero.**"
+        read: "mode.notes.1.solid.frequency [6]"
+        tolerance: 1e-6 Hz
+        why: "a motion of the whole bar, which the engine gives as zero"
+  solid.glockenspiel_bar.octave:
+    model: examples/solid/glockenspiel_bar/model.yaml
+    set:
+      L: 121.3 mm
+    origin: an earlier run
+    numbers:
+      - value: 1756 Hz
+        says: "Omphys gives 1756 Hz, 0.2 % less"
+        read: "mode.notes.1.solid.frequency [7]"
+      - value: 0.2 percent
+        says: "Omphys gives 1756 Hz, 0.2 % less"
+        read: {f: "mode.notes.1.solid.frequency [7]", scaled: 1760 Hz}
+        formula: 1 - f/scaled
+  solid.rubber_pad:
+    model: examples/solid/rubber_pad/model.yaml
+    origin: an earlier run
+    numbers:
+      - value: "-0.002 m"
+        says: "solid.displacement: -0.002 to 0.00373694 m at t = 1 s"
+        read: "field.squeeze.1.solid.displacement [min]"
+      - value: 0.00373694 m
+        says: "solid.displacement: -0.002 to 0.00373694 m at t = 1 s"
+        read: "field.squeeze.1.solid.displacement [max]"
+      - value: "-259527 Pa"
+        says: "solid.pressure: -259527 to 2.27686e+06 Pa at t = 1 s"
+        read: "field.squeeze.1.solid.pressure [min]"
+      - value: 2.27686e6 Pa
+        says: "solid.pressure: -259527 to 2.27686e+06 Pa at t = 1 s"
+        read: "field.squeeze.1.solid.pressure [max]"
+      - value: 11217.7 N
+        says: "solid.reaction_force_z through base: 11217.7 N at t = 1 s"
+        read: "boundary.squeeze.1.solid.reaction_force_z [base]"
+      - value: "-11217.7 N"
+        says: "solid.reaction_force_z through top: -11217.7 N at t = 1 s"
+        read: "boundary.squeeze.1.solid.reaction_force_z [top]"
+  solid.tuning_fork:
+    model: examples/solid/tuning_fork/model.yaml
+    origin: an earlier run
+    numbers:
+      - value: 440.7 Hz
+        says: "| The note | 436 Hz | 440.7 Hz |"
+        read: "mode.notes.1.solid.frequency [3]"
+      - value: 137 Hz
+        says: "**Four frequencies come out: 137, 140, 441 and 533 Hz.**"
+        read: "mode.notes.1.solid.frequency [1]"
+      - value: 140 Hz
+        says: "**Four frequencies come out: 137, 140, 441 and 533 Hz.**"
+        read: "mode.notes.1.solid.frequency [2]"
+      - value: 441 Hz
+        says: "**Four frequencies come out: 137, 140, 441 and 533 Hz.**"
+        read: "mode.notes.1.solid.frequency [3]"
+      - value: 533 Hz
+        says: "**Four frequencies come out: 137, 140, 441 and 533 Hz.**"
+        read: "mode.notes.1.solid.frequency [4]"
+      - value: 441 Hz
+        says: "its note, 441 Hz"
+        read: "mode.notes.1.solid.frequency [3]"
+        readme: examples/README.md
+  solid.tuning_fork.fine:
+    model: examples/solid/tuning_fork/model.yaml
+    set:
+      cell: 1.5 mm
+    origin: an earlier run
+    numbers:
+      - value: 440.1 Hz
+        says: "the model gives 0.13 % less, 440.1 Hz"
+        read: "mode.notes.1.solid.frequency [3]"
+  solid.tuning_fork.longer:
+    model: examples/solid/tuning_fork/model.yaml
+    set:
+      L: 91.5 mm
+    origin: an earlier run
+    numbers:
+      - value: 392 Hz
+        says: "lowers it by two semitones, to a G (392 Hz)"
+        read: "mode.notes.1.solid.frequency [3]"
+  species.consecutive_reactions:
+    model: examples/species/consecutive_reactions/model.yaml
+    origin: closed form
+    numbers:
+      - value: 0.531604 mol/m^3
+        says: "| `c_A` at the centre | 0.531604 mol/m³ |"
+        read: {file: steady_a_probes.csv, column: "c_a [mol/m**3]", at: {index: 4}}
+      - value: 1.546367 mol/m^3
+        says: "| `c_B` at the centre | 1.546367 mol/m³ |"
+        read: {file: steady_b_probes.csv, column: "c_b [mol/m**3]", at: {index: 4}}
+      - value: 1.348649 mol/m^3
+        says: "| `c_B` at mid-depth | 1.348649 mol/m³ |"
+        read: {file: steady_b_probes.csv, column: "c_b [mol/m**3]", at: {index: 2}}
+      - value: "-3.85611e-6 mol/(m^2*s)"
+        says: "| `molar_flow` of A, surface | −3.85611 × 10⁻⁶ mol/(m²·s) |"
+        read: "boundary.steady.1.a.molar_flow [surface]"
+      - value: "2.68675e-6 mol/(m^2*s)"
+        says: "| `molar_flow` of B, surface | +2.68675 × 10⁻⁶ mol/(m²·s) |"
+        read: "boundary.steady.1.b.molar_flow [surface]"
+      - value: "1.16936e-6 mol/(m^2*s)"
+        says: "The difference of the two flows, 1.16936 × 10⁻⁶ mol/(m²·s)"
+        read:
+          a: "boundary.steady.1.a.molar_flow [surface]"
+          b: "boundary.steady.1.b.molar_flow [surface]"
+        formula: "-a - b"
+  species.reactive_channel:
+    model: examples/species/reactive_channel/model.yaml
+    origin: "an earlier run, beside the closed form"
+    numbers:
+      - value: 0.36862 mol/m^3
+        says: "| `c` at the outlet | 0.36861 mol/m³ | 0.36862 mol/m³ | `probes`, last point |"
+        read: {file: steady_species_probes.csv, column: "concentration [mol/m**3]", at: {index: 10}}
+      - value: "3.6861e-5 mol/(m*s)"
+        says: "| `molar_flow`, outlet | +3.6861e-5 mol/(m·s) | +3.6861e-5 mol/(m·s) |"
+        read: "boundary.steady.1.species.molar_flow [outlet]"
+      - value: "-1.00100e-4 mol/(m*s)"
+        says: "| `molar_flow`, inlet | -1.00100e-4 mol/(m·s) | -1.00100e-4 mol/(m·s) |"
+        read: "boundary.steady.1.species.molar_flow [inlet]"
+      - value: "6.324e-5 mol/(m*s)"
+        says: "| consumed by the reaction | 6.324e-5 mol/(m·s) | 6.324e-5 mol/(m·s) |"
+        read:
+          i: "boundary.steady.1.species.molar_flow [inlet]"
+          o: "boundary.steady.1.species.molar_flow [outlet]"
+        formula: "-i - o"
+      - value: 0.3686 mol/m^3
+        says: "species: c = 0.3686 mol/m^3 at the outlet"
+        read: {file: steady_species_probes.csv, column: "concentration [mol/m**3]", at: {index: 10}}
+        readme: examples/README.md
+  species.sorption_in_a_slab:
+    model: examples/species/sorption_in_a_slab/model.yaml
+    origin: "an earlier run, and the isotherm"
+    numbers:
+      - value: 2.5152e-3 mol/m^2
+        says: "| total amount after 1000 s, `c_total_amount` | 2.5204 × 10⁻³ mol/m² | 2.5152 × 10⁻³ mol/m² |"
+        read: "region.soak.1.uptake.c_total_amount [slab]"
+      - value: 3.984064e-3 mol/m^2
+        says: "| at equilibrium, `sorbed_amount` | 3.984064 × 10⁻³ mol/m² | 3.984064 × 10⁻³ mol/m² |"
+        read: "region.soak.2.uptake.sorbed_amount [slab]"
+      - value: 3.98406 mol/m^3
+        says: "= 3.98406 mol/m³ exactly"
+        read: "field.soak.2.uptake.sorbed [max]"
+  thermal.angle_ply_laminate:
+    model: examples/thermal/angle_ply_laminate/model.yaml
+    origin: "an earlier run, beside the closed form"
+    numbers:
+      - value: "1.956 W/(m*K)"
+        says: "| k_eff of the laminate | 1.956 W/(m·K) | 1.954 W/(m·K) |"
+        read:
+          heat: "boundary.steady.1.heat.heat_flow [cold]"
+          a: "probe.steady.1.heat.temperature [gauge_a]"
+          b: "probe.steady.1.heat.temperature [gauge_b]"
+          section: 4 mm^2
+          apart: 8 mm
+        formula: "heat/section*apart/(a - b)"
+      - value: 0.387 K
+        says: "less that on the axis: outer face | +0.387 K | +0.387 K |"
+        read:
+          edge: {file: steady_heat_probes.csv, column: "temperature [K]", at: {probe: outer_line, index: 8}}
+          axis: {file: steady_heat_probes.csv, column: "temperature [K]", at: {probe: outer_line, index: 4}}
+        formula: edge - axis
+      - value: "-0.388 K"
+        says: "| The same on the mid-plane | −0.388 K | −0.387 K |"
+        read:
+          edge: {file: steady_heat_probes.csv, column: "temperature [K]", at: {probe: inner_line, index: 8}}
+          axis: {file: steady_heat_probes.csv, column: "temperature [K]", at: {probe: inner_line, index: 4}}
+        formula: edge - axis
+      - value: "1.956 W/(m*K)"
+        says: "+-45 degree laminate: k_eff = 1.956 W/(m*K)"
+        read:
+          heat: "boundary.steady.1.heat.heat_flow [cold]"
+          a: "probe.steady.1.heat.temperature [gauge_a]"
+          b: "probe.steady.1.heat.temperature [gauge_b]"
+          section: 4 mm^2
+          apart: 8 mm
+        formula: "heat/section*apart/(a - b)"
+        readme: examples/README.md
+  thermal.angle_ply_laminate.one_way:
+    model: examples/thermal/angle_ply_laminate/model.yaml
+    replace:
+      "e1: [1, -1, 0], e2: [1, 1, 0]": "e1: [1, 1, 0], e2: [-1, 1, 0]"
+    origin: "an earlier run, beside the closed form"
+    numbers:
+      - value: "1.289 W/(m*K)"
+        says: "| k_eff with both layers at +45° | 1.289 W/(m·K) | 1.289 W/(m·K) |"
+        read:
+          heat: "boundary.steady.1.heat.heat_flow [cold]"
+          a: "probe.steady.1.heat.temperature [gauge_a]"
+          b: "probe.steady.1.heat.temperature [gauge_b]"
+          section: 4 mm^2
+          apart: 8 mm
+        formula: "heat/section*apart/(a - b)"
+  thermal.boiled_egg:
+    model: examples/thermal/boiled_egg/model.yaml
+    origin: "an earlier run, beside the exact solution of a ball"
+    numbers:
+      - value: 18.05 degC
+        says: "| 5 min | 18.05 °C | 18.05 °C | 65.2 °C |"
+        read: {file: cooking_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 300, probe: middle}}
+      - value: 65.2 degC
+        says: "| 5 min | 18.05 °C | 18.05 °C | 65.2 °C |"
+        read: {file: cooking_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 300, probe: edge_of_the_yolk}}
+      - value: 55.84 degC
+        says: "| 10 min | 55.84 °C | 55.84 °C | 84.1 °C |"
+        read: {file: cooking_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 600, probe: middle}}
+      - value: 84.1 degC
+        says: "| 10 min | 55.84 °C | 55.84 °C | 84.1 °C |"
+        read: {file: cooking_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 600, probe: edge_of_the_yolk}}
+      - value: 66.68 degC
+        says: "| 12 min | 66.68 °C | 66.68 °C | 88.1 °C |"
+        read: {file: cooking_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 720, probe: middle}}
+      - value: 88.1 degC
+        says: "| 12 min | 66.68 °C | 66.68 °C | 88.1 °C |"
+        read: {file: cooking_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 720, probe: edge_of_the_yolk}}
+      - value: 78.32 degC
+        says: "| 15 min | 78.32 °C | 78.32 °C | 92.3 °C |"
+        read: {file: cooking_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 900, probe: middle}}
+      - value: 92.3 degC
+        says: "| 15 min | 78.32 °C | 78.32 °C | 92.3 °C |"
+        read: {file: cooking_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 900, probe: edge_of_the_yolk}}
+      - value: 13 min
+        says: 13 minutes until the middle sets
+        read: {file: cooking_heat_probes.csv, column: "temperature [K]", at: {probe: middle}, take: "when 343.15 time [s]"}
+        readme: examples/README.md
+      - value: 6 min
+        says: "the outside of the yolk, 16 mm from the middle, sets in 6"
+        read: {file: cooking_heat_probes.csv, column: "temperature [K]", at: {probe: edge_of_the_yolk}, take: "when 343.15 time [s]"}
+  thermal.circuit_board:
+    model: examples/thermal/circuit_board/model.yaml
+    origin: "an earlier run, beside the double cosine series"
+    numbers:
+      - value: 66.61 degC
+        says: "| 0.75 mm, P2 (the model) | 66.61 °C | 46.08 °C | 33.22 °C |"
+        read: "probe.steady.1.heat.temperature [component]"
+      - value: 46.08 degC
+        says: "| 0.75 mm, P2 (the model) | 66.61 °C | 46.08 °C | 33.22 °C |"
+        read: "probe.steady.1.heat.temperature [below]"
+      - value: 33.22 degC
+        says: "| 0.75 mm, P2 (the model) | 66.61 °C | 46.08 °C | 33.22 °C |"
+        read: "probe.steady.1.heat.temperature [edge]"
+      - value: 66.6 degC
+        says: "anisotropic board: 66.6 degC at the component"
+        read: "probe.steady.1.heat.temperature [component]"
+        readme: examples/README.md
+  thermal.circuit_board.degree_3:
+    model: examples/thermal/circuit_board/model.yaml
+    replace:
+      "max_size: 0.75 mm": "max_size: 1.5 mm"
+      "discretization: {degree: 2}": "discretization: {degree: 3}"
+    origin: an earlier run
+    numbers:
+      - value: 66.63 degC
+        says: "| 1.5 mm, P3 | 66.63 °C | 46.10 °C | 33.22 °C |"
+        read: "probe.steady.1.heat.temperature [component]"
+      - value: 46.10 degC
+        says: "| 1.5 mm, P3 | 66.63 °C | 46.10 °C | 33.22 °C |"
+        read: "probe.steady.1.heat.temperature [below]"
+      - value: 33.22 degC
+        says: "| 1.5 mm, P3 | 66.63 °C | 46.10 °C | 33.22 °C |"
+        read: "probe.steady.1.heat.temperature [edge]"
+  thermal.circuit_board.mesh_1_0:
+    model: examples/thermal/circuit_board/model.yaml
+    replace:
+      "max_size: 0.75 mm": "max_size: 1.0 mm"
+    origin: an earlier run
+    numbers:
+      - value: 66.42 degC
+        says: "| 1.0 mm, P2 | 66.42 °C | 46.08 °C | 33.22 °C |"
+        read: "probe.steady.1.heat.temperature [component]"
+      - value: 46.08 degC
+        says: "| 1.0 mm, P2 | 66.42 °C | 46.08 °C | 33.22 °C |"
+        read: "probe.steady.1.heat.temperature [below]"
+      - value: 33.22 degC
+        says: "| 1.0 mm, P2 | 66.42 °C | 46.08 °C | 33.22 °C |"
+        read: "probe.steady.1.heat.temperature [edge]"
+  thermal.circuit_board.mesh_1_5:
+    model: examples/thermal/circuit_board/model.yaml
+    replace:
+      "max_size: 0.75 mm": "max_size: 1.5 mm"
+    origin: an earlier run
+    numbers:
+      - value: 66.46 degC
+        says: "| 1.5 mm, P2 | 66.46 °C | 45.90 °C | 33.22 °C |"
+        read: "probe.steady.1.heat.temperature [component]"
+      - value: 45.90 degC
+        says: "| 1.5 mm, P2 | 66.46 °C | 45.90 °C | 33.22 °C |"
+        read: "probe.steady.1.heat.temperature [below]"
+      - value: 33.22 degC
+        says: "| 1.5 mm, P2 | 66.46 °C | 45.90 °C | 33.22 °C |"
+        read: "probe.steady.1.heat.temperature [edge]"
+  thermal.copper_slab:
+    model: examples/thermal/copper_slab/model.yaml
+    origin: "it promises no number: that it runs is what is checked"
+    numbers: []
+  thermal.copper_trace:
+    model: examples/thermal/copper_trace/model.yaml
+    origin: "an earlier run, beside the cosine series"
+    numbers:
+      - value: 21.51 K
+        says: "| Trace | 21.51 K (46.5 °C) | 21.52 K |"
+        read: {t: "probe.steady.1.heat.temperature [trace]", air: 298.15 K}
+        formula: t - air
+      - value: 17.47 K
+        says: "| Other face, below the trace | 17.47 K | 17.48 K |"
+        read: {t: "probe.steady.1.heat.temperature [below]", air: 298.15 K}
+        formula: t - air
+      - value: 0.514 K
+        says: "| Edge of the board | 0.514 K | 0.514 K |"
+        read: {t: "probe.steady.1.heat.temperature [edge]", air: 298.15 K}
+        formula: t - air
+      - value: 21.5 K
+        says: "21.5 K above the air, against a cosine series"
+        read: {t: "probe.steady.1.heat.temperature [trace]", air: 298.15 K}
+        formula: t - air
+        readme: examples/README.md
+  thermal.cup_of_coffee:
+    model: examples/thermal/cup_of_coffee/model.yaml
+    origin: an earlier run
+    numbers:
+      - value: 68.6 degC
+        says: "| After 10 minutes | 67.4 °C | 68.6 °C |"
+        read: {file: cooling_heat_regions.csv, column: value, at: {"time [s]": 600, quantity: temperature_mean, region: coffee}}
+      - value: 61.7 degC
+        says: "| After 20 minutes | 60.3 °C | 61.7 °C |"
+        read: {file: cooling_heat_regions.csv, column: value, at: {"time [s]": 1200, quantity: temperature_mean, region: coffee}}
+      - value: 43.0 degC
+        says: "| After an hour | 41.4 °C | 43.0 °C |"
+        read: {file: cooling_heat_regions.csv, column: value, at: {"time [s]": 3600, quantity: temperature_mean, region: coffee}}
+      - value: 23 min
+        says: "| At 60 °C | after 20 min | after 23 min |"
+        read: {file: cooling_heat_regions.csv, column: value, at: {quantity: temperature_mean, region: coffee}, take: "when 333.15 time [s]"}
+      - value: 23 min
+        says: 23 minutes to 60 °C
+        read: {file: cooling_heat_regions.csv, column: value, at: {quantity: temperature_mean, region: coffee}, take: "when 333.15 time [s]"}
+        readme: examples/README.md
+  thermal.fin_sweep:
+    model: examples/thermal/fin_sweep/model.yaml
+    origin: it promises no number without the sweep
+    numbers: []
+  thermal.fin_sweep.sweep:
+    model: examples/thermal/fin_sweep/model.yaml
+    command: sweep
+    origin: "an earlier run, beside the formula of a fin"
+    numbers:
+      - value: 363.9323 K
+        says: "| 5 | 0.500 | 363.9323 | 363.9320 | 74.566 |"
+        read: "probe.tip.heat.temperature [point 0]"
+      - value: 74.566 W/m
+        says: "| 5 | 0.500 | 363.9323 | 363.9320 | 74.566 |"
+        read: {base: "boundary.heat.heat_flow.base [point 0]"}
+        formula: "-base"
+      - value: 356.3410 K
+        says: "| 10 | 0.707 | 356.3410 | 356.3402 | 138.770 |"
+        read: "probe.tip.heat.temperature [point 1]"
+      - value: 138.770 W/m
+        says: "| 10 | 0.707 | 356.3410 | 356.3402 | 138.770 |"
+        read: {base: "boundary.heat.heat_flow.base [point 1]"}
+        formula: "-base"
+      - value: 339.9861 K
+        says: "| 25 | 1.118 | 339.9861 | 339.9843 | 290.055 |"
+        read: "probe.tip.heat.temperature [point 2]"
+      - value: 290.055 W/m
+        says: "| 25 | 1.118 | 339.9861 | 339.9843 | 290.055 |"
+        read: {base: "boundary.heat.heat_flow.base [point 2]"}
+        formula: "-base"
+      - value: 324.2825 K
+        says: "| 50 | 1.581 | 324.2825 | 324.2795 | 466.077 |"
+        read: "probe.tip.heat.temperature [point 3]"
+      - value: 466.077 W/m
+        says: "| 50 | 1.581 | 324.2825 | 324.2795 | 466.077 |"
+        read: {base: "boundary.heat.heat_flow.base [point 3]"}
+        formula: "-base"
+      - value: 309.6999 K
+        says: "| 100 | 2.236 | 309.6999 | 309.6957 | 700.023 |"
+        read: "probe.tip.heat.temperature [point 4]"
+      - value: 700.023 W/m
+        says: "| 100 | 2.236 | 309.6999 | 309.6957 | 700.023 |"
+        read: {base: "boundary.heat.heat_flow.base [point 4]"}
+        formula: "-base"
+  thermal.heat_sink:
+    model: examples/thermal/heat_sink/model.yaml
+    origin: an earlier run; by hand 58.48 °C
+    numbers:
+      - value: 58.66 degC
+        says: "| Chip (middle of the lower face) | 58.48 °C | 58.66 °C |"
+        read: "probe.steady.1.heat.temperature [chip]"
+      - value: 58.7 degC
+        says: 58.7 °C at the chip
+        read: "probe.steady.1.heat.temperature [chip]"
+        readme: examples/README.md
+  thermal.heated_floor:
+    model: examples/thermal/heated_floor/model.yaml
+    origin: an earlier run
+    numbers:
+      - value: 91.0 W/m^2
+        says: "| Heat to the room | 92.7 W/m² | 91.0 W/m² |"
+        read: {heat: "boundary.steady.1.heat.heat_flow [floor]", width: 600 mm}
+        formula: heat/width
+      - value: 28.4 degC
+        says: "| Mean of the floor, T_room + q/h | 28.6 °C | 28.4 °C |"
+        read:
+          heat: "boundary.steady.1.heat.heat_flow [floor]"
+          width: 600 mm
+          room: 293.15 K
+          h: "10.8 W/(m^2*K)"
+        formula: room + heat/width/h
+      - value: 28.8 degC
+        says: "| Floor over a pipe | | 28.8 °C |"
+        read: "probe.steady.1.heat.temperature [over_a_pipe]"
+      - value: 28.1 degC
+        says: "| Floor between two pipes | | 28.1 °C |"
+        read: "probe.steady.1.heat.temperature [between_pipes]"
+      - value: 25.6 degC
+        says: "| 1 h | 25.6 °C | 23.5 °C |"
+        read: {file: warm_up_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 3600, probe: over_a_pipe}}
+      - value: 23.5 degC
+        says: "| 1 h | 25.6 °C | 23.5 °C |"
+        read: {file: warm_up_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 3600, probe: between_pipes}}
+      - value: 27.5 degC
+        says: "| 2 h | 27.5 °C | 26.2 °C |"
+        read: {file: warm_up_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 7200, probe: over_a_pipe}}
+      - value: 26.2 degC
+        says: "| 2 h | 27.5 °C | 26.2 °C |"
+        read: {file: warm_up_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 7200, probe: between_pipes}}
+      - value: 28.3 degC
+        says: "| 3 h | 28.3 °C | 27.3 °C |"
+        read: {file: warm_up_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 10800, probe: over_a_pipe}}
+      - value: 27.3 degC
+        says: "| 3 h | 28.3 °C | 27.3 °C |"
+        read: {file: warm_up_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 10800, probe: between_pipes}}
+      - value: 28.8 degC
+        says: "| 8 h | 28.8 °C | 28.1 °C |"
+        read: {file: warm_up_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 28800, probe: over_a_pipe}}
+      - value: 28.1 degC
+        says: "| 8 h | 28.8 °C | 28.1 °C |"
+        read: {file: warm_up_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 28800, probe: between_pipes}}
+      - value: 0.8 K
+        says: "**The floor is even within 0.8 °C**"
+        read:
+          over: "probe.steady.1.heat.temperature [over_a_pipe]"
+          between: "probe.steady.1.heat.temperature [between_pipes]"
+        formula: over - between
+      - value: 91 W/m^2
+        says: 91 W/m² and a floor even within 0.8 °C
+        read: {heat: "boundary.steady.1.heat.heat_flow [floor]", width: 600 mm}
+        formula: heat/width
+        readme: examples/README.md
+  thermal.heated_plate:
+    model: examples/thermal/heated_plate/model.yaml
+    origin: an earlier run; the closed form gives 322.013 K
+    numbers:
+      - value: 322.011 K
+        says: "(2 mm, P1) gives 322.011 K at the hottest corner"
+        read: "field.steady.1.heat.temperature [max]"
+      - value: 2000 W/m
+        says: 2000 W/m through the cooled face to round-off
+        read: "boundary.steady.1.heat.heat_flow [cooled_face]"
+        tolerance: 1e-6 W/m
+        why: the README has it to round-off
+  thermal.hollow_sphere:
+    model: examples/thermal/hollow_sphere/model.yaml
+    origin: an earlier run; the closed form gives 333.33 K and 251.3 W
+    numbers:
+      - value: 332.99 K
+        says: 332.99 K and 249.5 W with the 2 mm mesh
+        read: "probe.steady.1.heat.temperature [mid_wall]"
+      - value: 249.5 W
+        says: 332.99 K and 249.5 W with the 2 mm mesh
+        read: "boundary.steady.1.heat.heat_flow [surface]"
+  thermal.hot_water_pipe:
+    model: examples/thermal/hot_water_pipe/model.yaml
+    origin: resistances in series
+    numbers:
+      - value: 27.34 W/m
+        says: "| Heat lost by a metre of bare pipe | 27.34 W/m | 27.34 W/m |"
+        read: {heat: "boundary.steady.1.heat.heat_flow [bare_surface]", l: 60 mm}
+        formula: heat/l
+      - value: 8.814 W/m
+        says: "| Heat lost by a metre of insulated pipe | 8.814 W/m | 8.814 W/m |"
+        read: {heat: "boundary.steady.1.heat.heat_flow [insulated_surface]", l: 60 mm}
+        formula: heat/l
+      - value: 59.56 degC
+        says: "| Surface of the bare pipe | 59.56 °C | 59.56 °C |"
+        read: "probe.steady.1.heat.temperature [bare]"
+      - value: 24.68 degC
+        says: "| Surface of the insulation | 24.68 °C | 24.68 °C |"
+        read: "probe.steady.1.heat.temperature [insulated]"
+  thermal.insulated_wall:
+    model: examples/thermal/insulated_wall/model.yaml
+    origin: resistances in series
+    numbers:
+      - value: 65.98 W/m^2
+        says: "| Heat through the bare wall | 65.98 W/m² | 65.98 W/m² |"
+        read: {heat: "boundary.steady.1.heat.heat_flow [bare_outside]", height: 50 cm}
+        formula: heat/height
+      - value: 7.135 W/m^2
+        says: "| Heat through the insulated wall | 7.135 W/m² | 7.135 W/m² |"
+        read: {heat: "boundary.steady.1.heat.heat_flow [insulated_outside]", height: 50 cm}
+        formula: heat/height
+      - value: 11.42 degC
+        says: "| Surface in the room, bare wall | 11.42 °C | 11.42 °C |"
+        read: "probe.steady.1.heat.temperature [bare_surface]"
+      - value: 19.07 degC
+        says: "| Surface in the room, insulated wall | 19.07 °C | 19.07 °C |"
+        read: "probe.steady.1.heat.temperature [insulated_surface]"
+  thermal.layered_plate:
+    model: examples/thermal/layered_plate/model.yaml
+    origin: closed form
+    numbers:
+      - value: 313.15 K
+        says: "`omphys run` gives 313.15 K to 413.154 K"
+        read: "field.steady.1.heat.temperature [min]"
+      - value: 413.154 K
+        says: "`omphys run` gives 313.15 K to 413.154 K"
+        read: "field.steady.1.heat.temperature [max]"
+  thermal.oscillating_wall:
+    model: examples/thermal/oscillating_wall/model.yaml
+    origin: "an earlier run, beside the exact solution"
+    numbers:
+      - value: 303.259 K
+        says: "| t = 150 s | 303.259 | 303.211 |"
+        read: {file: one_period_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 150}}
+      - value: 296.389 K
+        says: "| t = 300 s | 296.389 | 296.365 |"
+        read: {file: one_period_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 300}}
+      - value: 296.757 K
+        says: "| t = 450 s | 296.757 | 296.789 |"
+        read: {file: one_period_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 450}}
+      - value: 303.622 K
+        says: "| t = 600 s | 303.622 | 303.635 |"
+        read: {file: one_period_heat_probes.csv, column: "temperature [K]", at: {"time [s]": 600}}
+      - value: "90"
+        says: "Five meshes, from 90 to 675 cells"
+        read: {manifest: engine.adaptive.rounds.0.cells}
+        tolerance: "0"
+        why: a count
+      - value: "675"
+        says: "Five meshes, from 90 to 675 cells"
+        read: {manifest: engine.adaptive.rounds.4.cells}
+        tolerance: "0"
+        why: a count
+      - value: "0.107"
+        says: "The estimated error of the last one is 0.107, below the target of 0.15; that of the first was 0.534"
+        read: {manifest: engine.adaptive.rounds.4.estimated_relative_energy_error}
+      - value: "0.534"
+        says: "The estimated error of the last one is 0.107, below the target of 0.15; that of the first was 0.534"
+        read: {manifest: engine.adaptive.rounds.0.estimated_relative_energy_error}
+  thermal.pipe_insulation:
+    model: examples/thermal/pipe_insulation/model.yaml
+    origin: "closed form, and an earlier run"
+    numbers:
+      - value: 305.6498 K
+        says: "| P2 (the example) | 633 | 305.6498 K |"
+        read: "field.steady.1.heat.temperature [min]"
+      - value: "633"
+        says: "| P2 (the example) | 633 | 305.6498 K |"
+        read: {manifest: engine.unknowns}
+        tolerance: "0"
+        why: a count
+      - value: 62.83 W/m
+        says: "= 62.83 W/m"
+        read: {heat: "boundary.steady.1.heat.heat_flow [outer_surface]", l: 10 cm}
+        formula: heat/l
+  thermal.pipe_insulation.degree_1:
+    model: examples/thermal/pipe_insulation/model.yaml
+    replace:
+      "discretization: {degree: 2}": "discretization: {degree: 1}"
+    origin: an earlier run
+    numbers:
+      - value: 305.6334 K
+        says: "| 172 | 305.6334 K |"
+        read: "field.steady.1.heat.temperature [min]"
+      - value: "172"
+        says: "| 172 | 305.6334 K |"
+        read: {manifest: engine.unknowns}
+        tolerance: "0"
+        why: a count
+  thermal.pipe_insulation.degree_3:
+    model: examples/thermal/pipe_insulation/model.yaml
+    replace:
+      "discretization: {degree: 2}": "discretization: {degree: 3}"
+    origin: an earlier run
+    numbers:
+      - value: 305.64991 K
+        says: "| P3 (`degree: 3`) | 1384 | 305.64991 K |"
+        read: "field.steady.1.heat.temperature [min]"
+      - value: "1384"
+        says: "| P3 (`degree: 3`) | 1384 | 305.64991 K |"
+        read: {manifest: engine.unknowns}
+        tolerance: "0"
+        why: a count
+  thermal.processor_board:
+    model: examples/thermal/processor_board/model.yaml
+    origin: an earlier run
+    numbers:
+      - value: 58.2 degC
+        says: "| Heat sink, mean | 58.4 °C | 58.2 °C |"
+        read: "region.steady.1.heat.temperature_mean [heat_sink]"
+      - value: 68 degC
+        says: "| Processor | | 68 °C |"
+        read: "probe.steady.1.heat.temperature [processor]"
+      - value: 85.3 W
+        says: 85.3 W leave by the heat sink and 4.7 W by the board
+        read: "boundary.steady.1.heat.heat_flow [fins]"
+      - value: 4.7 W
+        says: 85.3 W leave by the heat sink and 4.7 W by the board
+        read:
+          a: "boundary.steady.1.heat.heat_flow [rest]"
+          b: "boundary.steady.1.heat.heat_flow [holes]"
+        formula: a + b
+      - value: 31 degC
+        says: The parts at the edge of the board are at 31 to 39 °C
+        read: "region.steady.1.heat.temperature_min [capacitors]"
+      - value: 39 degC
+        says: The parts at the edge of the board are at 31 to 39 °C
+        read: "region.steady.1.heat.temperature_max [chips]"
+      - value: 68 degC
+        says: 68 °C at the processor
+        read: "probe.steady.1.heat.temperature [processor]"
+        readme: examples/README.md
+  thermal.processor_board.no_fan:
+    model: examples/thermal/processor_board/model.yaml
+    set:
+      h_fan: "10 W/(m^2*K)"
+    origin: an earlier run
+    numbers:
+      - value: 193 degC
+        says: The processor reaches 193 °C
+        read: "probe.steady.1.heat.temperature [processor]"
+  thermal.radiant_oven:
+    model: examples/thermal/radiant_oven/model.yaml
+    origin: the energy balance
+    numbers:
+      - value: 2 kW/m
+        says: "the heater's equals its 2 kW per metre"
+        read: "boundary.steady.1.heat.net_radiation [heater_surface]"
+        tolerance: 1e-5 kW/m
+        why: "a balance, which closes to the tolerance of the solver"
+      - value: 0 W/m
+        says: the net radiation of the load sums to zero
+        read: "boundary.steady.1.heat.net_radiation [load_surface]"
+        tolerance: 0.01 W/m
+        why: "a balance, which closes to the tolerance of the solver"
+      - value: 2 kW/m
+        says: on the outer walls carries the 2 kW per metre to the air
+        read:
+          top: "boundary.steady.1.heat.heat_flow [outside_top]"
+          bottom: "boundary.steady.1.heat.heat_flow [outside_bottom]"
+          left: "boundary.steady.1.heat.heat_flow [outside_left]"
+          right: "boundary.steady.1.heat.heat_flow [outside_right]"
+        formula: top + bottom + left + right
+        tolerance: 1e-5 kW/m
+        why: "a balance, which closes to the tolerance of the solver"
+  thermal.radiant_oven.warm_up:
+    model: examples/thermal/radiant_oven/warm_up.yaml
+    origin: an earlier run
+    numbers:
+      - value: 616 K
+        says: "after 2 h the heater is at 616 K and the load's centre at 372 K"
+        read: "probe.warm_up.1.heat.temperature [heater_centre]"
+      - value: 372 K
+        says: "after 2 h the heater is at 616 K and the load's centre at 372 K"
+        read: "probe.warm_up.1.heat.temperature [load_centre]"
+  thermal.ramped_wall:
+    model: examples/thermal/ramped_wall/model.yaml
+    origin: series
+    numbers:
+      - value: 338.70556 K
+        says: gives 338.70556 K on the back face
+        read: "field.heating.1.heat.temperature [min]"
+      - value: 343.150 K
+        says: "T(0, 600 s) = 343.150 K (70.00 °C)"
+        read: "field.heating.1.heat.temperature [max]"
+  thermal.reentrant_corner:
+    model: examples/thermal/reentrant_corner/model.yaml
+    origin: "an earlier run, beside the exact solution"
+    numbers:
+      - value: "4670"
+        says: "This model (4670 cells, 2414 unknowns, P1) gives 305.836 K at `near_corner` and 18371 K² for `dirichlet_energy`"
+        read: {manifest: mesh.cells}
+        tolerance: "0"
+        why: a count
+      - value: "2414"
+        says: "This model (4670 cells, 2414 unknowns, P1) gives 305.836 K at `near_corner` and 18371 K² for `dirichlet_energy`"
+        read: {manifest: engine.unknowns}
+        tolerance: "0"
+        why: a count
+      - value: 305.836 K
+        says: "This model (4670 cells, 2414 unknowns, P1) gives 305.836 K at `near_corner` and 18371 K² for `dirichlet_energy`"
+        read: "probe.steady.1.heat.temperature [near_corner]"
+      - value: 18371 K^2
+        says: "This model (4670 cells, 2414 unknowns, P1) gives 305.836 K at `near_corner` and 18371 K² for `dirichlet_energy`"
+        read: "region.steady.1.heat.dirichlet_energy [plate]"
+  thermal.steel_wall:
+    model: examples/thermal/steel_wall/model.yaml
+    origin: closed form
+    numbers:
+      - value: 427.924 K
+        says: "(`cooled_centre`, 427.924 K)"
+        read: "probe.steady.1.heat.temperature [cooled_centre]"
+      - value: 473.15 K
+        says: "from 473.15 K to 427.924 K, linear"
+        read: "probe.steady.1.heat.temperature [across, max]"
+      - value: 427.924 K
+        says: "from 473.15 K to 427.924 K, linear"
+        read: "probe.steady.1.heat.temperature [across, min]"
+      - value: 6738.69 W/m^2
+        says: "= 6738.69 W/m²"
+        read: {heat: "boundary.steady.1.heat.heat_flow [cooled_face]", area: 0.04 m^2}
+        formula: heat/area
+  thermal.wall_sweep:
+    model: examples/thermal/wall_sweep/model.yaml
+    origin: it promises no number without the sweep
+    numbers: []
+  thermal.wall_sweep.sweep:
+    model: examples/thermal/wall_sweep/model.yaml
+    command: sweep
+    origin: closed form
+    numbers:
+      - value: 447.288 K
+        says: "| 14.9 | 0.05 | 447.288 | 7706.90 | 7706.90 |"
+        read: "probe.cooled.heat.temperature [point 0]"
+      - value: 7706.90 W/m^2
+        says: "| 14.9 | 0.05 | 447.288 | 7706.90 | 7706.90 |"
+        read: "boundary.heat.heat_flow.cooled_face [point 0]"
+      - value: 427.924 K
+        says: "| 14.9 | 0.10 | 427.924 | 6738.69 | 6738.69 |"
+        read: "probe.cooled.heat.temperature [point 1]"
+      - value: 6738.69 W/m^2
+        says: "| 14.9 | 0.10 | 427.924 | 6738.69 | 6738.69 |"
+        read: "boundary.heat.heat_flow.cooled_face [point 1]"
+      - value: 412.882 K
+        says: "| 14.9 | 0.15 | 412.882 | 5986.61 | 5986.61 |"
+        read: "probe.cooled.heat.temperature [point 2]"
+      - value: 5986.61 W/m^2
+        says: "| 14.9 | 0.15 | 412.882 | 5986.61 | 5986.61 |"
+        read: "boundary.heat.heat_flow.cooled_face [point 2]"
+      - value: 400.861 K
+        says: "| 14.9 | 0.20 | 400.861 | 5385.54 | 5385.54 |"
+        read: "probe.cooled.heat.temperature [point 3]"
+      - value: 5385.54 W/m^2
+        says: "| 14.9 | 0.20 | 400.861 | 5385.54 | 5385.54 |"
+        read: "boundary.heat.heat_flow.cooled_face [point 3]"
+      - value: 464.579 K
+        says: "| 50 | 0.05 | 464.579 | 8571.43 | 8571.43 |"
+        read: "probe.cooled.heat.temperature [point 4]"
+      - value: 8571.43 W/m^2
+        says: "| 50 | 0.05 | 464.579 | 8571.43 | 8571.43 |"
+        read: "boundary.heat.heat_flow.cooled_face [point 4]"
+      - value: 443.150 K
+        says: "| 50 | 0.20 | 443.150 | 7500.00 | 7500.00 |"
+        read: "probe.cooled.heat.temperature [point 7]"
+      - value: 7500.00 W/m^2
+        says: "| 50 | 0.20 | 443.150 | 7500.00 | 7500.00 |"
+        read: "boundary.heat.heat_flow.cooled_face [point 7]"
+      - value: 471.271 K
+        says: "| 237 | 0.05 | 471.271 | 8906.05 | 8906.05 |"
+        read: "probe.cooled.heat.temperature [point 8]"
+      - value: 8906.05 W/m^2
+        says: "| 237 | 0.05 | 471.271 | 8906.05 | 8906.05 |"
+        read: "boundary.heat.heat_flow.cooled_face [point 8]"
+      - value: 465.863 K
+        says: "| 237 | 0.20 | 465.863 | 8635.63 | 8635.63 |"
+        read: "probe.cooled.heat.temperature [point 11]"
+      - value: 8635.63 W/m^2
+        says: "| 237 | 0.20 | 465.863 | 8635.63 | 8635.63 |"
+        read: "boundary.heat.heat_flow.cooled_face [point 11]"

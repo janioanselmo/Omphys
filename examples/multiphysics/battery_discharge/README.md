@@ -33,7 +33,10 @@ No value was adjusted to the temperature or to the voltage of the discharge.
 | --- | --- | --- |
 | End, at 2.5 V | 3371 s | 3549 to 3553 s |
 | Surface at mid-height, rise after 1685 s | 11.3 K | 9.5 to 11.6 K |
-| Surface at mid-height, rise at the end of each | 20.7 K | 15.5 to 19.2 K |
+| Surface at mid-height, rise at the end of each | 20.8 K | 15.5 to 19.2 K |
+
+With the exact temperatures of the start and of the chamber, in the comparison below, the rise at the end is
+20.7 K.
 
 The model follows the cells over most of the discharge and is too warm at its end, which it also
 reaches 5 % too soon: the voltage of the model falls early, and its heat capacity, 52.8 J/K for the cell, may be

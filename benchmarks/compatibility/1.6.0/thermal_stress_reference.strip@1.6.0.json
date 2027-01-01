@@ -28,7 +28,13 @@
   "dolfinx": "0.11.0",
   "petsc": "3.25.6",
   "seconds": [
-   6.1
+   85.2
+  ]
+ },
+ "scales": {
+  "main.1.solid.reaction_force": [
+   7338240.0,
+   "N/m"
   ]
  },
  "numbers": {
