@@ -177,6 +177,22 @@ jobs:
         run: |
           pip install --no-deps cantera==3.2.0 ruamel.yaml==0.19.1
           python -c "import cantera, dolfinx; print(cantera.__version__, dolfinx.__version__)"
+      # The weak forms that FFCx compiled in an earlier run. FFCx names each file by the form, its
+      # version and the compiler flags, so a form that changed is compiled again whatever the key;
+      # the key only says when to store a new cache. The part is its position in the matrix: a
+      # key holds no commas.
+      - name: Restore the compiled forms
+        id: forms
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/fenics
+          key: forms-ubuntu-24.04-${{ strategy.job-index }}-${{ hashFiles('environment.yml', 'conda-lock.yml') }}-${{ hashFiles('core/src/omphys/infrastructure/fenicsx/**', 'modules/*/src/*/infrastructure/fenicsx/**') }}
+          restore-keys: forms-ubuntu-24.04-${{ strategy.job-index }}-${{ hashFiles('environment.yml', 'conda-lock.yml') }}-
+      - name: Mark the restored forms as not read
+        run: |
+          mkdir -p ~/.cache/fenics
+          find ~/.cache/fenics -type f -exec touch -a -d 2000-01-01 {} +
+          echo "$(find ~/.cache/fenics -name '*.c.cached' | wc -l) forms, $(du -sh ~/.cache/fenics | cut -f1)"
       - name: Integration tests
         run: |
           ignored=()
@@ -224,6 +240,28 @@ jobs:
             fi
           done
           exit "$status"
+      # Only complete forms (a `.c` without its `.c.cached` makes FFCx wait and fail with
+      # TimeoutError) that this run compiled or read, so that the cache does not grow. Stored on
+      # main only, which every pull request reads: one of a pull request serves no other. A job
+      # that failed or was cancelled does not get here.
+      - name: Choose the compiled forms to store
+        if: github.ref == 'refs/heads/main' && steps.forms.outputs.cache-hit != 'true'
+        run: |
+          cd ~/.cache/fenics
+          echo "before: $(find . -name '*.c.cached' | wc -l) forms, $(du -sh . | cut -f1)"
+          echo "not read: $(find . -name '*.so' ! -newerat 2001-01-01 | wc -l)"
+          find . -name '*.so' ! -newerat 2001-01-01 -delete
+          for c in *.c; do
+            if [ ! -e "$c.cached" ] || ! compgen -G "${c%.c}.*.so" > /dev/null; then rm -f "${c%.c}".*; fi
+          done
+          find . -name '*.o' -delete
+          echo "stored: $(find . -name '*.c.cached' | wc -l) forms, $(du -sh . | cut -f1)"
+      - name: Store the compiled forms
+        if: github.ref == 'refs/heads/main' && steps.forms.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/fenics
+          key: ${{ steps.forms.outputs.cache-primary-key }}
       - name: The GUI against the engine (Qt offscreen)
         if: matrix.part == 'rest'
         # Versions of uv.lock, so a new release of Qt does not break the job. --no-deps: what they
