@@ -369,6 +369,7 @@ def test_the_reduced_matrix_is_regular(write_model: Write) -> None:
     """The constant pressure is held by one row, so the factorisation has no null pivot to find."""
     from dolfinx import fem
 
+    from omphys.infrastructure.fenicsx.fields import attach_constant, release_constant
     from omphys.infrastructure.fenicsx.fields_transient import _LinearSteps
 
     model, mesh, setup, step = _setup(write_model("regular", _model(inertia="false")))
@@ -378,8 +379,9 @@ def test_the_reduced_matrix_is_regular(write_model: Write) -> None:
     u = [fem.Function(V) for V in forms.spaces]
     steps = _LinearSteps(context, forms, u, petsc_options(step.solver), "regular_")
     steps.solve(reassemble=True)
-    [constant] = steps._kernel[1]
     matrix = steps.problem.solver.getOperators()[0]
+    kernel = attach_constant(matrix, forms.spaces, 1, (), forms.constraint, singular=False)
+    [constant] = kernel[1]
     image = matrix.createVecLeft()
     matrix.mult(constant, image)
     [added] = steps._reduced.pinned.values()
@@ -388,6 +390,7 @@ def test_the_reduced_matrix_is_regular(write_model: Write) -> None:
     assert size == pytest.approx(added * constant.max()[1], rel=1e-9)
     factors = steps.problem.solver.getPC().getFactorMatrix()
     assert factors.getMumpsInfog(28) == 0  # null pivots
+    release_constant(kernel)
     steps.close()
 
 
