@@ -1362,6 +1362,16 @@ that it is loose for the problem. The iterative linear solver and the checks of 
 coupled group follow the same rule; a physics whose residual is at the round-off
 of its own terms is accepted.
 
+A step below 1e-8 of the solution usually means that the residual is at round-off. Where it is not, the
+run warns, once in each step of a study:
+
+- *Newton's method stopped too soon*: the field hardly changes any more, but fluxes and balances may be
+  wrong. Look for a source, a property or a rate that changes almost at once within a very narrow range
+  of the field, and make it more gradual.
+- *Newton's method did not solve the equations*: no step lowered the residual and the field stayed where it
+  was. Do not trust the results from there on; try a smaller time step, a closer initial value or a finer
+  mesh.
+
 ### Iterative solver of a flow
 
 The direct solver is the default and the right choice for every 2D flow and for small 3D ones. In

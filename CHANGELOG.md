@@ -163,6 +163,10 @@ All notable changes to this project are documented here. The format follows
 - `omphys validate` refuses a probe outside a geometry described in the model file, a line probe with more than 1 000 000
   points, an empty `reference` and `true` where a whole number goes. It warns of a `mesh.max_size` or a time step far too
   small for the model, and of a pattern of `sweep.results` that matches no result.
+- A run warns when Newton's method ends a solve that is not solved. PETSc accepts a solve whose last step is small, whatever
+  its residual: a source that switches within 1e-6 K left 1 % of the residual, and a line search that failed on a huge step
+  was taken for a small one, with the field left where it was. The warning comes once in each step of a study and says what
+  to look for. Solves at round-off are not told of, and no result changes (ADR 0029).
 - GUI: an update stopped at the instant it starts to remove a version could leave the uninstaller held, without running, and
   that version on the computer until Windows restarted, with a wait of 10 minutes at the next start.
 - `omphys validate` warns of a parameter set of a battery cell that PyBaMM does not have, with the closest name; only the run
