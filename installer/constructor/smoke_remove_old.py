@@ -8,11 +8,12 @@ published versions installed beside it (.github/workflows/installer-windows.yml)
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import time
 from pathlib import Path
 
-from omphys_gui.update import old_versions
+from omphys_gui.update import old_versions, uninstaller
 
 
 def main() -> None:
@@ -33,12 +34,21 @@ def main() -> None:
     model.parent.mkdir()
     model.write_text("name: mine", encoding="utf-8")
 
+    # What a window leaves if it is killed as it starts the uninstaller: a process that never
+    # runs. It holds the folder, and no removal could end.
+    program = found[1].folder / old_versions.UNINSTALLER
+    suspended = 0x4
+    stuck = subprocess.Popen([program, "/S"], creationflags=suspended)
+    time.sleep(uninstaller.NEVER_RAN_AFTER + 1)
+
     for item in found:
+        start = time.monotonic()
         done = old_versions.remove_interface(item, documents)
-        print(done)
+        print(done, f"{time.monotonic() - start:.0f} s")
         assert done.kept is None
         assert not item.folder.exists()
         assert (done.copies is not None) == (item is found[0])
+    assert stuck.poll() is not None
     copy = documents / "Omphys" / "from-1.3.1" / "meus casos" / "simulação.yaml"
     assert copy.read_text(encoding="utf-8") == "name: mine"
     rest = [item.folder for item in old_versions.interfaces()]

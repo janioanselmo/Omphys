@@ -259,10 +259,34 @@ def configured(a: Any, b: Any, request: EigenRequest, count: int) -> Iterator[An
             msg = f"the eigensolver failed (PETSc error {petsc_code(error)})"
             raise SimulationError(msg) from error
         yield eps
-    finally:
+    except BaseException as failure:
+        free_failed(eps, failure)
+        raise
+    else:
         eps.destroy()
+    finally:
         for name in given:
             database.delValue(name)
+
+
+def free_failed(solver: Any, failure: BaseException) -> None:
+    """Free an ``EPS`` or ``PEP`` after ``failure``, which stays the error that is raised.
+
+    A solve that stops half way may leave the small dense problem of SLEPc (``DS``) with a
+    matrix in use, which PETSc then refuses to free (error 58). It happens where the matrix of the
+    inner product turns out not to be positive after some vectors, as the stiffness of a body
+    without supports, whose zeros have the sign of their round-off. That object, of a few
+    hundred numbers a side, is left in memory: freeing it again, as the collector would, gives
+    the same error. What else cannot be freed goes as a note to ``failure``. Collective.
+    """
+    from petsc4py import PETSc
+
+    try:
+        small = solver.getDS()
+        small.incRef()  # never given back
+        solver.destroy()
+    except (PETSc.Error, SystemError) as error:
+        failure.add_note(f"the eigensolver was not freed either (PETSc error {petsc_code(error)})")
 
 
 def petsc_code(error: BaseException) -> int | None:

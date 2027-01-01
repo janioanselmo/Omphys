@@ -36,7 +36,7 @@ TIMEOUT = 30.0
 _SILENCE = 10.0
 """Seconds without a byte after which a connection is given up."""
 
-_VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+_VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -217,7 +217,7 @@ def _read_list(data: bytes, program: str) -> Release:
     _require(content.get("program") == program, "the list is of another program")
     version: Any = content.get("version")
     notes: Any = content.get("notes")
-    _require(_matches(_VERSION, version), f"version {version!r} is not X.Y.Z")
+    _require(_matches(_VERSION, version), f"version {version!r} is not X.Y.Z or X.Y.ZrcN")
     _require(_matches(_ADDRESS, notes), "notes is not an https address")
     corrects: Any = content.get("corrects_results")
     _require(isinstance(corrects, bool), "corrects_results is not true or false")

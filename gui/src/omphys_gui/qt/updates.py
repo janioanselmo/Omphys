@@ -25,7 +25,7 @@ from omphys_gui.update import installed as installation
 from omphys_gui.update import notice
 from omphys_gui.update.install import Offer
 from omphys_gui.update.installed import Installed, Way
-from omphys_gui.update.versions import is_older
+from omphys_gui.update.versions import is_before_release, is_older
 from omphys_runner import RunnerConfig
 
 ADDRESS = "https://github.com/janioanselmo/Omphys/releases/latest/download/omphys-update.json"
@@ -204,9 +204,17 @@ class Updates(QObject):
     # ------------------------------------------------------------------ what is told
     def _news(self, release: notice.Release) -> bool:
         """Whether to tell of a version: a newer one, not skipped unless the user asked."""
-        return is_older(self._running, release.version) and (
+        return self._is_newer(release) and (
             self._by_hand or release.version != _stored(SKIPPED_KEY)
         )
+
+    def _is_newer(self, release: notice.Release) -> bool:
+        """Whether a version may be offered here.
+
+        Never a candidate: GitHub does not give one as the latest version, and if it were
+        published as such by mistake, nobody is to get it.
+        """
+        return is_older(self._running, release.version) and not is_before_release(release.version)
 
     def _show(self, found: notice.Release | notice.NoticeError, offer: Offer | None) -> None:
         news = isinstance(found, notice.Release) and self._news(found)
@@ -216,7 +224,7 @@ class Updates(QObject):
         if isinstance(found, notice.NoticeError):
             if by_hand:
                 self._bar.say(self._why(found))
-        elif not is_older(self._running, found.version):
+        elif not self._is_newer(found):
             if by_hand:
                 self._bar.say(
                     self.tr("You have the latest version, Omphys {0}.").format(self._running)

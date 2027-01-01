@@ -19,6 +19,7 @@ from omphys_gui.update.install import Offer, Opened, Place, Ran
 from omphys_gui.update.install_files import File
 from omphys_gui.update.notice import Release
 from omphys_gui.update.old_versions import Answer, Interface
+from omphys_gui.update.uninstaller import Worker, end_those_that_never_ran, start_uninstaller
 
 ENGINE_SCRIPT = Path("share", "omphys", "Install-Omphys.ps1")
 """In the folder of the interface that the Windows installer makes."""
@@ -118,15 +119,16 @@ class Windows:
             stderr=subprocess.DEVNULL,
         )
 
-    def uninstall(self, uninstaller: Path) -> None:
+    def uninstall(self, uninstaller: Path) -> Worker | None:
         """Start the uninstaller of an interface."""
-        old.start_uninstaller(uninstaller)
+        return start_uninstaller(uninstaller)
 
     def discard(self, folder: Path) -> None:
         """Delete a folder without its uninstaller, and give its shortcuts to another version."""
         python, script = folder / "python.exe", folder / SHORTCUTS_SCRIPT
         if python.is_file() and script.is_file():
             self._run([str(python), "-E", "-s", str(script), "uninstalling"], "shortcuts", 300.0)
+        end_those_that_never_ran(folder / old.UNINSTALLER)
         for _ in range(10):  # an antivirus may be reading a file
             shutil.rmtree(old.long_path(folder), ignore_errors=True)
             if not folder.exists():

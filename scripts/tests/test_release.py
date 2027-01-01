@@ -39,11 +39,50 @@ def copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-@pytest.mark.parametrize("version", ["1.0.2", "1.1.0", "2.3.4"])
+@pytest.mark.parametrize("version", ["1.0.2", "1.1.0", "2.0.0rc1", "2.0.0", "2.3.4"])
 def test_a_bumped_version_can_be_released(copy: Path, version: str) -> None:
     release.bump(version)
     assert release.check(f"v{version}") == []
     assert release.current_range() == release.compatible_range(version)
+
+
+def test_a_candidate_and_then_its_release(copy: Path) -> None:
+    release.bump("2.0.0rc1")
+    assert release.next_major(release.packages()[0].version) == "2.0.0"
+    gui = copy / "gui/pyproject.toml"
+    assert '"omphys>=2.0.0rc1,<3"' in gui.read_text(encoding="utf-8")
+    assert release.check() == []
+    assert release.check("v2.0.0") != []
+    release.bump("2.0.0")
+    texts = [path.read_text(encoding="utf-8") for path in copy.rglob("*") if path.is_file()]
+    assert not [t for t in texts if "rc1" in t or re.search(r'omphys[a-z-]*>=[^"]*<2"', t)]
+
+
+def test_the_ranges_admit_the_candidate_only_where_it_is_named() -> None:
+    """What pip and the core do with them, by PEP 440."""
+    specifiers = pytest.importorskip("packaging.specifiers")
+    asked = {
+        version: specifiers.SpecifierSet(release.compatible_range(version))
+        for version in ("1.7.0", "2.0.0rc1", "2.0.0")
+    }
+    versions = ("1.7.0", "1.7.1", "2.0.0rc1", "2.0.0rc2", "2.0.0", "2.1.0", "3.0.0rc1")
+    accepted = {
+        of: [v for v in versions if ranges.contains(v, prereleases=True)]
+        for of, ranges in asked.items()
+    }
+    assert accepted == {
+        "1.7.0": ["1.7.0", "1.7.1"],
+        "2.0.0rc1": ["2.0.0rc1", "2.0.0rc2", "2.0.0", "2.1.0"],
+        "2.0.0": ["2.0.0", "2.1.0"],
+    }
+
+
+@pytest.mark.parametrize(
+    "version", ["2.0", "2.0.0-rc1", "2.0.0rc", "2.0.0rc0", "v2.0.0", "2.0.0b1"]
+)
+def test_a_version_written_another_way_is_refused(copy: Path, version: str) -> None:
+    with pytest.raises(ValueError, match="is not X"):
+        release.bump(version)
 
 
 def test_a_release_that_accepts_older_packages_is_refused(copy: Path) -> None:
@@ -100,6 +139,8 @@ def test_tag_must_match_the_version() -> None:
         ("0.12.3", ">=0.12.3,<0.13"),
         ("1.4.0", ">=1.4,<2"),
         ("1.4.2", ">=1.4.2,<2"),
+        ("2.0.0rc1", ">=2.0.0rc1,<3"),
+        ("2.0.0", ">=2.0,<3"),
     ],
 )
 def test_compatible_range(version: str, expected: str) -> None:
@@ -142,3 +183,11 @@ def test_freecad_addon_follows_the_packages_version() -> None:
     problems = release.check_addon("99.0.0")
     assert len(problems) == len(release.ADDON_VERSION_FILES)
     assert all("FreeCAD add-on version" in problem for problem in problems)
+
+
+def test_the_addon_comes_from_the_branch_of_the_final_versions(copy: Path) -> None:
+    """From ``main``, who uses the add-on would get that of a candidate."""
+    package = copy / "package.xml"
+    text = package.read_text(encoding="utf-8")
+    package.write_text(text.replace('branch="stable"', 'branch="main"'), encoding="utf-8")
+    assert release.check() == ["package.xml: the repository's branch must be 'stable'"]
