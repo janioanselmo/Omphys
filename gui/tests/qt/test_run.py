@@ -12,7 +12,7 @@ from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.run import EngineSettings
 from omphys_gui.qt.main_window import MainWindow
-from omphys_gui.qt.run import EngineDialog
+from omphys_gui.qt.run import EnginePanel
 
 RECORDED = Path(__file__).resolve().parents[3] / "runner" / "tests" / "data" / "ramped_wall.jsonl"
 
@@ -120,20 +120,20 @@ def test_a_changed_model_is_saved_before_the_run(
     qtbot.waitUntil(lambda: window.last_outcome is not None, timeout=30_000)
 
 
-def test_engine_dialog_settings_and_check(qtbot: QtBot) -> None:
+def test_engine_panel_settings_and_check(qtbot: QtBot) -> None:
     from omphys import __version__
 
     settings = EngineSettings(use_engine_file=False, mode="native", processes=2)
-    dialog = EngineDialog(settings, None, ".")
-    qtbot.addWidget(dialog)
-    assert not dialog.use_engine_file.isEnabled()
-    assert dialog.settings() == settings
-    dialog.processes.setValue(3)
-    assert dialog.settings().processes == 3
-    dialog.jobs.setValue(1)
-    assert dialog.settings().jobs == 1
-    dialog.check()  # the real `omphys --version` of this environment
-    qtbot.waitUntil(lambda: dialog.last_check is not None, timeout=60_000)
-    assert dialog.last_check is not None and dialog.last_check.ok
-    assert dialog.last_check.version == __version__
-    assert dialog.check_result.text().startswith("✔")
+    panel = EnginePanel(settings, None, ".")
+    qtbot.addWidget(panel)
+    assert not panel.use_engine_file.isEnabled()
+    assert panel.settings() == settings
+    panel.processes.setValue(3)
+    assert panel.settings().processes == 3
+    panel.jobs.setValue(1)
+    assert panel.settings().jobs == 1
+    panel.check()  # the real `omphys --version` of this environment
+    qtbot.waitUntil(lambda: panel.last_check is not None, timeout=60_000)
+    assert panel.last_check is not None and panel.last_check.ok
+    assert panel.last_check.version == __version__
+    assert panel.check_result.text().startswith("✔")

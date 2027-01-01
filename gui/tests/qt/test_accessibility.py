@@ -71,7 +71,8 @@ from omphys_gui.qt.mesh_check import MeshCheckDialog
 from omphys_gui.qt.old_versions import Actions, OldVersionsDialog
 from omphys_gui.qt.panels import SEVERITY_MARKS, letter_points, paint_of, severity_colour
 from omphys_gui.qt.plot import PlotPanel, soft_colour
-from omphys_gui.qt.run import EngineDialog
+from omphys_gui.qt.preferences import PreferencesDialog
+from omphys_gui.qt.run import EnginePanel
 from omphys_gui.qt.search import SearchDialog
 from omphys_gui.qt.uq import BarsPanel
 from omphys_gui.qt.video import VideoDialog
@@ -436,17 +437,25 @@ def _mesh_check() -> MeshCheckDialog:
     return dialog
 
 
+def _preferences(folder: Path) -> PreferencesDialog:
+    """Return the preferences with the engine open: all that they have."""
+    panel = EnginePanel(EngineSettings(), None, str(folder))
+    dialog = PreferencesDialog(panel, vtk=True, daily=False)
+    dialog.show_engine()
+    return dialog
+
+
 DIALOGS: dict[type[QDialog], Callable[[Path], QDialog]] = {
     DocumentDialog: lambda folder: DocumentDialog(
         [Choice("Plate", "solid", "Plate", True), Choice("Old", "solid", "Old", False, "refused")],
         [Choice("Heated", "1 face", "Heated", True)],
     ),
-    EngineDialog: lambda folder: EngineDialog(EngineSettings(), None, str(folder)),
     FacesDialog: lambda folder: FacesDialog(_proposals(), _proposals()[0][1], ()),
     InterfacesDialog: lambda folder: InterfacesDialog([("a", "b"), ("b", "c")], (), [("a", "b")]),
     MaterialDialog: lambda folder: MaterialDialog(library_materials(folder)),
     MeshCheckDialog: lambda folder: _mesh_check(),
     OldVersionsDialog: lambda folder: _old_versions(folder),
+    PreferencesDialog: lambda folder: _preferences(folder),
     SearchDialog: lambda folder: SearchDialog(
         [Entry("physics", "Heat", "Physics"), Entry("physics", "Flow", "Physics", refusal="no")]
     ),

@@ -62,7 +62,7 @@ BEFORE = {
     "Run > New sensitivity study": "Run > New sensitivity study",
     "Run > Open sensitivity study...": "Run > Open sensitivity study...",
     "Run > Open results...": "Run > Open results...",
-    "Run > Write VTK files for the results view": "Run > Write VTK files for the results view",
+    "Run > Write VTK files for the results view": "Edit > Preferences...",
     "Run > Engine settings...": "Run > Engine settings...",
     "Help > About Omphys": "Help > About Omphys",
 }

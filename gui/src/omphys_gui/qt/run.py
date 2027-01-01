@@ -11,8 +11,6 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDialog,
-    QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -128,8 +126,8 @@ class CheckWorker(QObject):
         threading.Thread(target=work, name="omphys-gui-check", daemon=True).start()
 
 
-class EngineDialog(QDialog):
-    """Engine settings: the engine file, or the mode and programs by hand; and a check.
+class EnginePanel(QWidget):
+    """The engine in the preferences: its file, or the mode and programs by hand; and a check.
 
     Parameters
     ----------
@@ -149,7 +147,6 @@ class EngineDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(self.tr("Engine settings"))
         self._engine = engine
         self._working_dir = working_dir
         found = (
@@ -214,15 +211,10 @@ class EngineDialog(QDialog):
         check_row = QHBoxLayout()
         check_row.addWidget(self.check_button)
         check_row.addWidget(self.check_result, 1)
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
-        )
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(form)
         layout.addLayout(check_row)
-        layout.addWidget(buttons)
 
     def settings(self) -> EngineSettings:
         """Return the settings as shown."""
@@ -239,7 +231,7 @@ class EngineDialog(QDialog):
         )
 
     def check(self) -> None:
-        """Check the engine as set in the dialog (in a thread)."""
+        """Check the engine as set here (in a thread)."""
         from omphys import __version__
 
         self.check_button.setEnabled(False)

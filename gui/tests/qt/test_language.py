@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtCore import QLocale, QSettings, Qt
-from PySide6.QtWidgets import QApplication, QDialogButtonBox, QMessageBox
+from PySide6.QtCore import QLocale, Qt
+from PySide6.QtWidgets import QApplication, QDialogButtonBox
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model import language
@@ -96,28 +96,3 @@ def test_numbers_do_not_follow_the_language(
     assert QLocale() == before
     assert [quantity(qtbot, text) for text in ("1.5", "1,5")] == english
     assert english[0][1] == "1.5"
-
-
-def test_the_choice_is_stored_and_said_to_need_a_restart(
-    qtbot: QtBot,
-    monkeypatch: pytest.MonkeyPatch,
-    complete_schema: dict[str, Any],
-    tmp_path: Path,
-) -> None:
-    said = []
-    file = str(tmp_path / "settings.ini")
-    monkeypatch.setattr(
-        qt_language, "QSettings", lambda: QSettings(file, QSettings.Format.IniFormat)
-    )
-    monkeypatch.setattr(QMessageBox, "information", lambda *args: said.append(args[2]))
-    window = MainWindow(schema=complete_schema)
-    qtbot.addWidget(window)
-    menu = qt_language.add_language_menu(window.menuBar().addMenu("V"), window)
-    actions = {action.data(): action for action in menu.actions()}
-    assert list(actions) == ["system", "en", "pt_BR"]
-    assert actions["system"].isChecked()
-    assert actions["pt_BR"].text() == "Português"
-    actions["pt_BR"].trigger()
-    assert qt_language.stored() == "pt_BR"
-    assert said == ["The language changes the next time Omphys is opened."]
-    assert language.current() == "en"

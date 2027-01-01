@@ -125,6 +125,7 @@ from omphys_gui.model.steps import Step, first_node, states, step_of
 from omphys_gui.model.sweep import FAILED
 from omphys_gui.model.titles import choice_text, field_title, in_words, plain
 from omphys_gui.model.transforms import axes as axes_of
+from omphys_gui.model.unit_table import System
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
 from omphys_gui.model.validation import (
     SEVERITY_WORDS,
@@ -134,7 +135,7 @@ from omphys_gui.model.validation import (
     node_marks,
     with_preview,
 )
-from omphys_gui.qt import old_versions
+from omphys_gui.qt import language, old_versions
 from omphys_gui.qt.assistant import AssistantPage
 from omphys_gui.qt.builder import PATH_ROLE, GeometryRows, ModelTree, is_part, path_of
 from omphys_gui.qt.conditions import Conditions
@@ -148,7 +149,6 @@ from omphys_gui.qt.gallery import GalleryPage
 from omphys_gui.qt.geometry_bar import GeometryBar
 from omphys_gui.qt.icon import app_icon, icon, identify_to_windows
 from omphys_gui.qt.interfaces import InterfacesDialog
-from omphys_gui.qt.language import add_language_menu
 from omphys_gui.qt.language import install as install_language
 from omphys_gui.qt.materials import MaterialDialog, MaterialHead
 from omphys_gui.qt.mesh_check import MeshCheck
@@ -169,9 +169,15 @@ from omphys_gui.qt.panels import (
     severity_colour,
     with_file_name,
 )
+from omphys_gui.qt.preferences import (
+    PreferencesDialog,
+    choose_appearance,
+    stored_appearance,
+    use_appearance,
+)
 from omphys_gui.qt.ready_bar import OfferBar
 from omphys_gui.qt.report import ReportMaker
-from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
+from omphys_gui.qt.run import EnginePanel, RunWorker, model_arguments
 from omphys_gui.qt.run_band import RunBand
 from omphys_gui.qt.run_folders import ENDING_S, RunKeeper
 from omphys_gui.qt.saved_views import SavedViews
@@ -181,7 +187,7 @@ from omphys_gui.qt.start import StartPage
 from omphys_gui.qt.steps import StepBar
 from omphys_gui.qt.sweep import SweepPanel
 from omphys_gui.qt.sweep_form import SweepEditor, ask_parameter
-from omphys_gui.qt.unit_settings import add_units_menu, use_stored_system
+from omphys_gui.qt.unit_settings import choose_system, use_stored_system
 from omphys_gui.qt.update_bar import UpdateBar
 from omphys_gui.qt.updates import Updates
 from omphys_gui.qt.updating import Updating, this_program
@@ -297,6 +303,8 @@ class MainWindow(QMainWindow):
         self._result_generation = -1
         self._validator = ValidationWorker(self) if live_validation else None
         self._save_settings = engine_settings is None
+        self.write_vtk = _setting_on(VTK_KEY)
+        """Whether a run adds ``vtk`` to what the model writes, for the results view."""
         self.engine_settings = engine_settings or _load_engine_settings()
         self.run_popen: Callable[..., Any] | None = None
         """Process factory of runs (``subprocess.Popen``); tests put a fake engine here."""
@@ -781,7 +789,7 @@ class MainWindow(QMainWindow):
         self._works()
 
     def _other_units(self) -> None:
-        """Offer and show the units of the *Units* menu; the model stays as it is."""
+        """Offer and show the units chosen in *Preferences*; the model stays as it is."""
         self._show_selected(force=True)
         self._show_units()
 
@@ -1779,9 +1787,6 @@ class MainWindow(QMainWindow):
         view_menu.addSeparator()
         for dock in (self.tree_dock, self.problems_dock, self.log_dock):
             view_menu.addAction(dock.toggleViewAction())
-        view_menu.addSeparator()
-        self.units_menu = add_units_menu(view_menu, self, self._other_units)
-        add_language_menu(view_menu, self)
 
         run_menu = self.menuBar().addMenu(self.tr("&Run"))
         self.run_action = QAction(icon("run"), self.tr("&Run model"), self)
@@ -1792,7 +1797,7 @@ class MainWindow(QMainWindow):
         self.abort_action.setEnabled(False)
         self.abort_action.triggered.connect(self.abort_run)
         engine_action = QAction(self.tr("&Engine settings..."), self)
-        engine_action.triggered.connect(self.edit_engine_settings)
+        engine_action.triggered.connect(lambda _checked=False: self.edit_engine_settings())
         self.check_action = QAction(icon("check"), self.tr("&Check model"), self)
         self.check_action.setShortcut(QKeySequence(Qt.Key.Key_F7))
         self.check_action.setToolTip(self.tr("Check the model now and show what it lacks"))
@@ -1812,20 +1817,22 @@ class MainWindow(QMainWindow):
         self.results_action.triggered.connect(lambda _checked=False: self.open_results())
         run_menu.addAction(self.results_action)
         self.mesh_check.add_to_menu(run_menu)
-        self.vtk_action = QAction(self.tr("Write &VTK files for the results view"), self)
-        self.vtk_action.setCheckable(True)
-        self.vtk_action.setChecked(_setting_on(VTK_KEY))
-        self.vtk_action.setToolTip(
-            self.tr("Before a run, add vtk to the model's output.formats if it is not there")
-        )
-        self.vtk_action.toggled.connect(lambda on: QSettings().setValue(VTK_KEY, on))
-        run_menu.addAction(self.vtk_action)
         run_menu.addSeparator()
         run_menu.addAction(engine_action)
         self._make_bar(in_bar)
 
         self._leave_start_with(edit_menu, geometry_menu, view_menu, run_menu)
-        self.engine_setup.add_to_menu(run_menu)  # after it: it is not about the model
+        # After it: what follows is not about the model.
+        self.preferences_action = QAction(self.tr("&Preferences..."), self)
+        self.preferences_action.setShortcut(QKeySequence("Ctrl+,"))
+        self.preferences_action.setMenuRole(QAction.MenuRole.PreferencesRole)
+        self.preferences_action.setToolTip(
+            self.tr("Language, units, appearance, updates and the engine")
+        )
+        self.preferences_action.triggered.connect(lambda _checked=False: self.edit_preferences())
+        edit_menu.addSeparator()
+        edit_menu.addAction(self.preferences_action)
+        self.engine_setup.add_to_menu(run_menu)
 
         help_menu = self.menuBar().addMenu(self.tr("&Help"))
         self.guide_action = QAction(icon("help"), self.tr("&Guide in the browser"), self)
@@ -3014,7 +3021,7 @@ class MainWindow(QMainWindow):
         if result is None or not self.engine_setup.require() or not self.meshing.may_run():
             return False
         sweep = self._document.value(("sweep",)) is not None
-        if not sweep and self.vtk_action.isChecked():
+        if not sweep and self.write_vtk:
             self._request_vtk()
         if (self._document.path is None or self._document.modified) and not self.save():
             return False
@@ -3287,16 +3294,48 @@ class MainWindow(QMainWindow):
                 _store_engine_settings(self.engine_settings)
 
     def edit_engine_settings(self) -> None:
-        """Show the engine settings (and check the engine)."""
+        """Show the preferences open at the engine, where it can be checked too."""
+        self.edit_preferences(at_engine=True)
+
+    def edit_preferences(self, *, at_engine: bool = False) -> None:
+        """Show the preferences, and use them if the user says so."""
+        dialog = self.preferences()
+        dialog.show_engine(at_engine)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.use_preferences(dialog)
+
+    def preferences(self) -> PreferencesDialog:
+        """Make the dialog of the preferences, with those in use."""
         try:
             engine = engine_file.read()
         except engine_file.EngineFileError:
             engine = None
-        dialog = EngineDialog(self.engine_settings, engine, str(self._document.base_folder), self)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.engine_settings = dialog.settings()
+        return PreferencesDialog(
+            EnginePanel(self.engine_settings, engine, str(self._document.base_folder)),
+            vtk=self.write_vtk,
+            daily=self.updates.daily,
+            no_updates=self.updates.refusal(),
+            parent=self,
+        )
+
+    def use_preferences(self, dialog: PreferencesDialog) -> None:
+        """Keep and use what changed in the preferences."""
+        if (code := dialog.language_box.currentData()) != language.stored():
+            language.store(code)
+        if (appearance := dialog.appearance_box.currentData()) != stored_appearance():
+            choose_appearance(appearance)
+        if (vtk := dialog.vtk_box.isChecked()) != self.write_vtk:
+            self.write_vtk = vtk
+            QSettings().setValue(VTK_KEY, vtk)
+        if (settings := dialog.engine.settings()) != self.engine_settings:
+            self.engine_settings = settings
             if self._save_settings:
-                _store_engine_settings(self.engine_settings)
+                _store_engine_settings(settings)
+        if choose_system(System(dialog.units_box.currentData())):
+            self._other_units()
+        daily = dialog.daily_box
+        if daily.isEnabled() and daily.isChecked() != self.updates.daily:
+            self.updates.choose(daily.isChecked())
 
     def _run_item(self, item: object) -> None:
         if isinstance(item, OutputLine):
@@ -3776,4 +3815,5 @@ def application() -> QApplication:
     app.setOrganizationName("Omphys")
     app.setWindowIcon(app_icon())
     install_language(app)
+    use_appearance(stored_appearance())
     return app

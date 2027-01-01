@@ -43,8 +43,7 @@ def _window(
     errors: list[str] = []
     main.report_error = errors.append  # type: ignore[method-assign]
     main.errors = errors  # type: ignore[attr-defined]
-    main.vtk_action.blockSignals(True)  # do not touch the user's settings
-    main.vtk_action.setChecked(True)
+    main.write_vtk = True
     assert main.open_file(model)
     qtbot.waitUntil(lambda: main.last_result is not None, timeout=60_000)
     return main
