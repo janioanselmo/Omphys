@@ -163,6 +163,29 @@ def test_the_retry(small_estimate: Any) -> None:
     assert small_estimate.getAll()[OPTION] == str(SMALL)  # the user's option is left as it was
 
 
+def test_the_solve_after_a_singular_matrix() -> None:
+    """PETSc would not factorise again, and would ask MUMPS for a solution it does not have."""
+    from petsc4py import PETSc
+
+    good, singular = _matrix(0.5), _matrix(empty=7)
+    _, expected = _solve(_solver(good, retry=False))
+    for retry in (False, True):
+        solver = _solver(_matrix(), retry=retry)
+        matrix = solver.getOperators()[0]
+        assert _solve(solver)[0] > 0
+        for _ in range(3):  # PETSc fails at the second solve after the first failure
+            singular.copy(matrix)
+            assert _solve(solver)[0] < 0
+            good.copy(matrix)
+            if not retry:
+                with pytest.raises(PETSc.Error, match="76"):
+                    _solve(solver)
+                break
+            reason, values = _solve(solver)
+            assert reason > 0
+            assert _agree(values, expected)
+
+
 def test_the_retry_of_a_symmetric_factor(small_estimate: Any) -> None:
     """A solver that gets a new factor for every matrix starts at the margin found."""
     from omphys.infrastructure.fenicsx.symmetric import SymmetricFactor

@@ -289,3 +289,30 @@ Rejected: whole steps after the loop, as for one physics, which settle on -4.7e9
 for every residual, which would change what is accepted today near the limit; a limit for the values of a
 field, which the engine cannot know; the quadrature of the residual for the Jacobian, which would remove the cause
 but changes the iterates of every nonlinear problem, and may be worth a decision of its own.
+
+## Addendum: the solver after a failed factorisation (2027-01-01)
+
+Some runs with the same sink ended in PETSc's own error (code 101) instead of a message: 5 of 96 monolithic
+ones, and steps of an adaptive one that should have been tried again (ticket `PETSC_ERROR_AFTER_MUMPS`).
+
+**The cause.** MUMPS finds a matrix singular (`INFOG(1) = -10`) and the solve fails with a reason, as it
+should. For the next matrix PETSc clears its own mark of the failure, and then does not factorise, because MUMPS
+still holds its error. It asks MUMPS for a solution all the same, and that is an error (76, from MUMPS' -3),
+raised in the middle of `KSPSolve`. The residual vector stays locked and the preconditioner believes that it is
+at work, so that the solve after that one stops at either, with 101 or 56.
+
+**Decision.**
+
+- A factor that failed, for whatever reason, is dropped before the next solve. Before, only one that had run
+  out of work space was. The error of MUMPS' -3 no longer happens, and a sound matrix after a singular one is solved.
+- If MUMPS or LAPACK breaks off a solve in another way, `NewtonSolver` replaces its linear solver, with the
+  same options, and the residual vector. The problem, its matrix, its forms and its callbacks stay. This is so for
+  a physics on its own, a group of any kind and the continuation.
+
+With only the second, the 5 runs end in the same messages, after 2 to 9 replacements; with the first, there is none.
+
+**Whose contrast it is.** When Newton's method failed in a coupled group, the message also named the regions
+that only far weaker surroundings hold (ADR 0089) in every physics of the group. Where the temperature failed, it blamed
+the other field, whose matrix was read at a temperature that was no solution. It now looks only at the
+physics whose solve failed (ticket `MISLEADING_SURROUNDINGS_HINT`). Those of a monolithic group are solved
+in one system, and all of them are looked at.

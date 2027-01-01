@@ -241,6 +241,33 @@ studies:
     assert found["iterative"] == pytest.approx(found["direct"], rel=1e-6, abs=1e-6)
 
 
+def test_an_adaptive_step_after_a_library_error(
+    write_model: Callable[[str, str], Path], shared_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One that LAPACK broke off leaves nothing of its solvers for the step that replaces it."""
+    from mpi4py import MPI
+    from petsc4py import PETSc
+
+    from omphys.infrastructure.fenicsx import saddle
+
+    given = saddle._Preconditioner.apply
+    calls: list[int] = []
+
+    def once(parts: Any, pc: Any, r: Any, z: Any) -> None:
+        calls.append(1)
+        if len(calls) == 40:
+            raise PETSc.Error(76)
+        given(parts, pc, r, z)
+
+    monkeypatch.setattr(saddle._Preconditioner, "apply", once)
+    text = _model("broken", "iterative", **CASES["adaptive"])
+    report = run(write_model("broken", text), shared_dir / "broken")
+    assert report.ok, [str(p) for p in report.problems]
+    assert len(calls) > 40
+    if MPI.COMM_WORLD.rank == 0:
+        assert report.manifest["engine"]["time_steps_failed"] == 1
+
+
 def test_a_solver_that_gives_up_says_so(
     write_model: Callable[[str, str], Path], shared_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

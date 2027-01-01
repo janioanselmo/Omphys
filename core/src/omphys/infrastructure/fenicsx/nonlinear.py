@@ -168,7 +168,18 @@ class NewtonFailedError(SimulationError):
     """Newton's method did not converge, or could not start.
 
     What adds where and when to the message raises another error from this one.
+
+    Parameters
+    ----------
+    message : str
+        What happened.
+    physics : sequence of str, optional
+        The physics whose equations are not solved, if the message names them.
     """
+
+    def __init__(self, message: str = "", physics: Sequence[str] = ()) -> None:
+        super().__init__(message)
+        self.physics = tuple(physics)
 
 
 class ProblemPreconditioner(Protocol):
@@ -687,7 +698,7 @@ class NewtonSolver:
         try:
             refused = False
             unsolved = False
-            if _run(self.problem, self.u, done, self.rtol, **_constrained(self.constraint)):
+            if self.run(self.problem, done, self.rtol):
                 refused = self.made_no_step(done)
                 unsolved = not refused and self.left_unsolved(done)
                 if not (refused or unsolved):
@@ -723,6 +734,17 @@ class NewtonSolver:
         finally:
             start.destroy()
             self.statistics.add(done)
+
+    def run(self, problem: Any, done: NewtonStatistics, rtol: float | None = None) -> bool:
+        """Solve this problem or that of the continuation from ``u``; say if it converged.
+
+        :func:`_run`, and a new linear solver if MUMPS or LAPACK broke off the one it has: the
+        next solve, of this call or of a shorter time step, needs one that works (ADR 0029).
+        """
+        converged = _run(problem, self.u, done, rtol, self.constraint)
+        if int(problem.solver.getConvergedReason()) == 0:
+            _renew(problem, self.u, self.options, self.preconditioner)
+        return converged
 
     def made_no_step(self, done: NewtonStatistics) -> bool:
         """Whether PETSc accepted a solve that left the field where it was, unsolved (ADR 0029).
@@ -820,7 +842,7 @@ class NewtonSolver:
         used = search.getType()
         search.setType("basic")
         try:
-            settled = _run(self.problem, self.u, done, 0.0, **_constrained(self.constraint))
+            settled = self.run(self.problem, done, 0.0)
         finally:
             search.setType(used)
         if not settled:
@@ -1006,9 +1028,39 @@ def _built(
     return problem if constraint is None else constraint.reduce(problem)
 
 
-def _constrained(constraint: Any) -> dict[str, Any]:
-    """Keyword arguments of :func:`_run` for a constraint; none without one (calls unchanged)."""
-    return {} if constraint is None else {"constraint": constraint}
+def _renew(
+    problem: Any, u: Any, options: Mapping[str, Any], preconditioner: ProblemPreconditioner | None
+) -> None:
+    """Give a problem a new linear solver and residual vector (collective).
+
+    An error that leaves ``KSPSolve`` halfway leaves the vector locked for reading and the
+    preconditioner as if the solve went on: the next solve would stop at either, with an error
+    about PETSc's own state. The problem owns its first vector and the SNES any later one, so at
+    most one is there to no use. What is replaced is destroyed here: left to Python, PETSc would
+    keep it until the end of a program of several processes.
+    """
+    from petsc4py import PETSc
+
+    snes = problem.solver
+    vector, (residual, args, kargs) = snes.getFunction()
+    snes.setFunction(residual, vector.duplicate(), args=args, kargs=kargs)
+    vector.destroy()  # this reference to it
+    broken = snes.getKSP()
+    solver = PETSc.KSP().create(snes.comm)
+    prefix = snes.getOptionsPrefix() or ""
+    solver.setOptionsPrefix(prefix)
+    database = PETSc.Options()
+    chosen = {k: v for k, v in options.items() if not k.startswith("snes_")}
+    for key, value in chosen.items():
+        database[prefix + key] = value
+    solver.setFromOptions()
+    for key in chosen:
+        del database[prefix + key]
+    snes.setKSP(solver)
+    broken.destroy()
+    prepare_linear_solver(solver, [p.function_space for p in parts(u)])
+    if preconditioner is not None:
+        preconditioner.configure(problem)
 
 
 def _run(
@@ -1247,9 +1299,8 @@ class _PseudoTransient:
             while done.pseudo_steps < newton.pseudo_steps and tau >= PSEUDO_MIN:
                 if tau >= PSEUDO_END:
                     reached = snapshot(newton.u)
-                    constrained = _constrained(newton.constraint)
                     if (
-                        _run(newton.problem, newton.u, done, newton.rtol, **constrained)
+                        newton.run(newton.problem, done, newton.rtol)
                         and not newton.made_no_step(done)
                         and not newton.left_unsolved(done)
                     ):
@@ -1261,7 +1312,7 @@ class _PseudoTransient:
                 self.kappa.value = scale / tau
                 done.pseudo_steps += 1
                 before = done.iterations
-                if not _run(self.problem, newton.u, done, **_constrained(newton.constraint)):
+                if not newton.run(self.problem, done):
                     copy_field(newton.u, self.old)
                     tau /= 4
                     continue
