@@ -1,0 +1,40 @@
+{
+ "model": {
+  "path": "examples/thermal/ramped_wall/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.1",
+  "key": "96c5f978d89aad56"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 40,
+  "vertices": 41
+ },
+ "run": {
+  "unknowns": 41,
+  "time_steps": 120,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   26.6
+  ]
+ },
+ "numbers": {
+  "field.heating.1.heat.temperature [min]": [338.705559814, "K"],
+  "field.heating.1.heat.temperature [max]": [343.15, "K"],
+  "boundary.heating.1.heat.heat_flow [front_face]": [-6666.66134138, "W/m^2"],
+  "boundary.heating.1.heat.heat_flow [back_face]": [0.0, "W/m^2"]
+ }
+}
