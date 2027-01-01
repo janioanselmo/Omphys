@@ -75,7 +75,8 @@
 
 .PARAMETER Uninstall
     Remove every Omphys engine, or the one of -Version (after asking), copying your files as
-    above, and the engine file that points to it.
+    above, and the engine file that points to it. If -Version is the one in use, the newest
+    final version that stays is used from then on.
 
 .PARAMETER InstallLocation
     Folder for the virtual disks (`wsl --install --location`); each engine gets a folder with its
@@ -1078,6 +1079,21 @@ function Remove-EngineFile {
     Write-Info "Removed $enginePath"
 }
 
+function Restore-EngineFile {
+    <#
+    After the engine in use was removed: use the newest final version among those that stay, if
+    there is one. Who removes a candidate goes on with the version that was beside it.
+    #>
+    param($Engines)
+    $current = Get-CurrentDistribution
+    if ($current -notmatch '^Omphys($|-)' -or @($Engines | ForEach-Object { $_.Name }) -contains $current) { return }
+    $next = $Engines | Where-Object { $_.State -eq 'ready' -and $_.Version -match '^\d+\.\d+\.\d+$' } |
+        Sort-Object { [version]$_.Version } -Descending | Select-Object -First 1
+    if ($null -eq $next) { return }
+    Write-Step "Using '$($next.Name)' from now on"
+    $null = Set-EngineFile -Name $next.Name
+}
+
 # ---- The things the script does --------------------------------------------------------------
 
 function Invoke-PrepareWsl {
@@ -1096,9 +1112,11 @@ function Invoke-Uninstall {
         return $script:Exit.UninstallError
     }
     $engines = @((Get-Engines $names) | Where-Object { $_.State -ne 'foreign' })
+    $all = $engines
     if ($Only) { $engines = @($engines | Where-Object { $_.Version -eq ($Only.Trim() -replace '^[vV]', '') }) }
     if ($engines.Count -eq 0) {
         Write-Info 'No such engine is installed.'
+        if ($Only) { Restore-EngineFile $all }
         Remove-EngineFile $names
         return $script:Exit.Ok
     }
@@ -1113,6 +1131,7 @@ function Invoke-Uninstall {
         if (-not $removed) { $kept += $engine.Name }
     }
     $gone = @($engines | ForEach-Object { $_.Name } | Where-Object { $kept -notcontains $_ })
+    if ($Only) { Restore-EngineFile @($all | Where-Object { $gone -notcontains $_.Name }) }
     Remove-EngineFile @($names | Where-Object { $gone -notcontains $_ })
     if ($kept.Count -gt 0) {
         Write-Fail "not removed: $($kept -join ', ')"
