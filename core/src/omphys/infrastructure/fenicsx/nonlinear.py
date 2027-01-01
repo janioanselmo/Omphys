@@ -160,6 +160,22 @@ from omphys.infrastructure.fenicsx.not_finite import (
 from omphys.infrastructure.fenicsx.progress import monitor_newton
 
 
+class NewtonFailedError(SimulationError):
+    """Newton's method did not converge, or could not start.
+
+    What adds where and when to the message raises another error from this one.
+    """
+
+
+def newton_failed(error: BaseException | None) -> bool:
+    """Whether Newton's method caused the error, through the ones that add where and when."""
+    while error is not None:
+        if isinstance(error, NewtonFailedError):
+            return True
+        error = error.__cause__
+    return False
+
+
 class ProblemPreconditioner(Protocol):
     """A preconditioner set up on a problem's PETSc objects, beyond its options.
 
@@ -569,7 +585,7 @@ class NewtonSolver:
                     f"Newton's method did not converge ({said}, "
                     f"{done.iterations} iterations){self._advice(first)}"
                 )
-                raise SimulationError(msg)
+                raise NewtonFailedError(msg)
             done.continued = 1
             if self._pseudo is None:
                 self._pseudo = _PseudoTransient(self)
@@ -580,7 +596,7 @@ class NewtonSolver:
                 f"pseudo-transient continuation ({done.pseudo_steps} steps, "
                 f"{done.iterations} iterations in all); try {self.advice}{self._advice(first)}"
             )
-            raise SimulationError(msg)
+            raise NewtonFailedError(msg)
         finally:
             start.destroy()
             self.statistics.add(done)
@@ -618,7 +634,7 @@ class NewtonSolver:
                 "Newton's method cannot start: a value that is not a number (NaN) or is infinite "
                 f"in {where}, at the fields it starts from; {WHAT_TO_CHECK}"
             )
-            raise SimulationError(msg)
+            raise NewtonFailedError(msg)
 
     def _advice(self, reason: int) -> str:
         """Say what else to try for what stopped the first attempt; empty if nothing special."""

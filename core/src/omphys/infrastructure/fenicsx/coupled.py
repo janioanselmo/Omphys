@@ -224,6 +224,7 @@ from omphys.infrastructure.fenicsx.direct import retry_with_more_memory
 from omphys.infrastructure.fenicsx.events import GlobalValues
 from omphys.infrastructure.fenicsx.fields import FieldRecord, FieldResult
 from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
+from omphys.infrastructure.fenicsx.floating_parts import FloatingParts, floating_parts
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
 from omphys.infrastructure.fenicsx.mixed import FieldView, MixedSteps, carry
 from omphys.infrastructure.fenicsx.near_nullspace import near_nullspace
@@ -231,6 +232,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     STEP_TOLERANCE,
     NewtonSolver,
     NewtonStatistics,
+    newton_failed,
     newton_options,
 )
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
@@ -2259,6 +2261,8 @@ def solve_cluster(
             )
         return quantities
 
+    weak = [_MemberParts(member, petsc_options(step.solver)) for member in members.values()]
+
     with ExitStack() as stack:
         for label, member in members.items():
             assert member.forms is not None
@@ -2361,6 +2365,8 @@ def solve_cluster(
 
         def observe() -> None:
             measure(float(clock.value))
+            for one in weak:
+                one.check()
             for label, estimate in estimates.items():
                 member = members[label]
                 dt = None if member.quasi_static else 1 / float(rate.value)
@@ -2554,6 +2560,8 @@ def solve_cluster(
                         observe()
                         if number % step.output_every == 0 or number == last:
                             write(after)
+                for one in weak:
+                    one.check(last=True)
                 if implicit:
                     leader = next(iter(members.values()))
                     leader.context.notes.append(implicit.note((times[0], times[-1])))
@@ -2574,8 +2582,12 @@ def solve_cluster(
                     kept.files.extend(found.files)
                     kept.quantities.extend(found.keep(instants[label]))
         except SimulationError as error:
+            said = str(error)
+            if newton_failed(error):  # on every process
+                reasons = [text for one in weak if (text := one.explain())]
+                said = "; ".join([said, *reasons])
             raise SimulationError(
-                f"coupled physics {', '.join(labels)}: {error}", error.location
+                f"coupled physics {', '.join(labels)}: {said}", error.location
             ) from error
     results: list[MemberResult] = []
     # A block's Newton iterations count once, with its first member.
@@ -3265,6 +3277,75 @@ def _support_check(member: _Member) -> SupportCheck | None:
     if hook is None or not member.quasi_static:
         return None
     return member.supports(hook(member.context, member.setup))
+
+
+class _MemberParts:
+    """Checks the levels of the weakly held parts of a member (:mod:`.floating_parts`).
+
+    The matrix is that of the member alone, assembled at its solution. It is looked at after the
+    first solve and, where that showed nothing, after the last one; in between only a member with
+    such parts is measured.
+    """
+
+    def __init__(self, member: _Member, options: Mapping[str, Any]) -> None:
+        from omphys.infrastructure.fenicsx.broken_member import BrokenMember
+        from omphys.infrastructure.fenicsx.fields_member import FieldsMember
+        from omphys.infrastructure.fenicsx.mixed_member import MixedMember
+
+        self._member = member
+        self._parts: FloatingParts | None = None
+        self._has = False
+        self._looked = False
+        self._starting = isinstance(member.step, Transient) and not member.quasi_static
+        # a system of several fields has no level of its own to measure
+        if isinstance(member, FieldsMember | MixedMember) or member.inertia is not None:
+            return
+        broken = isinstance(member, BrokenMember)
+        self._parts = floating_parts(
+            member.context,
+            member.residual,
+            member.solutions if isinstance(member, BrokenMember) else [member.u],
+            options,
+            member.periodic,
+            member.broken.parent_cells if isinstance(member, BrokenMember) else (),
+            correct=False,
+            adds_up=not member.quasi_static and not broken,
+        )
+
+    def check(self, last: bool = False) -> None:
+        """Measure the present solution, at the ``last`` instant if not yet. Collective."""
+        if self._starting:  # the initial value: nothing was solved
+            self._starting = False
+            return
+        if self._parts is None or (self._looked and self._has == last):
+            return
+        self._looked = True
+        from dolfinx.fem.petsc import assign
+
+        newton = self._member.newton
+        assert newton is not None
+        problem = newton.problem
+        if self._member.periodic is not None:
+            copy_owned(self._member.unknown, self._member.u)
+        assign(newton.u, problem.x)
+        problem.solver.computeJacobian(problem.x, problem.A)
+        try:
+            self._parts.settle(problem.solver.getJacobian()[1])
+        except SimulationError as error:
+            raise SimulationError(f"physics {self._member.label}: {error}") from error
+        self._has = self._parts.found
+
+    def explain(self) -> str:
+        """Return what to say of a solve of the member that Newton's method gave up. Collective."""
+        newton = self._member.newton
+        if self._parts is None or newton is None:
+            return ""
+        problem = newton.problem
+        try:
+            problem.solver.computeJacobian(problem.x, problem.A)
+        except SimulationError:  # no value of the coefficients there
+            return ""
+        return self._parts.explain(problem.solver.getJacobian()[1])
 
 
 def _require_supports(member: _Member, check: SupportCheck) -> None:
