@@ -352,11 +352,15 @@ class SolverSettings:
     fieldsplit : FieldSplitSettings, optional
         The field-split preconditioner, with ``linear_solver`` fieldsplit only;
         its defaults when not given.
+    picard_iterations : int, optional
+        Most Picard iterations, in which the velocity that carries the momentum of a flow
+        is that of the last one, before Newton's method starts from their result; 0 (the
+        default): none. For a stationary step (ADR 0033).
 
     Raises
     ------
     InvariantViolationError
-        If a tolerance or the iteration limit is out of range, or ``fieldsplit``
+        If a tolerance or an iteration limit is out of range, or ``fieldsplit``
         is given with another linear solver.
     """
 
@@ -366,6 +370,7 @@ class SolverSettings:
     max_iterations: int = 25
     line_search: LineSearch = LineSearch.BACKTRACKING
     fieldsplit: FieldSplitSettings | None = None
+    picard_iterations: int = 0
 
     @property
     def split(self) -> FieldSplitSettings:
@@ -392,6 +397,11 @@ class SolverSettings:
             raise InvariantViolationError(msg)
         if type(self.max_iterations) is not int or self.max_iterations < 1:
             msg = f"max_iterations must be a positive integer, got {self.max_iterations!r}"
+            raise InvariantViolationError(msg)
+        if type(self.picard_iterations) is not int or self.picard_iterations < 0:
+            msg = (
+                f"picard_iterations must be an integer, 0 or more, got {self.picard_iterations!r}"
+            )
             raise InvariantViolationError(msg)
         if self.fieldsplit is not None and self.linear_solver is not LinearSolver.FIELDSPLIT:
             msg = (

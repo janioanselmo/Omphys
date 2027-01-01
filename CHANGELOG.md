@@ -86,6 +86,10 @@ All notable changes to this project are documented here. The format follows
   coordinates, and the name of the boundary where the model tells it (an interval, a rectangle or a box). In a transient
   run it also says when, over all the steps saved; a large run is read for that only with *Same colours at all steps*.
   With a section it speaks of the part shown, and a mode shape has no values.
+- `solver.picard_iterations` starts a stationary flow solved on its own with Picard iterations before Newton's method (none by
+  default). In the lid-driven cavity with 40 cells a side they take 24 iterations instead of 338 at Re 5000. If they do not
+  settle, or Newton's method does not converge from their result, the solve starts again without them and a note says so
+  (ADR 0033).
 
 ### Changed
 
@@ -212,6 +216,13 @@ All notable changes to this project are documented here. The format follows
   held the window for seconds. A file that is not UTF-8 says the line where it stops being so.
 - GUI: a screen reader is told when a group of controls of the results is in use ("Read values, in use"), and that the button
   that plays the steps now pauses them.
+- Heat and species carried by a flow: the streamline stabilisation now takes the heat and the species that `joule_heating`,
+  `electromagnetic_heating` and `reactions` add. They were left out, without a message, and the error was of order 2 with any
+  element degree: up to 3.5 % of the temperature rise for Joule heat on a coarse mesh, and 13 % in a test with the heat of a
+  wave. Since 1.0.0. Models without advection, or with `streamline_stabilization: 0`, do not change (ADR 0040).
+- With MPI, runs of a flow with no open boundary, repeated in one Python process (a sweep), kept 3 MPI communicators each, and
+  MPICH ended the process without a word once its 2048 were used, after some 700 runs. They are given back now. The iterative
+  solver of the flow still keeps some 20 per run.
 
 ### Tests
 

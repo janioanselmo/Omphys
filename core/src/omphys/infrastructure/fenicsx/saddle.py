@@ -571,4 +571,7 @@ def _constants(matrix: Any, parts: Sequence[Any]) -> Any:
         vector.setArray(values)
         vector.normalize()
         vectors.append(vector)
-    return PETSc.NullSpace().create(vectors=vectors, comm=matrix.comm)
+    kernel = PETSc.NullSpace().create(vectors=vectors, comm=matrix.comm)
+    for vector in vectors:  # the null space keeps them
+        vector.destroy()
+    return kernel

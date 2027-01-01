@@ -243,7 +243,8 @@ class FenicsxSolverBackend:
     continuation (see :mod:`omphys.infrastructure.fenicsx.nonlinear`). The
     manifest then reports ``newton_iterations`` (failed attempts included)
     and ``newton_strategy``; if a solve needed the continuation, also
-    ``newton_continued`` (solves) and ``newton_pseudo_steps``.
+    ``newton_continued`` (solves) and ``newton_pseudo_steps``; if the step asked for them,
+    ``picard_iterations`` (ADR 0033).
 
     ``time_steps`` counts the time steps of every transient solve; with
     adaptive steps (ADR 0023) these are the accepted ones, and the manifest
@@ -943,6 +944,8 @@ class FenicsxSolverBackend:
         if newton.continued:
             info["newton_continued"] = newton.continued
             info["newton_pseudo_steps"] = newton.pseudo_steps
+        if newton.picard_iterations:
+            info["picard_iterations"] = newton.picard_iterations
         notes.extend(events.warned())
         if notes:
             info["notes"] = notes

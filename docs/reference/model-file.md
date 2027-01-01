@@ -1325,6 +1325,7 @@ Each step may set `solver:`; omitted keys keep their defaults.
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
 | `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver where the matrix is symmetric, and the floor of each physics' check in a coupled group; none of them has one when it is not given (until 1.6.0 it was `1e-10`, which left small fields unsolved) |
 | `max_iterations` | `25` | Newton iterations per solve (per time step in a transient step) |
+| `picard_iterations` | `0` | Most Picard iterations before Newton's method, in a stationary step of a flow solved on its own: the velocity that carries the momentum is that of the last one. For a Reynolds number at which the run is slow or does not converge; 100 is a good value. Refused where no flow would take them (ADR 0033) |
 | `line_search` | `backtracking` | `backtracking` shortens each Newton step until the residual falls (PETSc `bt`); `basic` always takes the full step |
 
 `direct` asks for the memory that MUMPS estimates before it factorises, plus 20 %. Where the terms

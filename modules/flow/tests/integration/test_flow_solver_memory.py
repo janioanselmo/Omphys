@@ -84,11 +84,14 @@ def _notes(report: RunReport) -> list[str]:
     return [n for n in report.manifest["engine"].get("notes", []) if "MUMPS" in n]
 
 
-@pytest.mark.parametrize("inertia", ["false", "true"])
-def test_a_wide_cavity(solve: Solve, inertia: str) -> None:
+@pytest.mark.parametrize(("inertia", "cell"), [("false", "17"), ("true", "17"), ("false", "1.1")])
+def test_a_wide_cavity(solve: Solve, inertia: str, cell: str) -> None:
+    """The finest has 91 cells a side; by hand, up to 200 (362 000 unknowns), within 1e-10."""
     found = []
     for viscosity in (100.0, 1.0e-5):
-        report, _ = solve(f"{inertia}_{viscosity:g}", _model(viscosity, INERTIA=inertia))
+        report, _ = solve(
+            f"{inertia}_{viscosity:g}", _model(viscosity, INERTIA=inertia, CELL=cell)
+        )
         found.append(_numbers(report, viscosity))
         notes = _notes(report)
         assert len(notes) == (viscosity < 1)
