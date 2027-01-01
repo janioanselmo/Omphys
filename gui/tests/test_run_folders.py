@@ -446,3 +446,11 @@ def test_a_damaged_record_is_not_ours(folders: RunFolders) -> None:
     assert folders.previous() is None
     run(folders, 3, "50 mm")
     assert which(folders.results / "fin_previous") == "run 1"  # not known: not removed
+
+
+@pytest.mark.parametrize("name", ["../outside", "..", "a/b", "a\\b", "C:x", ""])
+def test_a_name_that_the_engine_refuses_makes_no_folder(name: str, tmp_path: Path) -> None:
+    base = tmp_path / "work" / "model"
+    base.mkdir(parents=True)
+    assert RunFolders(base, name, tmp_path / "locks").begin("text") is NotKept.CANNOT
+    assert sorted(item.name for item in tmp_path.rglob("*")) == ["model", "work"]

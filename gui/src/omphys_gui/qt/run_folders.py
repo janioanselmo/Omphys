@@ -71,7 +71,16 @@ class RunKeeper(QObject):
         if not well or not (run.folder / "manifest.json").is_file():
             self._in_a_thread(lambda: folders.discard(run))
             return False
-        self._in_a_thread(lambda: self.placed.emit(folders.finish(run)))
+
+        def work() -> None:
+            # Whatever goes wrong, the window is told: it waits for this to end the run.
+            folder = run.folder
+            try:
+                folder = folders.finish(run)
+            finally:
+                self.placed.emit(folder if folder.exists() else folders.now)
+
+        self._in_a_thread(work)
         return True
 
     def in_its_place(self, folder: Path) -> bool:
