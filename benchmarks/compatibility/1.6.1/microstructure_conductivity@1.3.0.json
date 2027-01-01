@@ -3,7 +3,7 @@
   "path": "benchmarks/validation/microstructure_conductivity/model.yaml",
   "first": "v1.3.0",
   "last": "v1.6.1",
-  "key": "9f7c7251500d1b17"
+  "key": "f661bf087c713f34"
  },
  "engine": {
   "omphys": "1.6.1",
@@ -17,13 +17,35 @@
   "python": "3.12.16",
   "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
  },
- "status": "failed",
- "message": "ERR model.yaml: 1 problem(s)\n  model.yaml:27: geometry.source.mesh: file not found: microstructure.vtk",
- "mesh": {},
+ "status": "done",
+ "mesh": {
+  "cells": 320000,
+  "vertices": 160801
+ },
  "run": {
+  "unknowns": 321602,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
   "seconds": [
-   11.4
+   33.8
   ]
  },
- "numbers": {}
+ "numbers": {
+  "field.main.1.along_x.wx [min]": [-4.29417642045e-05, "K"],
+  "field.main.1.along_x.wx [max]": [4.72396819759e-05, "K"],
+  "field.main.1.along_y.wy [min]": [-4.53093336358e-05, "K"],
+  "field.main.1.along_y.wy [max]": [5.50060742511e-05, "K"],
+  "region.main.1.along_x.xx [matrix]": [1.08334871693e-07, "K*m"],
+  "region.main.1.along_x.xx [inclusions]": [5.16651283067e-08, "K*m"],
+  "region.main.1.along_x.xx [all]": [1.6e-07, "K*m"],
+  "region.main.1.along_x.yx [matrix]": [8.61494884655e-10, "K*m"],
+  "region.main.1.along_x.yx [inclusions]": [-8.61494884655e-10, "K*m"],
+  "region.main.1.along_x.yx [all]": [-8.78879400838e-24, "K*m"],
+  "region.main.1.along_y.xy [matrix]": [8.61494884655e-10, "K*m"],
+  "region.main.1.along_y.xy [inclusions]": [-8.61494884655e-10, "K*m"],
+  "region.main.1.along_y.xy [all]": [1.35450825306e-22, "K*m"],
+  "region.main.1.along_y.yy [matrix]": [1.01591726012e-07, "K*m"],
+  "region.main.1.along_y.yy [inclusions]": [5.84082739881e-08, "K*m"],
+  "region.main.1.along_y.yy [all]": [1.6e-07, "K*m"]
+ }
 }

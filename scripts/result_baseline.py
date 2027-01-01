@@ -56,7 +56,7 @@ CHANGES = STORE / "intended_changes.yaml"
 IMAGE = "ghcr.io/janioanselmo/omphys"
 FOLDERS = ("examples", "benchmarks")
 SECONDS = 5400
-"""Time limit of a model; the longest one known takes about 45 minutes."""
+"""Time limit of a model; the longest one measured took 50 minutes, on a busy machine."""
 PARTNER_SECONDS = 120
 """The same for one side of a co-simulation: with preCICE there, it waits for the other."""
 PRECICE = "preCICE and the other side of the co-simulation"
@@ -85,6 +85,9 @@ RECIPES: dict[str, tuple[tuple[str, ...], ...]] = {
     f"{_VALIDATION}rf_ablation_reference/published.yaml": (
         (*_ABLATION, "--published", "--near", "0.02", "--surface", "0.3", "--far", "2"),
     ),
+    f"{_VALIDATION}microstructure_conductivity/model.yaml": (
+        ("image_to_mesh.py", "reference/rectangles.png", "microstructure.vtk"),
+    ),
     f"{_VALIDATION}petri_electrodes_reference/model.template.yaml": (
         ("make_mesh.py", "petri.msh", "--parameters", "parameters.example.yaml"),
         (
@@ -102,8 +105,8 @@ LEFT_OUT = {
 
 NOT_SOLVED = {
     "cylinder_vortex_shedding@1.1.0": "the same mesh, steps and values as "
-    "cylinder_vortex_shedding@1.6.0, which gives the cell sizes as parameters; each takes about "
-    "45 minutes",
+    "cylinder_vortex_shedding@1.6.0, which gives the cell sizes as parameters; each takes 13 to "
+    "22 minutes",
 }
 """Models that are listed and not solved, with the reason: their record has it."""
 

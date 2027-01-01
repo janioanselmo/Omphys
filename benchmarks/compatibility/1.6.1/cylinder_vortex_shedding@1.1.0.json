@@ -18,7 +18,7 @@
   "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
  },
  "status": "skipped",
- "message": "the same mesh, steps and values as cylinder_vortex_shedding@1.6.0, which gives the cell sizes as parameters; each takes about 45 minutes",
+ "message": "the same mesh, steps and values as cylinder_vortex_shedding@1.6.0, which gives the cell sizes as parameters; each takes 13 to 22 minutes",
  "mesh": {},
  "run": {
   "seconds": [

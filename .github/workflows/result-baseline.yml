@@ -1,6 +1,6 @@
 # The models of the released versions solved with the released image, and compared with the results
 # kept in benchmarks/compatibility/<version>, which were solved on another computer (test C2 of
-# docs/explanation/validation-plan-2-0.md). By hand only: about three hours of one processor, in
+# docs/explanation/validation-plan-2-0.md). By hand only: one to three hours of one processor, in
 # four jobs. The new results are an artifact; nothing is written to the repository.
 # `Compare` fails if a number is further off than scripts/result_baseline.py accepts, and always
 # says the largest difference of each model: the noise between two computers.
