@@ -194,7 +194,7 @@ At Ra 10³ the 0.09 % of the cube does not fall with the mesh: NGSolve gives the
 - *Weak:* a coarse mesh oscillates, or the run stops, at high Reynolds numbers; there is no stabilisation. Curved walls that let the fluid slip need
   `mesh.geometric_order: 2`: with straight cells the velocity there was 4 to 12 % low.
 - *Weak:* large 3D models. The default solver is direct: the cube with 82 392 unknowns took 1.5 GB and 6 minutes. The
-  [iterative solver](model-file.md#iterative-solver-of-a-flow) takes less memory (273 666 unknowns in 1.7 GB and 45 minutes), for low and
+  [iterative solver](model-studies.md#iterative-solver-of-a-flow) takes less memory (273 666 unknowns in 1.7 GB and 45 minutes), for low and
   moderate Reynolds and Rayleigh numbers.
 - *Weak:* the pressure at one point of a wall and a small force beside a large one, such as this lift, need much finer cells than the drag.
 - *Not verified:* against an experiment; unsteady flow past an obstacle in 3D.
@@ -323,7 +323,7 @@ ends 4 to 6 % too soon. No value was adjusted to the discharges.
 ## Two things that hold for every module
 
 - **Periodic sides whose meshes do not match** lose accuracy with elements of degree 2: an order of about 1.5 instead of 3, where a flux crosses
-  them ([periodic constraints](model-file.md#periodic-conditions)). Mesh the two sides alike.
+  them ([periodic constraints](model-physics.md#periodic-conditions)). Mesh the two sides alike.
 - **Results of older versions.** Errors that changed results were found and corrected; each is under *Fixed* in the
   [changelog](https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md). The latest are of 1.5.0: radiation between surfaces with an obstacle in the way (0.1.0 to 1.4.0), and the pressure of a held
   incompressible solid (1.3.0 to 1.4.0). Use the latest version, and run old models again.

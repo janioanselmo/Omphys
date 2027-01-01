@@ -107,7 +107,7 @@ solid needs none).
   `von_mises_stress` cell by cell, keeping its jump at the interfaces.
 - Parts bonded by a thin layer (an adhesive): put an `elastic_interface` in the solid and, if
   the layer also resists the heat, a `thermal_contact` in the heat physics on the same
-  interface ([reference](../reference/model-file.md#elastic-interface)). Each side expands with its
+  interface ([reference](../reference/model-physics.md#elastic-interface)). Each side expands with its
   own temperature, in stationary steps and at every instant of transient ones (without inertia).
 - Plane strain (`solid_mechanics` on a `2d` model) holds ε_zz = 0, so a
   uniform heating already makes σ_zz = −EαΔT; use plane stress for a thin
