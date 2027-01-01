@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The text under the results tells by name where the highest and the lowest value are, on any geometry: "everywhere on
+  hot_wall", "at x = 20 mm (in steel)". With VTK among the formats, a run writes the mesh nodes of each named boundary,
+  interface and region to `<model>_names.npz`, with the entry `names` in `manifest.json`. Results of earlier versions open as
+  before.
 - GUI: *Edit → Preferences...* (Ctrl+,) has the language, the units, the appearance (new: as the system, light or dark), the
   daily check for versions, the VTK files of the results and the engine, on one page. The choices made before stay.
 - GUI: the form of the mesh has a table of the zones with smaller cells: where, the size and the transition.
@@ -138,6 +142,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- GUI: a screen reader is told when a group of controls of the results is in use ("Read values, in use"), and that the button
+  that plays the steps now pauses them.
 - A monolithic group could leave one physics unsolved, without a word, when its equations are far smaller than its
   prescribed values: electrostatics (any permittivity), species with the diffusivity of a liquid, currents in an insulator
   (1e-8 S/m and below), next to heat. Fields were 0.4 to 4 % off in our cases, and 11 % in one. The equations of each physics

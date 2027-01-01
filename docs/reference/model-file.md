@@ -1776,6 +1776,13 @@ displacement's with `_velocity` and `_acceleration` added to the name.
 `model.space` is the space of the geometry, as the model writes it: `1d`, `2d`, `2d_axisymmetric` or
 `3d`. Runs of Omphys 1.6 and before do not have it.
 
+With `vtk` among the formats, `names` says where the named parts are: the numbers of the `regions`, the `boundaries` and, if
+there are any, the `interfaces`, and the `file` with their mesh nodes, `<model>_names.npz` (read it with `numpy.load`).
+`points` has the coordinates in m (n x 3). `boundary_nodes` and `boundary_tags` are pairs: a row of `points` and the number of
+a boundary or interface that has it; `region_nodes` and `region_tags` are the same for the regions, and are empty with a
+single region. A node where two parts meet is in two pairs. The mesh is that of the results, refined if `mesh.adaptive`
+refined it. Runs of Omphys 1.6 and before do not have it.
+
 `output.formats` chooses the file formats every solved field is written in,
 at the same instants (each transient output and the end; the instant of a
 stationary step):
