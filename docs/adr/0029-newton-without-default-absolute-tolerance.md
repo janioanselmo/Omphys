@@ -227,7 +227,62 @@ Crank-Nicolson and adaptive) got as far as the measures of round-off.
 **Left as they are.** Coupled groups judge each row, and flows already refuse a step above 1e-6 after a failed
 line search. In a segregated group, the loop accepts a member whose residual is below its round-off, which a
 huge Jacobian makes meaningless: with the sink of 0.1 K and a second field, a run ended "ok" at
--2.5e9 K. Whole steps settle there too, on another field as absurd, so this test would not catch it.
+-2.5e9 K. Whole steps settle there too, on another field as absurd, so this test would not catch it: the
+next addendum does.
 
 Rejected: a new SNES, or cleared norms, for each solve, which would also fail the solves at round-off that
 pass today; failing below round-off at once, which would stop runs that one whole step solves.
+
+## Addendum: fields that settle far from any solution (2027-01-01)
+
+With the sink `exp((T - 310 K)/0.1 K)`, a side raised to 320 K and elements of degree 2, a segregated group
+ended "ok", without a warning, at -2.5e9 K and with a relative residual of 5e6 in its own manifest (ticket
+`SEGREGATED_ABSURD_FIELD`).
+
+**The cause.** UFL chooses the quadrature of the Jacobian and that of the residual apart, so the two are
+integrated at different points. An element of degree 2 overshoots between its nodes. Where the exponential is
+huge at a point of the Jacobian and not at those of the residual, the matrix has entries of 1e30 that no term
+of the residual has. Three things then lose their meaning at once:
+
+- each step, `J⁻¹ R`, is tiny, and Newton's method stops by its step, wherever it is;
+- the round-off of the terms, `1e-13 ‖ Σⱼ |Jᵢⱼ| |uⱼ| ‖`, is above any residual: 4.5e26 for a residual of 2.5e12;
+- so is the change of the residual when the field changes in its last digit (5e18), because what a prescribed
+  value is then off by is multiplied by its column of the Jacobian. When only the free values change, it is
+  0.004.
+
+The same happens to a physics on its own, which the test of the previous addendum does not catch when the
+solve made an iteration, or when whole steps settle.
+
+**Measured** in 1D, with cells of 1 to 5 mm, steps of 500 to 2000 s and backward Euler. The last column is the
+residual over its change when the free values change in their last digit:
+
+| Case | Runs | Ended "ok" with an absurd field | Residual over the zero field's | Over its own change |
+| --- | --- | --- | --- | --- |
+| sink, segregated group, widths 0.05 to 0.3 K | 36 | 7 (-4.6e3 to -3.9e11 K) | 9 to 1e9 | 1e14 to 1e15 |
+| sink, one physics, the widths of 0.05 to 0.2 K | 23 | 6 (-2.1e3 to -2.5e9 K) | not measured | not measured |
+| sink, monolithic group, widths 0.02 to 0.3 K | 132 | 0: failed, or right | | |
+| sink, segregated group, both forms integrated with degree 12 | 6 of the 7 | 0: failed | | |
+| exchange of 8e23 W/(m³ K) at 310 K, all three | 16 | 0: right | up to 200 | 0.1 at most |
+
+**Decision.** A solution is refused if its residual
+
+- is above that of the zero field (that at the start, where this one is zero or not finite); and
+- is above 1e6 times its change when the free values change in their last digit (`NO_ROUND_OFF`).
+
+Of a physics on its own, it is asked of each solve that PETSc ended by the step. The solve has then failed, as in
+the previous addendum: an adaptive step is refused and retried smaller, otherwise the continuation is tried, and
+if that fails too the run stops. Of a group, segregated or monolithic, it is asked of each field once the
+group has converged: the instant has failed, and the message names the physics and says what to do. An
+`absolute_tolerance` that the residual meets is respected.
+
+The first condition is a comparison of two numbers that are there already, so that an ordinary solve costs
+nothing more. The second costs two evaluations of the residual. It is what lets the strong exchange go on,
+whose round-off alone is 200 times the residual of the zero field.
+
+Nothing else changes: not the iterates, nor what was accepted below the residual of the zero field. A group with a
+flow, or with a field in a mixed space, measures each residual by the terms of its own rows, and is left as it is.
+
+Rejected: whole steps after the loop, as for one physics, which settle on -4.7e9 K; the round-off without the Jacobian
+for every residual, which would change what is accepted today near the limit; a limit for the values of a
+field, which the engine cannot know; the quadrature of the residual for the Jacobian, which would remove the cause
+but changes the iterates of every nonlinear problem, and may be worth a decision of its own.
