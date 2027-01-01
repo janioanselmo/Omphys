@@ -192,12 +192,6 @@ jobs:
         run: |
           mkdir -p ~/.cache/fenics
           find ~/.cache/fenics -type f -exec touch -a -d 2000-01-01 {} +
-          # TEMPORARY: a complete form that no test reads, and one that was interrupted.
-          cd ~/.cache/fenics
-          one=$(ls *.c.cached | head -1); one=${one%.c.cached}
-          for f in "$one".*; do cp -p "$f" "stale_${f}"; done
-          touch interrupted_form.c
-          find . -type f -exec touch -a -d 2000-01-01 {} +
           echo "$(find ~/.cache/fenics -name '*.c.cached' | wc -l) forms, $(du -sh ~/.cache/fenics | cut -f1)"
       - name: Integration tests
         run: |
@@ -247,12 +241,13 @@ jobs:
           done
           exit "$status"
       # Only complete forms (a `.c` without its `.c.cached` makes FFCx wait and fail with
-      # TimeoutError) that this run compiled or read, so that the cache does not grow.
+      # TimeoutError) that this run compiled or read, so that the cache does not grow. Stored on
+      # main only, which every pull request reads: one of a pull request serves no other. A job
+      # that failed or was cancelled does not get here.
       - name: Choose the compiled forms to store
-        if: steps.forms.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.forms.outputs.cache-hit != 'true'
         run: |
           cd ~/.cache/fenics
-          findmnt -no OPTIONS -T .
           echo "before: $(find . -name '*.c.cached' | wc -l) forms, $(du -sh . | cut -f1)"
           echo "not read: $(find . -name '*.so' ! -newerat 2001-01-01 | wc -l)"
           find . -name '*.so' ! -newerat 2001-01-01 -delete
@@ -262,7 +257,7 @@ jobs:
           find . -name '*.o' -delete
           echo "stored: $(find . -name '*.c.cached' | wc -l) forms, $(du -sh . | cut -f1)"
       - name: Store the compiled forms
-        if: steps.forms.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.forms.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/fenics
