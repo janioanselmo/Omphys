@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from omphys_gui.model.language import tr
 from omphys_gui.model.results import Frame, ResultField
 from omphys_gui.model.shown_units import Scale
 from omphys_gui.model.units import unit_sign
-from omphys_gui.view3d.bar import end_texts
+from omphys_gui.view3d.bar import end_texts, number_text
 from omphys_gui.view3d.ends import Ends, Place
 from omphys_gui.view3d.reading import place_text
 from omphys_gui.view3d.results import FieldRange, colour_limits
@@ -47,12 +48,8 @@ def summary_text(
     part : str, optional
         What was looked at, where it is not simply all that is seen.
     """
-    name = field.quantity(component)
-    if field.vector and component is None and field.name != "velocity":
-        name = tr("{0} (magnitude)").format(name)
     steady = len(field.frames) == 1 and frame.value == 0.0 and not field.modes
-    about = ", ".join(filter(None, (name, "" if steady else frame.label, part)))
-    about = about[:1].upper() + about[1:]
+    about = _about(field, component, "" if steady else frame.label, part)
     if ends is None:
         return tr("{0}: no value.").format(about)
     if field.modes:
@@ -72,6 +69,15 @@ def summary_text(
     return f"{text} {tr('Some places have no value.')}" if ends.gaps else text
 
 
+def _about(field: ResultField, component: int | None, *more: str) -> str:
+    """Return what a sentence is about, with a capital: the quantity, and what else is given."""
+    name = field.quantity(component)
+    if field.vector and component is None and field.name != "velocity":
+        name = tr("{0} (magnitude)").format(name)
+    text = ", ".join(filter(None, (name, *more)))
+    return text[:1].upper() + text[1:]
+
+
 def _mode_text(
     about: str, field: ResultField, component: int | None, ends: Ends, bounds: Sequence[float]
 ) -> str:
@@ -86,6 +92,127 @@ def _mode_text(
     else:  # it passes through zero, in many places as a rule
         text = tr("{0}. Largest {1}.").format(about, largest)
     return f"{text} {scale}"
+
+
+@dataclass(frozen=True, slots=True)
+class Seen:
+    """What one of two runs shows of a field.
+
+    Parameters
+    ----------
+    field, frame : ResultField, Frame
+        The field and its instant.
+    ends : Ends or None
+        Its highest and its lowest value there.
+    bounds : sequence of float
+        Of the geometry.
+    """
+
+    field: ResultField
+    frame: Frame
+    ends: Ends | None
+    bounds: Sequence[float]
+
+
+SMALL = 1e-3
+"""A value this small beside the largest is next to zero: no percentage of it means anything."""
+
+
+def difference_text(
+    before: Seen, now: Seen, component: int | None, shown: Scale, *, part: str = ""
+) -> str:
+    """Return how the highest and the lowest value of a field changed from one run to another.
+
+    With the numbers as they are read: the difference is that of the two written beside it. A
+    temperature has no percentage, since its zero is not where there is none of it.
+
+    Parameters
+    ----------
+    before, now : Seen
+        The two runs.
+    component : int or None
+        The component of a vector; ``None`` for the magnitude.
+    shown : Scale
+        The unit.
+    part : str, optional
+        What was looked at, where it is not all of the geometry.
+    """
+    field = now.field
+    about = _about(field, component, part)
+    old, new = before.ends, now.ends
+    if old is None or new is None:
+        return tr("{0}: no value in one of the two runs.").format(about)
+    sign = unit_sign(shown.label(field.unit))
+    unit = f" {sign}" if sign else ""
+    ends = [shown.value(value) for value in (old.high, new.high, old.low, new.low)]
+    size, span = max(map(abs, ends)), max(ends) - min(ends)
+    if span <= 1e-9 * max(size, abs(shown.shift)):
+        return tr("{0}: {1}, the same in both runs.").format(about, f"{ends[0]:.6g}{unit}")
+    decimals = 3 - math.floor(math.log10(span))
+
+    def change(first: float, last: float) -> str:
+        first, last = round(first, decimals) + 0.0, round(last, decimals) + 0.0
+        texts = number_text(first, decimals), number_text(last, decimals)
+        if first == last:
+            return tr("{0} (equal)").format(f"{texts[1]}{unit}")
+        by = f"{number_text(abs(last - first), decimals)}{unit}"
+        part = ""
+        if field.unit != "K" and first * last > 0.0 and abs(first) > SMALL * size:
+            part = f", {_percent(abs(last / first - 1.0))}"
+        by = (tr("{0} more") if last > first else tr("{0} less")).format(by)
+        return f"{texts[0]}{unit} \N{RIGHTWARDS ARROW} {texts[1]}{unit} ({by}{part})"
+
+    if old.same and new.same:
+        text = tr("{0}: {1}, the same everywhere.").format(about, change(ends[0], ends[1]))
+    else:
+        text = tr("{0}: highest {1}; lowest {2}.").format(
+            about, change(ends[0], ends[1]), change(ends[2], ends[3])
+        )
+    for sentence, one, other in (
+        (tr("The highest value was {0} and is {1}."), old.highest, new.highest),
+        (tr("The lowest value was {0} and is {1}."), old.lowest, new.lowest),
+    ):
+        if _went(one, other, before.bounds, now.bounds):
+            words = (
+                place_words(place, seen.bounds, field.axes)
+                for place, seen in ((one, before), (other, now))
+            )
+            text = f"{text} {sentence.format(*words)}"
+    return text
+
+
+def _percent(part: float) -> str:
+    percent = 100.0 * part
+    return f"{percent:.0f} %" if percent >= 10.0 else f"{percent:.2g} %"
+
+
+FAR = 0.1
+"""How far a value goes to be in another place, in diagonals of the geometry."""
+
+
+def _went(one: Place, other: Place, bounds: Sequence[float], others: Sequence[float]) -> bool:
+    """Whether a value is in another place, and not only in a part of another size.
+
+    One that is in several places has none of its own, unless they are a boundary.
+    """
+    names = [place.over or place.on for place in (one, other)]
+    if all(names):
+        return names[0] != names[1]
+    if one.several or other.several:
+        return False
+
+    def within(place: Place, box: Sequence[float]) -> list[float]:
+        sides = (box[2 * axis + 1] - box[2 * axis] for axis in range(3))
+        return [
+            (place.point[axis] - box[2 * axis]) / side if side > 0.0 else 0.0
+            for axis, side in enumerate(sides)
+        ]
+
+    size = max(
+        math.dist((box[0], box[2], box[4]), (box[1], box[3], box[5])) for box in (bounds, others)
+    )
+    moved = math.dist(one.point, other.point) > FAR * size
+    return moved and math.dist(within(one, bounds), within(other, others)) > FAR
 
 
 def steps_text(
