@@ -80,3 +80,20 @@ from a pulsed electric field) needs four things the code did not have:
 - Models with probes now get one more CSV file per derived field.
 - Verified (rule 6), serial and `mpirun -n 2`: `test_heat_advection.py`,
   `test_joule_duty_factor.py`, `test_electric_field_output.py`.
+
+## Addendum (2027-01-01): the sources of a coupling are in the residual that SUPG tests
+
+SUPG keeps the order of the elements because the residual it tests vanishes for the exact solution.
+The terms a coupling adds (`joule_heating`, `electromagnetic_heating`, the heat and the species of
+`reactions`) were tested with v only, so that residual lacked them: the method was of order 2 with
+any degree, in `heat_transfer`, `bioheat` and `species_transport`, without a message.
+
+- **One place.** The backend hands each term of a coupling to the formulation of the physics that
+  receives it (`TakesStreamlineTest.with_coupling_source`), which gives its volume integrals the
+  test function v + τ **u**·∇v on the regions of the advection, and the quadrature degree that the
+  other terms share. A coupling keeps writing a plain source and needs to know nothing.
+- **Surface terms stay as they are** (the heat of a contact or of a wall): the residual is that of
+  the inside of the cells, and the given surface sources are not in it either.
+- A term with the gradient of v is no source, and is refused in a stabilised physics. No coupling
+  has one.
+- Without advection, or with `streamline_stabilization: 0`, the forms are those of before.

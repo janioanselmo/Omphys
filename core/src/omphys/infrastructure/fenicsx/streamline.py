@@ -34,6 +34,12 @@ Curved cells add the degree of the Jacobian determinant, as UFL does. The field 
 another physics counts with the degree its own ``discretization`` chooses: a coupled
 group builds the forms on P1 placeholders and puts the fields in afterwards.
 
+**Sources of a coupling.** The heat of a current or of a reaction is part of the residual too,
+but the physics that receives it does not know it: the backend gives each coupling term to
+:meth:`StreamlineTest.with_source`, through the formulation (:class:`TakesStreamlineTest`).
+Left out, the perturbation tests a residual that does not vanish for the exact solution, and
+the method is of order 2 with any degree.
+
 The strong residual stays in the modules; ufl is imported inside the functions.
 """
 
@@ -41,8 +47,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
+from omphys.application.ports.simulation import SimulationError
+from omphys.domain.physics import PhysicsSetup
 from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.expressions import tanh
@@ -69,11 +77,14 @@ class StreamlineTest:
     degree : int or None
         Quadrature degree of the physics' volume terms (see the module
         docstring); ``None`` where the model fixes it.
+    extra : int, optional
+        What ``degree`` has above UFL's estimate of the parts of the residual.
     """
 
     tau: Any
     along: Any
     degree: int | None
+    extra: int = 0
 
     @property
     def expression(self) -> Any:
@@ -123,6 +134,90 @@ class StreamlineTest:
                 integral = integral.reconstruct(metadata=metadata)
             integrals.append(integral)
         return Form(integrals)
+
+    def with_source(
+        self, context: FenicsxContext, form: Any, v: Any, regions: Iterable[Identifier]
+    ) -> Any:
+        """Return a coupling's term with the same source tested with the perturbation too.
+
+        Its surface terms stay as they are: the residual that the perturbation tests is that
+        of the inside of the cells.
+
+        Parameters
+        ----------
+        context : FenicsxContext
+            The physics' context.
+        form : Any
+            UFL form linear in ``v``, a part of the physics' residual.
+        v : Any
+            The test function, as in ``form``.
+        regions : iterable of Identifier
+            Regions of the perturbation.
+
+        Raises
+        ------
+        SimulationError
+            If a volume term has a derivative of ``v``: it is no source.
+        """
+        from ufl import replace
+        from ufl.form import Form
+
+        tags = {context.region_tag(region) for region in regions}
+        stand_ins = _stand_ins(context)
+        integrals = []
+        for integral in form.integrals():
+            if integral.integral_type() != "cell":
+                integrals.append(integral)
+                continue
+            if _differentiates(integral.integrand(), v):
+                msg = (
+                    "a term with the gradient of the test function cannot be stabilised "
+                    "(streamline_stabilization)"
+                )
+                raise SimulationError(msg)
+            metadata = integral.metadata()
+            if self.degree is not None and "quadrature_degree" not in metadata:
+                whole = Form([integral])
+                parts = (whole, replace(whole, {v: self.along}))
+                own = max(_estimated_degree(part, stand_ins) for part in parts) + self.extra
+                metadata = {**metadata, "quadrature_degree": max(own, self.degree)}
+                integral = integral.reconstruct(metadata=metadata)
+            integrals.append(integral)
+            mine = integral.subdomain_id()
+            if mine == "everywhere":  # a measure that is not the context's
+                mine = tuple(sorted(tags))
+                integral = integral.reconstruct(subdomain_data=context.cell_tags)
+            shared = tuple(t for t in (mine if isinstance(mine, tuple) else (mine,)) if t in tags)
+            if shared:
+                tested = replace(integral.integrand(), {v: self.expression})
+                integrals.append(integral.reconstruct(integrand=tested, subdomain_id=shared))
+        return Form(integrals)
+
+
+@runtime_checkable
+class TakesStreamlineTest(Protocol):
+    """A formulation whose residual a :class:`StreamlineTest` may test."""
+
+    def with_coupling_source(
+        self, context: FenicsxContext, setup: PhysicsSetup, form: Any, v: Any
+    ) -> Any:
+        """Return a coupling's term as :meth:`StreamlineTest.with_source` does.
+
+        As it is if the physics has no advection, or no stabilisation of it.
+        """
+        ...
+
+
+def _differentiates(integrand: Any, v: Any) -> bool:
+    """Whether an integrand has a derivative of ``v``."""
+    from ufl.algorithms import expand_derivatives, extract_arguments
+    from ufl.classes import Derivative
+    from ufl.corealg.traversal import unique_pre_traversal
+
+    return any(
+        isinstance(node, Derivative) and v in extract_arguments(node)
+        for node in unique_pre_traversal(expand_derivatives(integrand))
+    )
 
 
 RATES_MAY_BE_FAR_OFF = (
@@ -223,8 +318,8 @@ def streamline_test(
     rest = max(
         _estimated_degree(part * test * dx, stand_ins) for part in residual for test in (v, along)
     )
-    degree = rest + (smooth + 2 if smooth else 0) + _scaling_degree(context)
-    return StreamlineTest(tau, along, degree)
+    extra = (smooth + 2 if smooth else 0) + _scaling_degree(context)
+    return StreamlineTest(tau, along, rest + extra, extra)
 
 
 def _degree_of(v: Any) -> int:

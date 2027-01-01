@@ -71,7 +71,13 @@ PROBLEM_MARK = "✖ "
 
 _WRONG = (Severity.ERROR, Severity.WARNING)
 
-_TABLES = (FieldKind.SWEEP, FieldKind.OUTLINE, FieldKind.SIDES, FieldKind.INTERFACES)
+_TABLES = (
+    FieldKind.SWEEP,
+    FieldKind.OUTLINE,
+    FieldKind.SIDES,
+    FieldKind.INTERFACES,
+    FieldKind.REFINEMENTS,
+)
 
 
 class FieldEditor(QWidget):
@@ -1004,6 +1010,10 @@ class FormWidget(QWidget):
 
             table = SidesEditor if spec.kind is FieldKind.SIDES else InterfacesEditor
             return table(spec, self._values, self)
+        if spec.kind is FieldKind.REFINEMENTS:
+            from omphys_gui.qt.refinement_table import RefinementsEditor
+
+            return RefinementsEditor(spec, self._values, self)
         return YamlEditor(spec, self)
 
 

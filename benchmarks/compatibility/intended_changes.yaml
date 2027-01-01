@@ -249,6 +249,15 @@ changes:
       a stationary one, and a transient one of a physics that stores nothing in time. It ended
       with a meaningless value.
     source: "ADR 0086"
+  - id: supg_sources_of_a_coupling
+    version: next
+    change: >-
+      Heat and species carried by a flow with streamline stabilisation (on unless the model turns
+      it off, except in a transient step with a velocity that depends on time): the heat of a
+      current, of a wave or of reactions, and what reactions make or consume, are in the residual
+      that it tests. Left out, the error was of order 2 with any degree: up to 3.5 % of the rise
+      of the temperature in the case measured.
+    source: "HEAT_SUPG_COUPLED_SOURCES, ADR 0040"
   - id: angles_in_calculations
     version: next
     change: >-

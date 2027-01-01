@@ -27,8 +27,6 @@ pytestmark = pytest.mark.integration
 Solve = Callable[[str, str], tuple[RunReport, dict[str, Any]]]
 
 CARRIED = "velocity_x: {expression: velocity_x}, velocity_y: {expression: velocity_y}"
-UNSTABILISED = "streamline_stabilization: 0"
-"""That of the heat of a coupling has its own test, ``test_joule_streamline.py``."""
 
 
 def _l2(function: Any, exact: Any, dx: Any) -> float:
@@ -111,7 +109,7 @@ physics:
     discretization: {{degree: 2}}
     initial: {{temperature: 2 K}}
     sources:
-      - {{type: advection, {CARRIED}, {UNSTABILISED}}}
+      - {{type: advection, {CARRIED}}}
       - {{type: heat_source, power_density: {{expression: "1[W/m^3]*{HEAT}"}}}}
     boundary_conditions:
       - type: temperature

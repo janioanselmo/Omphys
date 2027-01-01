@@ -96,7 +96,7 @@ def test_the_first_tool_used_on_a_primitive_makes_it_a_shape(
     assert not window.geometry_bar.buttons["union"].isEnabled()
     _press(window, qtbot, "rotate")
     shape = (*SHAPES, "box")
-    assert window.selected_path == shape and window.builder.isVisible()
+    assert window.builder.selection == (window.selected_path,) == (shape,)
     assert window.document.value((*shape, "rotate")) == {"angle": "0 deg"}
     assert window.document.value(REGIONS) == {"steel": "box"}
     window.undo()
@@ -105,7 +105,9 @@ def test_the_first_tool_used_on_a_primitive_makes_it_a_shape(
 
 def test_a_geometry_from_a_file_has_the_tools_off(window: MainWindow, examples: Path) -> None:
     assert window.open_file(examples / "thermal" / "layered_plate" / "model.yaml")
-    for button in window.geometry_bar.buttons.values():
+    buttons = dict(window.geometry_bar.buttons)
+    assert buttons.pop("create").isEnabled()  # it imports another file
+    for button in buttons.values():
         assert not button.isEnabled()
         assert "from a file" in button.toolTip()
         assert button.accessibleName() and "from a file" in button.accessibleDescription()
@@ -148,7 +150,10 @@ def test_the_words_are_translated(qtbot: QtBot) -> None:
         "Repetir",
     ]
     bar.show_primitives(["box", "cylinder"])
-    assert [action.text() for action in bar.create_menu.actions()] == ["Caixa", "Cilindro"]
+    assert [action.text() for action in bar.create_menu.actions() if action.data()] == [
+        "Caixa",
+        "Cilindro",
+    ]
 
 
 def test_every_kind_of_shape_has_a_drawing() -> None:

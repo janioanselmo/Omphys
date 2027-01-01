@@ -1,10 +1,9 @@
-"""The language of the interface in Qt: its translator and its menu (ADR 0073)."""
+"""The language of the interface in Qt: its translator and the choice of the user (ADR 0073)."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import QCoreApplication, QLibraryInfo, QLocale, QSettings, QTranslator
-from PySide6.QtGui import QAction, QActionGroup
-from PySide6.QtWidgets import QMenu, QMessageBox, QWidget
+from PySide6.QtWidgets import QWidget
 
 from omphys_gui.model import language
 
@@ -30,7 +29,7 @@ class Translator(QTranslator):
 
 
 def stored() -> str:
-    """Return the choice of the *View* menu."""
+    """Return the choice made in *Preferences*."""
     return str(QSettings().value(LANGUAGE_KEY, language.SYSTEM))
 
 
@@ -50,31 +49,15 @@ def install(app: QCoreApplication) -> None:
     app.installTranslator(Translator(app))  # the last installed is asked first
 
 
-def add_language_menu(view: QMenu, window: QWidget) -> QMenu:
-    """Add *Language* to the *View* menu, with a mark at the choice."""
-    menu = view.addMenu(window.tr("&Language"))
-    group = QActionGroup(menu)
-    names = {language.SYSTEM: window.tr("System")}
+def names(window: QWidget) -> tuple[tuple[str, str], ...]:
+    """Return the languages to choose from, that of the system first: the code and the name."""
+    found = [(language.SYSTEM, window.tr("System"))]
     for code, name in language.LANGUAGES.items():
         unfinished = window.tr("{0} (translation in progress)").format(name)
-        names[code] = unfinished if code in language.INCOMPLETE else name
-    now = stored()
-    for code, name in names.items():
-        action = QAction(name, group)
-        action.setCheckable(True)
-        action.setChecked(code == now or (code == language.SYSTEM and now not in names))
-        action.setData(code)
-        action.triggered.connect(lambda _checked=False, code=code: _choose(code, window))
-        menu.addAction(action)
-    return menu
+        found.append((code, unfinished if code in language.INCOMPLETE else name))
+    return tuple(found)
 
 
-def _choose(code: str, window: QWidget) -> None:
-    if code == stored():
-        return
+def store(code: str) -> None:
+    """Keep the choice for the next time the program is opened."""
     QSettings().setValue(LANGUAGE_KEY, code)
-    QMessageBox.information(
-        window,
-        window.tr("Language"),
-        window.tr("The language changes the next time Omphys is opened."),
-    )

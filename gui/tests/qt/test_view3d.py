@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSettings, Qt
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
@@ -28,10 +28,12 @@ from omphys_gui.model.graphics import GraphicsCheck, check_graphics
 from omphys_gui.qt.forms import NamesEditor
 from omphys_gui.qt.interfaces import InterfacesDialog
 from omphys_gui.qt.main_window import MainWindow
+from omphys_gui.view3d import widget
 from omphys_gui.view3d.canvas import Canvas
 from omphys_gui.view3d.paint import DARK, LIGHT
 from omphys_gui.view3d.widget import KIND_ROLE, GeometryView
 
+BOX = "source: {primitive: box, size: [10 cm, 10 cm, 1 cm], sides: {}}"
 PREVIEW_TIMEOUT_MS = 180_000
 
 
@@ -179,7 +181,7 @@ def test_the_empty_view_says_what_it_waits_for(window: MainWindow, examples: Pat
     text = window.view.placeholder.text
     assert "once the model has a geometry source" in text()
     window.update_preview()
-    assert "no geometry source" in text() and not asked
+    assert "no geometry yet" in text() and not asked
     assert window.open_file(examples / "bio" / "muscle_slab" / "model.yaml")
     window.update_preview()
     assert asked and text() == "Building the geometry preview..."
@@ -259,7 +261,7 @@ def test_a_pick_fills_the_condition_and_an_unnamed_face_gets_a_boundary(
 
 
 @needs_gmsh
-def test_import_a_cad_file_and_choose_a_primitive(
+def test_import_a_cad_file_and_build_another(
     window: MainWindow, qtbot: QtBot, examples: Path, tmp_path: Path
 ) -> None:
     source = examples / "thermal" / "layered_plate"
@@ -278,25 +280,33 @@ def test_import_a_cad_file_and_choose_a_primitive(
     assert preview.source_kind == "cad"
     assert len(preview.inventory) == 13
 
-    assert window.set_primitive("box")
-    assert window.document.value(("geometry", "source", "primitive")) == "box"
-    assert not window.set_primitive("rectangle")  # a 2d primitive in a 3d model
-    assert "does not fit" in window.errors[-1]  # type: ignore[attr-defined]
+    actions = {action.data(): action for action in window.geometry_bar.create_menu.actions()}
+    assert window.geometry_bar.buttons["create"].isEnabled()
+    assert window.import_action.isEnabled() and not actions["box"].isEnabled()
+    before = window.document.text
+    window.restart_action.trigger()
+    assert window.document.value(("geometry", "source")) is None
+    assert window.document.value(("geometry", "regions")) is not None
+    assert window.restart_action not in window.geometry_bar.create_menu.actions()
+    assert window.add_shape("box")
+    assert window.document.value(("geometry", "source", "shapes", "box", "primitive")) == "box"
+    window.undo()
+    window.undo()
+    assert window.document.text == before
     assert not window.import_geometry(tmp_path / "part.obj")
 
 
 def test_without_a_source_the_view_says_what_to_do(window: MainWindow) -> None:
     window.set_document(ModelDocument("schema_version: 1\ngeometry: {space: 3d}\n"))
     window.update_preview()
-    assert "no geometry source" in window.view.status.text()
+    assert "no geometry yet" in window.view.status.text()
 
 
 @needs_gmsh
 def test_a_model_that_does_not_validate_says_why_there_is_no_preview(
     window: MainWindow, qtbot: QtBot
 ) -> None:
-    window.set_document(ModelDocument("schema_version: 1\ngeometry: {space: 3d}\n"))
-    assert window.set_primitive("box")
+    window.set_document(ModelDocument(f"schema_version: 1\ngeometry: {{space: 3d, {BOX}}}\n"))
     before = window.last_preview
     window.update_preview()
     qtbot.waitUntil(lambda: window.last_preview is not before, timeout=PREVIEW_TIMEOUT_MS)
@@ -313,9 +323,10 @@ def test_a_model_that_does_not_validate_shows_its_geometry(
 ) -> None:
     """ADR 0036, addendum of 2026-12-13: no physics or study yet, and the view shows the box."""
     window.set_document(
-        ModelDocument("schema_version: 1\nname: draft\ngeometry: {space: 3d, regions: [block]}\n")
+        ModelDocument(
+            f"schema_version: 1\nname: draft\ngeometry: {{space: 3d, regions: [block], {BOX}}}\n"
+        )
     )
-    assert window.set_primitive("box")
     before = window.last_preview
     window.update_preview()
     qtbot.waitUntil(lambda: window.last_preview is not before, timeout=PREVIEW_TIMEOUT_MS)
@@ -925,3 +936,20 @@ def test_a_click_on_an_axis_looks_along_it_and_picks_nothing(
     view.clear()
     assert not view.framing.button.isEnabled()
     view.close_view()
+
+
+def test_the_names_fold_into_a_line_and_the_choice_stays(
+    window: MainWindow, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = str(tmp_path / "view.ini")
+    monkeypatch.setattr(widget, "QSettings", lambda: QSettings(file, QSettings.Format.IniFormat))
+    view = GeometryView(render=False)
+    qtbot.addWidget(view)
+    assert view.names.isHidden() and not view.names_button.isChecked()
+    view.names_button.click()
+    assert not view.names.isHidden()
+    again = GeometryView(render=False)
+    qtbot.addWidget(again)
+    assert not again.names.isHidden()
+    again.names_button.click()
+    assert again.names.isHidden()

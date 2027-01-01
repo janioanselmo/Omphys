@@ -184,10 +184,10 @@ def test_the_menu_help(qtbot: QtBot, make: Callable[..., MainWindow], server: rs
     named = {action.text().replace("&", ""): action for action in help_menu.actions()}
     texts = [text for text in named if text]
     assert texts[0] == "Guide in the browser"
-    assert texts[1:3] == ["Check for updates", "Check for new versions once a day"]
+    assert texts[1] == "Check for updates"
     assert ("Remove older versions..." in texts) is old_versions.AVAILABLE
     assert texts[-1] == "About Omphys"
-    assert named[texts[2]].isEnabled() and not server.requests
+    assert window.preferences().daily_box.isEnabled() and not server.requests
     window.updates._running = "1.4.0"
     named["Check for updates"].trigger()
     qtbot.waitUntil(lambda: "1.5.0" in window.update_bar.message.text(), timeout=20_000)

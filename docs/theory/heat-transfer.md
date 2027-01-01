@@ -239,7 +239,9 @@ The streamline-upwind Petrov-Galerkin method (Brooks and Hughes 1982; Donea and
 Huerta 2003, §2.3 and §5.4) adds, on every cell, the strong residual
 $r(T) = \rho c_p (\partial_t T + \mathbf{u} \cdot \nabla T) - \nabla \cdot (k \nabla T) - Q$
 tested with $\tau \, \mathbf{u} \cdot \nabla v$; $r$ vanishes for the exact
-solution, so the method stays consistent (the convergence orders are kept). The
+solution, so the method stays consistent (the convergence orders are kept). $Q$ is
+all the heat given inside the cells, also by a coupling (`joule_heating`,
+`electromagnetic_heating`, `reactions`). The
 parameter is that of the 1D optimal scheme, with the element size $h_e = h/p$
 and the diffusivity $\alpha = k / (\rho c_p)$:
 
