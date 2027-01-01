@@ -1,0 +1,80 @@
+{
+ "model": {
+  "path": "benchmarks/validation/heat_plate_reference/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.1",
+  "key": "a331f08b7e1eaece"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 4158,
+  "vertices": 1238
+ },
+ "run": {
+  "unknowns": 15302,
+  "time_steps": 300,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   19.8
+  ]
+ },
+ "numbers": {
+  "field.steady.1.heat.temperature [min]": [293.15, "K"],
+  "field.steady.1.heat.temperature [max]": [360.684927483, "K"],
+  "field.warm_up.1.heat.temperature [min]": [293.15, "K"],
+  "field.warm_up.1.heat.temperature [max]": [342.295147659, "K"],
+  "boundary.steady.1.heat.heat_flow [cold]": [15.5810041249, "W"],
+  "boundary.steady.1.heat.heat_flow [top]": [4.41899587505, "W"],
+  "boundary.warm_up.1.heat.heat_flow [cold]": [8.86713452862, "W"],
+  "boundary.warm_up.1.heat.heat_flow [top]": [2.90564998888, "W"],
+  "probe.steady.1.heat.temperature [copper_centre]": [360.047876426, "K"],
+  "probe.steady.1.heat.temperature [plate_middle]": [321.589732992, "K"],
+  "probe.steady.1.heat.temperature [near_cold_face]": [300.160895631, "K"],
+  "probe.steady.1.heat.temperature [top_far]": [327.956845325, "K"],
+  "probe.steady.1.heat.temperature [cut_line, min]": [293.15, "K"],
+  "probe.steady.1.heat.temperature [cut_line, max]": [360.447701702, "K"],
+  "probe.warm_up.1.heat.temperature [copper_centre]": [341.685454292, "K"],
+  "probe.warm_up.1.heat.temperature [plate_middle]": [310.331028079, "K"],
+  "probe.warm_up.1.heat.temperature [near_cold_face]": [297.160802391, "K"],
+  "probe.warm_up.1.heat.temperature [top_far]": [314.470790347, "K"],
+  "probe.warm_up.1.heat.temperature [cut_line, min]": [293.15, "K"],
+  "probe.warm_up.1.heat.temperature [cut_line, max]": [342.051664971, "K"],
+  "history.steady_heat.temperature [cut_line, min]": [293.15, "K"],
+  "history.steady_heat.temperature [cut_line, max]": [360.447701702, "K"],
+  "history.steady_heat.temperature [cut_line, mean]": [330.566633468, "K"],
+  "history.steady_heat.temperature.rows [cut_line]": [101.0, "1"],
+  "history.warm_up_heat.temperature [copper_centre, min]": [293.15, "K"],
+  "history.warm_up_heat.temperature [copper_centre, max]": [341.685454292, "K"],
+  "history.warm_up_heat.temperature [copper_centre, mean]": [324.79518751, "K"],
+  "history.warm_up_heat.temperature.rows [copper_centre]": [11.0, "1"],
+  "history.warm_up_heat.temperature [plate_middle, min]": [293.15, "K"],
+  "history.warm_up_heat.temperature [plate_middle, max]": [310.331028079, "K"],
+  "history.warm_up_heat.temperature [plate_middle, mean]": [301.71973763, "K"],
+  "history.warm_up_heat.temperature.rows [plate_middle]": [11.0, "1"],
+  "history.warm_up_heat.temperature [near_cold_face, min]": [293.15, "K"],
+  "history.warm_up_heat.temperature [near_cold_face, max]": [297.160802391, "K"],
+  "history.warm_up_heat.temperature [near_cold_face, mean]": [294.994984276, "K"],
+  "history.warm_up_heat.temperature.rows [near_cold_face]": [11.0, "1"],
+  "history.warm_up_heat.temperature [top_far, min]": [293.15, "K"],
+  "history.warm_up_heat.temperature [top_far, max]": [314.470790347, "K"],
+  "history.warm_up_heat.temperature [top_far, mean]": [303.965310722, "K"],
+  "history.warm_up_heat.temperature.rows [top_far]": [11.0, "1"],
+  "history.warm_up_heat.temperature [cut_line, min]": [293.15, "K"],
+  "history.warm_up_heat.temperature [cut_line, max]": [342.051664971, "K"],
+  "history.warm_up_heat.temperature [cut_line, mean]": [308.256783454, "K"],
+  "history.warm_up_heat.temperature.rows [cut_line]": [1111.0, "1"]
+ }
+}

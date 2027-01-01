@@ -1,0 +1,41 @@
+{
+ "model": {
+  "path": "examples/thermal/fin_sweep/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.1",
+  "key": "cd7838aa0649de90"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 2080,
+  "vertices": 1245
+ },
+ "run": {
+  "unknowns": 1245,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   16.1
+  ]
+ },
+ "numbers": {
+  "field.steady.1.heat.temperature [min]": [339.983218017, "K"],
+  "field.steady.1.heat.temperature [max]": [373.15, "K"],
+  "boundary.steady.1.heat.heat_flow [base]": [-290.055090577, "W/m"],
+  "boundary.steady.1.heat.heat_flow [tip]": [2.34175321681, "W/m"],
+  "boundary.steady.1.heat.heat_flow [faces]": [287.713337361, "W/m"],
+  "probe.steady.1.heat.temperature [tip]": [339.986141584, "K"]
+ }
+}

@@ -1,0 +1,39 @@
+{
+ "model": {
+  "path": "examples/thermal/heated_plate/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.0",
+  "key": "ac71339ec91c86bb"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 1208,
+  "vertices": 665
+ },
+ "run": {
+  "unknowns": 665,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   2.9
+  ]
+ },
+ "numbers": {
+  "field.steady.1.heat.temperature [min]": [293.15, "K"],
+  "field.steady.1.heat.temperature [max]": [322.010686705, "K"],
+  "boundary.steady.1.heat.heat_flow [heated_face]": [-2000.0, "W/m"],
+  "boundary.steady.1.heat.heat_flow [cooled_face]": [2000.0, "W/m"]
+ }
+}

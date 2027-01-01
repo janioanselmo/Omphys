@@ -1,0 +1,68 @@
+{
+ "model": {
+  "path": "examples/multiphysics/joule_wire/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.1",
+  "key": "499342bc2966ee2c"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 4154,
+  "vertices": 2482
+ },
+ "run": {
+  "unknowns": 18234,
+  "newton_iterations": 5,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   18.8,
+   8.4
+  ],
+  "same_mesh": true
+ },
+ "numbers": {
+  "field.steady.1.electric.electric_potential [min]": [0.0, "V"],
+  "field.steady.1.electric.electric_potential [max]": [0.01, "V"],
+  "field.steady.1.electric.current_density [min]": [-1.37711484229e-05, "A/m^2"],
+  "field.steady.1.electric.current_density [max]": [5649289.28599, "A/m^2"],
+  "field.steady.1.electric.electric_field [min]": [-5.71018926587e-14, "V/m"],
+  "field.steady.1.electric.electric_field [max]": [0.1, "V/m"],
+  "field.steady.1.electric.electric_field_norm [min]": [0.0999999999999, "V/m"],
+  "field.steady.1.electric.electric_field_norm [max]": [0.1, "V/m"],
+  "field.steady.1.heat.temperature [min]": [307.123213545, "K"],
+  "field.steady.1.heat.temperature [max]": [307.123566626, "K"],
+  "boundary.steady.1.electric.current [terminal]": [-17.7477535676, "A"],
+  "boundary.steady.1.electric.current [ground_end]": [17.7477535676, "A"],
+  "boundary.steady.1.electric.current [surface]": [0.0, "A"],
+  "boundary.steady.1.heat.heat_flow [terminal]": [0.0, "W"],
+  "boundary.steady.1.heat.heat_flow [ground_end]": [0.0, "W"],
+  "boundary.steady.1.heat.heat_flow [surface]": [0.177477535676, "W"],
+  "probe.steady.1.electric.electric_potential [axis]": [0.005, "V"],
+  "probe.steady.1.electric.electric_potential [surface]": [0.005, "V"],
+  "probe.steady.1.electric.current_density [axis, r]": [3.32733019288e-06, "A/m^2"],
+  "probe.steady.1.electric.current_density [axis, z]": [5649281.43068, "A/m^2"],
+  "probe.steady.1.electric.current_density [surface, r]": [-1.26589184271e-06, "A/m^2"],
+  "probe.steady.1.electric.current_density [surface, z]": [5649289.26465, "A/m^2"],
+  "probe.steady.1.electric.electric_field [axis, r]": [2.02696655756e-14, "V/m"],
+  "probe.steady.1.electric.electric_field [axis, z]": [0.1, "V/m"],
+  "probe.steady.1.electric.electric_field [surface, r]": [-4.17721413015e-15, "V/m"],
+  "probe.steady.1.electric.electric_field [surface, z]": [0.1, "V/m"],
+  "probe.steady.1.electric.electric_field_norm [axis]": [0.1, "V/m"],
+  "probe.steady.1.electric.electric_field_norm [surface]": [0.1, "V/m"],
+  "probe.steady.1.heat.temperature [axis]": [307.123566625, "K"],
+  "probe.steady.1.heat.temperature [surface]": [307.123213545, "K"]
+ }
+}

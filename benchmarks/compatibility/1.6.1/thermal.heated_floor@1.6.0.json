@@ -1,0 +1,56 @@
+{
+ "model": {
+  "path": "examples/thermal/heated_floor/model.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.1",
+  "key": "17e06a9e17685ca2"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 4288,
+  "vertices": 2277
+ },
+ "run": {
+  "unknowns": 17690,
+  "time_steps": 240,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   16.9
+  ]
+ },
+ "numbers": {
+  "field.steady.1.heat.temperature [min]": [301.211689338, "K"],
+  "field.steady.1.heat.temperature [max]": [308.15, "K"],
+  "field.warm_up.1.heat.temperature [min]": [301.203424333, "K"],
+  "field.warm_up.1.heat.temperature [max]": [308.15, "K"],
+  "boundary.steady.1.heat.heat_flow [pipes]": [-54.5830397722, "W/m"],
+  "boundary.steady.1.heat.heat_flow [floor]": [54.5830397721, "W/m"],
+  "boundary.warm_up.1.heat.heat_flow [pipes]": [-54.7004551714, "W/m"],
+  "boundary.warm_up.1.heat.heat_flow [floor]": [54.53723576, "W/m"],
+  "probe.steady.1.heat.temperature [over_a_pipe]": [301.975702255, "K"],
+  "probe.steady.1.heat.temperature [between_pipes]": [301.211708112, "K"],
+  "probe.warm_up.1.heat.temperature [over_a_pipe]": [301.969927021, "K"],
+  "probe.warm_up.1.heat.temperature [between_pipes]": [301.203443403, "K"],
+  "history.warm_up_heat.temperature [over_a_pipe, min]": [293.15, "K"],
+  "history.warm_up_heat.temperature [over_a_pipe, max]": [301.969927021, "K"],
+  "history.warm_up_heat.temperature [over_a_pipe, mean]": [300.804512871, "K"],
+  "history.warm_up_heat.temperature.rows [over_a_pipe]": [121.0, "1"],
+  "history.warm_up_heat.temperature [between_pipes, min]": [293.15, "K"],
+  "history.warm_up_heat.temperature [between_pipes, max]": [301.203443403, "K"],
+  "history.warm_up_heat.temperature [between_pipes, mean]": [299.728863672, "K"],
+  "history.warm_up_heat.temperature.rows [between_pipes]": [121.0, "1"]
+ }
+}

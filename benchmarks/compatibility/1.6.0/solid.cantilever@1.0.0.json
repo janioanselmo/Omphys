@@ -1,0 +1,61 @@
+{
+ "model": {
+  "path": "examples/solid/cantilever/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.0",
+  "key": "8b70fa66dcfd0eae"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 834,
+  "vertices": 502
+ },
+ "run": {
+  "unknowns": 3674,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   2.8
+  ]
+ },
+ "numbers": {
+  "field.steady.1.solid.displacement [min]": [-0.000160152092601, "m"],
+  "field.steady.1.solid.displacement [max]": [5.99807155123e-06, "m"],
+  "field.steady.1.solid.von_mises_stress [min]": [9803.71978474, "Pa"],
+  "field.steady.1.solid.von_mises_stress [max]": [1207068.9527, "Pa"],
+  "boundary.steady.1.solid.reaction_force_x [clamped]": [5.96864992986e-08, "N/m"],
+  "boundary.steady.1.solid.reaction_force_x [tip]": [0.0, "N/m"],
+  "boundary.steady.1.solid.reaction_force_y [clamped]": [1000.00000079, "N/m"],
+  "boundary.steady.1.solid.reaction_force_y [tip]": [-1000.0, "N/m"],
+  "probe.steady.1.solid.displacement [axis, x, min]": [-3.25366673787e-12, "m"],
+  "probe.steady.1.solid.displacement [axis, y, min]": [-0.000160149773696, "m"],
+  "probe.steady.1.solid.displacement [axis, x, max]": [8.98898413798e-12, "m"],
+  "probe.steady.1.solid.displacement [axis, y, max]": [1.22400870283e-25, "m"],
+  "probe.steady.1.solid.von_mises_stress [axis, min]": [20142.4064574, "Pa"],
+  "probe.steady.1.solid.von_mises_stress [axis, max]": [88856.6674558, "Pa"],
+  "history.steady_solid.displacement [axis, 0, min]": [-3.25366673787e-12, "m"],
+  "history.steady_solid.displacement [axis, 0, max]": [8.98898413798e-12, "m"],
+  "history.steady_solid.displacement [axis, 0, mean]": [3.18279884542e-12, "m"],
+  "history.steady_solid.displacement.rows [axis, 0]": [11.0, "1"],
+  "history.steady_solid.displacement [axis, 1, min]": [-0.000160149773696, "m"],
+  "history.steady_solid.displacement [axis, 1, max]": [1.22400870283e-25, "m"],
+  "history.steady_solid.displacement [axis, 1, mean]": [-6.20702691284e-05, "m"],
+  "history.steady_solid.displacement.rows [axis, 1]": [11.0, "1"],
+  "history.steady_solid_von_mises_stress.von_mises_stress [axis, min]": [20142.4064574, "Pa"],
+  "history.steady_solid_von_mises_stress.von_mises_stress [axis, max]": [88856.6674558, "Pa"],
+  "history.steady_solid_von_mises_stress.von_mises_stress [axis, mean]": [43255.5158935, "Pa"],
+  "history.steady_solid_von_mises_stress.von_mises_stress.rows [axis]": [11.0, "1"]
+ }
+}

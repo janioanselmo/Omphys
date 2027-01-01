@@ -1,0 +1,54 @@
+{
+ "model": {
+  "path": "examples/thermal/radiant_oven/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.0",
+  "key": "709229bcf6febb21"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 998,
+  "vertices": 713
+ },
+ "run": {
+  "unknowns": 2422,
+  "newton_iterations": 7,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   15.2
+  ]
+ },
+ "numbers": {
+  "field.steady.1.heat.temperature [min]": [350.814558864, "K"],
+  "field.steady.1.heat.temperature [max]": [650.419560243, "K"],
+  "boundary.steady.1.heat.heat_flow [heater_surface]": [2000.00000011, "W/m"],
+  "boundary.steady.1.heat.heat_flow [load_surface]": [-1.96726928359e-08, "W/m"],
+  "boundary.steady.1.heat.heat_flow [wall_top]": [-614.728786392, "W/m"],
+  "boundary.steady.1.heat.heat_flow [wall_bottom]": [-415.537311087, "W/m"],
+  "boundary.steady.1.heat.heat_flow [wall_left]": [-484.864561386, "W/m"],
+  "boundary.steady.1.heat.heat_flow [wall_right]": [-484.869341222, "W/m"],
+  "boundary.steady.1.heat.heat_flow [outside_top]": [617.832780142, "W/m"],
+  "boundary.steady.1.heat.heat_flow [outside_bottom]": [410.633234323, "W/m"],
+  "boundary.steady.1.heat.heat_flow [outside_left]": [485.765345396, "W/m"],
+  "boundary.steady.1.heat.heat_flow [outside_right]": [485.76864014, "W/m"],
+  "boundary.steady.1.heat.net_radiation [heater_surface]": [2000.00000011, "W/m"],
+  "boundary.steady.1.heat.net_radiation [load_surface]": [-1.967263355e-08, "W/m"],
+  "boundary.steady.1.heat.net_radiation [wall_top]": [-614.728786392, "W/m"],
+  "boundary.steady.1.heat.net_radiation [wall_bottom]": [-415.537311087, "W/m"],
+  "boundary.steady.1.heat.net_radiation [wall_left]": [-484.864561386, "W/m"],
+  "boundary.steady.1.heat.net_radiation [wall_right]": [-484.869341222, "W/m"]
+ }
+}

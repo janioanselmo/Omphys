@@ -83,7 +83,7 @@ def test_the_probe_runs_in_its_own_process() -> None:
     check = check_graphics(runner=fake, environ={})
     assert check.ok
     assert seen["command"] == probe_command()
-    assert seen["command"][1:] == ["-m", "omphys_gui.view3d.glprobe"]
+    assert seen["command"][1:] == ["-P", "-m", "omphys_gui.view3d.glprobe"]
     assert seen["kwargs"]["timeout"] > 0
 
 

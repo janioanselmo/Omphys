@@ -1,0 +1,42 @@
+{
+ "model": {
+  "path": "examples/thermal/layered_plate/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.0",
+  "key": "5df5eb98409dff8f"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "warnings": [
+  "warning: poor mesh: 1 of 2090 cell(s) with SICN below 0.1; worst 0.0403 in region plate at (0.04997, 0.07787, 0.0025) m; set mesh.optimize: true, or refine or repair the geometry there"
+ ],
+ "mesh": {
+  "cells": 2090,
+  "vertices": 580
+ },
+ "run": {
+  "unknowns": 580,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   11.0
+  ]
+ },
+ "numbers": {
+  "field.steady.1.heat.temperature [min]": [313.15, "K"],
+  "field.steady.1.heat.temperature [max]": [413.154219409, "K"],
+  "boundary.steady.1.heat.heat_flow [heated]": [-2.0, "W"],
+  "boundary.steady.1.heat.heat_flow [cooled]": [2.0, "W"]
+ }
+}

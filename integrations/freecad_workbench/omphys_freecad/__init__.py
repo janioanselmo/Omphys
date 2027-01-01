@@ -12,7 +12,7 @@ the YAML writer and the command builder can be used and tested without it.
 
 from pathlib import Path
 
-__version__ = "1.6.1"
+__version__ = "1.6.2"
 
 ICON_FILE = str(Path(__file__).resolve().parent / "icons" / "omphys.svg")
 """The Omphys icon, a copy of the GUI's (``scripts/make_icons.py``)."""

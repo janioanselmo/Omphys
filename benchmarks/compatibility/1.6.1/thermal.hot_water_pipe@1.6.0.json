@@ -1,0 +1,43 @@
+{
+ "model": {
+  "path": "examples/thermal/hot_water_pipe/model.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.1",
+  "key": "3c37622404f7ec28"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 926,
+  "vertices": 537
+ },
+ "run": {
+  "unknowns": 1998,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   14.7
+  ]
+ },
+ "numbers": {
+  "field.steady.1.heat.temperature [min]": [297.825690001, "K"],
+  "field.steady.1.heat.temperature [max]": [333.009728449, "K"],
+  "boundary.steady.1.heat.heat_flow [bare_water]": [-1.64066945246, "W"],
+  "boundary.steady.1.heat.heat_flow [water]": [-0.528811443957, "W"],
+  "boundary.steady.1.heat.heat_flow [bare_surface]": [1.64066945206, "W"],
+  "boundary.steady.1.heat.heat_flow [insulated_surface]": [0.528811443888, "W"],
+  "probe.steady.1.heat.temperature [bare]": [332.713735389, "K"],
+  "probe.steady.1.heat.temperature [insulated]": [297.825761432, "K"]
+ }
+}

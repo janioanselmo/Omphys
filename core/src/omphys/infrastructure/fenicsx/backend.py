@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -39,7 +39,7 @@ from omphys.domain.study import (
     Transient,
 )
 from omphys.domain.time_data import time_findings, with_stops
-from omphys.infrastructure.engine import engine_missing, single_threaded
+from omphys.infrastructure.engine import engine_missing, single_threaded, start_engine
 from omphys.infrastructure.fenicsx import progress as events
 from omphys.infrastructure.fenicsx.adaptive import Estimator, TimeEstimate, solve_adaptively
 from omphys.infrastructure.fenicsx.blocks import (
@@ -373,6 +373,8 @@ class FenicsxSolverBackend:
         SimulationError
             If a feature is not supported yet, or PETSc fails.
         """
+        with suppress(ImportError):  # said below, after what is wrong with the model
+            start_engine()
 
         def solve() -> SolveResult:
             if model.mesh.adaptive is not None:  # ADR 0062
