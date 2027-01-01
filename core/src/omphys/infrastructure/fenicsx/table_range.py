@@ -38,11 +38,17 @@ OUTSIDE_VALID_FOR = "outside_valid_for"
 RELATIVE_TOLERANCE = 1e-9
 """Slack on the bounds, relative to their size: round-off at a prescribed end value is no
 departure."""
+SINGLE_TEMPERATURE_SLACK = 10.0
+"""Slack, in K, around a value given at one temperature (``valid_for: [20 degC, 20 degC]``): such
+a value is used near it, so a warning at any other temperature would come in almost every run. A
+choice of use, not a bound on the error. A range with two different bounds has no such slack."""
 
 
-def _outside(low: float, high: float, lower: float, upper: float) -> bool:
-    """Whether ``[low, high]`` leaves ``[lower, upper]`` by more than the round-off slack."""
+def _outside(low: float, high: float, lower: float, upper: float, unit: str = "") -> bool:
+    """Whether ``[low, high]`` leaves ``[lower, upper]``, in ``unit``, by more than the slack."""
     slack = RELATIVE_TOLERANCE * max(abs(lower), abs(upper), upper - lower)
+    if lower == upper and unit == "K":
+        slack += SINGLE_TEMPERATURE_SLACK
     return low < lower - slack or high > upper + slack
 
 
@@ -67,7 +73,8 @@ def departures(
     list of (str, (float, float))
         :data:`EXTRAPOLATED` with the first and last table points, and/or
         :data:`OUTSIDE_VALID_FOR` with the bounds of the range, in SI; empty
-        when the field stays inside both.
+        when the field stays inside both, or within :data:`SINGLE_TEMPERATURE_SLACK` of a
+        value given at one temperature.
     """
     found: list[tuple[str, tuple[float, float]]] = []
     for model in scalar_parts(prop.model):  # each principal value of a tensor (ADR 0048)
@@ -83,7 +90,7 @@ def departures(
         if str(valid.variable) != variable or valid.minimum.si_unit != unit:
             continue
         lower, upper = valid.minimum.si_value, valid.maximum.si_value
-        if _outside(low, high, lower, upper):
+        if _outside(low, high, lower, upper, unit):
             found.append((OUTSIDE_VALID_FOR, (lower, upper)))
     return found
 
@@ -452,7 +459,7 @@ class CouplingTableMonitor:
         found = []
         spans = _over_processes(comm, self._watches)
         for watch, (low, high) in zip(self._watches, spans, strict=True):
-            if low > high or not _outside(low, high, *watch.table.limits):
+            if low > high or not _outside(low, high, *watch.table.limits, watch.unit):
                 continue
             left = TableDeparture(
                 "",

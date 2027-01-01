@@ -423,7 +423,12 @@ have a relative slack of 1e-9 against round-off. Code:
 Since 2026-12-29 the fields of other physics are compared too: the tables and `valid_for` ranges of
 a property that a physics uses where another one solves the field (Young's modulus where the heat
 solves the temperature), one warning per property, and the `valid_for` of a constant coefficient of
-`thermal_expansion`. A value given at one temperature warns at any other.
+`thermal_expansion`. A value given at one temperature warned at any other.
+
+**Decision (Jânio, 2027-01-01):** such a value warns only when the field goes more than 10 K from its
+temperature (`SINGLE_TEMPERATURE_SLACK`). Of the 434 properties of the library with a temperature range, 265 have one
+temperature, mostly 20 to 37 °C, so almost every run with heat had the warning. The number is a choice of use,
+not a bound on the error. Ranges with two different bounds and tables keep only the slack for round-off.
 
 ## Implementation plan (after `ADAPTIVE_TIME_STEP` lands)
 

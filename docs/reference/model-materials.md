@@ -268,7 +268,10 @@ goes outside gives a warning, printed by `omphys run` and listed in
 
 `kind` is `extrapolated` (with `range_of_table`, the first and last points) or
 `outside_valid_for` (with `valid_for`, its bounds: the same number twice for a value given at one
-temperature, as many in the material library are); values are in SI units. A
+temperature, as many in the material library are); values are in SI units. A value given at one temperature
+warns only when the field goes more than 10 K from it. The 10 K are a choice of use, so that a part a few
+degrees away does not warn in every run; they do not say how much the property changes in 10 K, which depends on the
+material. A range with two different bounds, a table and a value given at one pressure have no such slack. A
 table that a coupling reads, such as the rate constants of `reactions` or the
 coefficient of `thermal_expansion`, gives the same entry with `coupling`, its label, in place of `material`; so does a constant or an expression
 of `thermal_expansion` used outside its `valid_for`. A material property used by a physics that does not
