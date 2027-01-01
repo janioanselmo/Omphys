@@ -47,7 +47,7 @@ BEFORE = {
     "Model > Rename...": "Edit > Rename...",
     "Model > Remove": "Edit > Remove",
     "Geometry > Import geometry file...": "Edit > Geometry > Import geometry file...",
-    "Geometry > Primitive": "Edit > Geometry > Primitive",
+    "Geometry > Primitive": "Edit > Geometry > Add shape",
     "Geometry > Add shape": "Edit > Geometry > Add shape",
     "Geometry > Name interfaces...": "Edit > Geometry > Name interfaces...",
     "Geometry > Choose from FreeCAD document...": (

@@ -45,7 +45,6 @@ from PySide6.QtWidgets import (
     QTabWidget,
     QToolBar,
     QToolButton,
-    QTreeView,
     QVBoxLayout,
     QWidget,
 )
@@ -79,7 +78,6 @@ from omphys_gui.model.freecad import Choice
 from omphys_gui.model.geometry import (
     IMPORT_FILTER,
     PICK_KINDS,
-    PRIMITIVES,
     SHAPE_KINDS,
     Pick,
     Preview,
@@ -91,8 +89,6 @@ from omphys_gui.model.geometry import (
     declared,
     every_copy,
     import_source,
-    primitive_source,
-    primitives_for,
     propose,
     set_source,
     shape_of,
@@ -140,7 +136,7 @@ from omphys_gui.model.validation import (
 )
 from omphys_gui.qt import old_versions
 from omphys_gui.qt.assistant import AssistantPage
-from omphys_gui.qt.builder import BuilderPanel
+from omphys_gui.qt.builder import PATH_ROLE, GeometryRows, ModelTree, is_part, path_of
 from omphys_gui.qt.conditions import Conditions
 from omphys_gui.qt.engine_setup import EngineSetup, this_setup
 from omphys_gui.qt.faces import FacesDialog
@@ -206,9 +202,6 @@ if TYPE_CHECKING:
     from omphys.interfaces.api import DocumentReport
 from omphys_runner.engine import host_path
 from omphys_runner.progress import ProgressEvent, RunError, RunWarning
-
-PATH_ROLE = Qt.ItemDataRole.UserRole + 1
-"""Item data role of the tree holding the node's key path (JSON: Qt makes tuples lists)."""
 
 LABEL_ROLE = Qt.ItemDataRole.UserRole + 2
 """Item data role holding the node's label without its marker."""
@@ -353,7 +346,7 @@ class MainWindow(QMainWindow):
         self._hidden_at_start: list[QWidget] = []
 
         self.tree_model = QStandardItemModel(self)
-        self.tree = QTreeView(self)
+        self.tree = ModelTree(self)
         self.tree.setModel(self.tree_model)
         self.tree.setHeaderHidden(True)
         self.tree.setIndentation(14)  # the icons take room; the levels stay apart
@@ -374,13 +367,9 @@ class MainWindow(QMainWindow):
         self.model_panel.move_requested.connect(self.move_selected)
 
         self.settings = SettingsPanel(self)
-        self.builder = BuilderPanel(self)
-        self.builder.selection_changed.connect(self._show_tools)
-        self.builder.rename_requested.connect(self.rename_in_geometry)
-        self.builder.remove_requested.connect(self.remove_from_geometry)
-        self.builder.entry_selected.connect(self.select_path)
+        self.builder = GeometryRows(self.tree)
+        self.builder.selection_changed.connect(self._parts_selected)
         self.builder.hidden_changed.connect(self._hide_shapes)
-        self.settings.add_builder(self.builder)
         self.yaml_editor = QPlainTextEdit(self)
         self.yaml_editor.setFont(monospace())
         self.yaml_editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -734,7 +723,7 @@ class MainWindow(QMainWindow):
         self._show_states()
         if self.form is not None:
             self.form.mark(findings)
-        self._show_builder()
+        self._show_tools()
         self._show_run_state()
         self._show_ready()
 
@@ -756,6 +745,8 @@ class MainWindow(QMainWindow):
             detail = str(item.data(DETAIL_ROLE) or "")
             help_text = str(item.data(HELP_ROLE))
             severity = self._marks.get(path) if path is not None else None
+            if path is not None and path[:-1] == builder.SHAPES:
+                help_text += "\n" + self.tr("Unticked, the view hides it")
             if severity is None:
                 item.setText(label)
                 item.setToolTip(help_text)
@@ -767,7 +758,10 @@ class MainWindow(QMainWindow):
             item.setData(missing, MISSING_ROLE)
             item.setText(label if missing else f"{SEVERITY_MARKS[severity]} {label}")
             word = tr(SEVERITY_WORDS[severity])
-            item.setToolTip(f"{help_text}\n{self.tr('{0} here or below').format(word)}")
+            said = self.tr("{0} here or below").format(word)
+            if path is not None and is_part(path):  # nothing is below: say what it is
+                said = "\n".join(f.help for f in self._findings if f.path[: len(path)] == path)
+            item.setToolTip(f"{help_text}\n{said}")
             item.setAccessibleText(f"{label} {detail}, {word}".strip())
             colour = None if missing else severity_colour(severity, self.tree.palette())
             item.setData(
@@ -1165,6 +1159,8 @@ class MainWindow(QMainWindow):
             self._show_step(step_of(node.path))  # first: a hidden row cannot be scrolled to
             self.tree.setCurrentIndex(index)
             self.tree.scrollTo(index)
+            if len(self.builder.selection) > 1:
+                self.builder.select([node.path])
 
     # ------------------------------------------------------------------ steps
     @property
@@ -1285,7 +1281,8 @@ class MainWindow(QMainWindow):
         selected = self._selected
         self._filling = True
         try:
-            self._fill_tree_items(selected)
+            with self.builder.filling():
+                self._fill_tree_items(selected)
         finally:
             self._filling = False
         self._selected = self._current_path()
@@ -1339,15 +1336,7 @@ class MainWindow(QMainWindow):
             return
         same, self._shown = self._shown == self._selected, self._selected
         self._show_side(by_hand=self._side_open if same else None)
-        path = self._selected or ()
-        in_geometry = _in_geometry(path)
-        self.model_panel.enable(
-            rename=in_geometry or nodes.can_rename(path),
-            remove=in_geometry or nodes.can_remove(path),
-            duplicate=nodes.can_duplicate(path),
-            up=nodes.can_move(self._document.data, path, -1),
-            down=nodes.can_move(self._document.data, path, 1),
-        )
+        self._enable_actions()
         node = None
         if self._selected is not None:
             node = next(
@@ -1381,8 +1370,25 @@ class MainWindow(QMainWindow):
             form.mark(self._findings)
         self.settings.show_node(node, value, form, help_text)
         self._show_sweep_size()
-        self._show_builder()
+        self._show_tools()
         self._highlight_form_names()
+
+    def _enable_actions(self) -> None:
+        """Say what can be done with what is selected in the tree."""
+        path = self._selected or ()
+        several = len(self.builder.selection) > 1
+        self.model_panel.enable(
+            rename=(is_part(path) and not several) or nodes.can_rename(path),
+            remove=is_part(path) or nodes.can_remove(path),
+            duplicate=nodes.can_duplicate(path),
+            up=nodes.can_move(self._document.data, path, -1),
+            down=nodes.can_move(self._document.data, path, 1),
+        )
+
+    def _parts_selected(self) -> None:
+        """Say what can be done with the shapes, regions and boundaries selected now."""
+        self._enable_actions()
+        self._show_tools()
 
     def _material_head(
         self, path: KeyPath, library: str, material: LibraryMaterial | None
@@ -1442,25 +1448,14 @@ class MainWindow(QMainWindow):
             else self.tr("The view shows every shape")
         )
 
-    def _show_builder(self) -> None:
-        """Show the shapes of the geometry above its form, where it is made of them."""
-        path = self._selected or ()
-        on = (
-            path[:1] == ("geometry",)
+    @property
+    def _building(self) -> bool:
+        """Whether what is selected is of a geometry that is made of shapes, or may be."""
+        return (
+            (self._selected or ())[:1] == ("geometry",)
             and self._document.data is not None
             and builder.builds(self._document)
         )
-        self.builder.setVisible(on)
-        if not on:
-            self._show_tools()
-            return
-        geometry = find(self._nodes, ("geometry",))
-        self.builder.show_geometry(
-            geometry.children if geometry is not None else (), self._findings
-        )
-        if path not in self.builder.selection:
-            self.builder.select([path])
-        self._show_tools()
 
     def _show_tools(self) -> None:
         """Show the tools of the geometry in its step, with what each can do now."""
@@ -1472,8 +1467,13 @@ class MainWindow(QMainWindow):
             self.view.stop_drawing()
             self.view.place(None)
             return
-        space = self._document.value(("geometry", "space"))
-        self.geometry_bar.show_primitives(shapes_for(space))
+        space, source = (self._document.value(("geometry", key)) for key in ("space", "source"))
+        files = [self.import_action]
+        if freecad.document_file(source, self._document.base_folder) is not None:
+            files.append(self.document_action)
+        if source and not builder.builds(self._document):
+            files.append(self.restart_action)
+        self.geometry_bar.show_primitives(shapes_for(space), files)
         self.geometry_bar.show_draws(drawing_kinds(space))
         if self.view.drawing is not None:
             self.geometry_bar.show_tools(geometry_tools.while_drawing())
@@ -1537,7 +1537,7 @@ class MainWindow(QMainWindow):
         self._update_title()
         self._schedule_validation()
         self._maybe_preview()
-        self._show_builder()
+        self._show_tools()
         self._highlight_form_names()
         if reshaped:
             QTimer.singleShot(0, lambda: self._reshape(path))
@@ -1742,15 +1742,10 @@ class MainWindow(QMainWindow):
                 *(panel.rename_action, panel.remove_action),
             ]
         )
-        import_action = QAction(icon("geometry"), self.tr("&Import geometry file..."), self)
-        import_action.setShortcut(QKeySequence("Ctrl+I"))
-        import_action.triggered.connect(lambda _checked=False: self.import_geometry())
-        geometry_menu.addAction(import_action)
-        primitive_menu = geometry_menu.addMenu(self.tr("&Primitive"))
-        for name, (spaces, _) in PRIMITIVES.items():
-            action = QAction(_shape_text(name, spaces), self)
-            action.triggered.connect(lambda _checked=False, name=name: self.set_primitive(name))
-            primitive_menu.addAction(action)
+        self.import_action = QAction(icon("geometry"), self.tr("&Import geometry file..."), self)
+        self.import_action.setShortcut(QKeySequence("Ctrl+I"))
+        self.import_action.triggered.connect(lambda _checked=False: self.import_geometry())
+        geometry_menu.addAction(self.import_action)
         shape_menu = geometry_menu.addMenu(self.tr("&Add shape"))
         for name, (spaces, _) in SHAPE_KINDS.items():
             action = QAction(_shape_text(name, spaces), self)
@@ -1762,6 +1757,8 @@ class MainWindow(QMainWindow):
         self.document_action = QAction(self.tr("&Choose from FreeCAD document..."), self)
         self.document_action.triggered.connect(lambda _checked=False: self.choose_from_document())
         geometry_menu.addAction(self.document_action)
+        self.restart_action = QAction(self.tr("&Remove this geometry and build another"), self)
+        self.restart_action.triggered.connect(lambda _checked=False: self.restart_geometry())
         geometry_menu.addSeparator()
         self.preview_action = QAction(self.tr("&Update preview"), self)
         self.preview_action.setShortcut(QKeySequence(Qt.Key.Key_F6))
@@ -1937,8 +1934,8 @@ class MainWindow(QMainWindow):
             self.view.clear()
             self.view.show_state(
                 self.tr(
-                    "The model has no geometry source: import a file, choose a primitive or "
-                    "add a shape (Add geometry)."
+                    "There is no geometry yet: Create, above, makes a shape or imports a file. "
+                    "Then join, cut and place the shapes."
                 )
             )
             return
@@ -1998,6 +1995,18 @@ class MainWindow(QMainWindow):
         self.select_path(("geometry", "source"))
         return True
 
+    def restart_geometry(self) -> bool:
+        """Take the source of the geometry out, so that shapes can be made; the names stay."""
+        try:
+            self._document.remove(builder.SOURCE)
+        except DocumentError as error:
+            self.report_error(str(error))
+            return False
+        self.log.write(self.tr("Geometry removed: Create makes another"))
+        self._document_changed()
+        self.select_path(("geometry",))
+        return True
+
     def _read_freecad(self) -> None:
         """Read the FreeCAD document of the geometry in a thread, if it is another or changed."""
         source = self._document.value(("geometry", "source"))
@@ -2055,7 +2064,8 @@ class MainWindow(QMainWindow):
                 self.tr("The FreeCAD document is still being read, or cannot be: see the log.")
                 if self._report_key is not None
                 else self.tr(
-                    "The geometry is not a FreeCAD document (Edit > Geometry > Import...)."
+                    "The geometry is not a FreeCAD document "
+                    "(Edit > Geometry > Import geometry file...)."
                 )
             )
             return False
@@ -2084,26 +2094,6 @@ class MainWindow(QMainWindow):
         """Ask what to take from a FreeCAD document (a dialog; tests replace it)."""
         dialog = DocumentDialog(solids, faces, self)
         return dialog.chosen() if dialog.exec() == QDialog.DialogCode.Accepted else ([], [])
-
-    def set_primitive(self, name: str) -> bool:
-        """Make a Gmsh primitive the geometry source (with a starting size to edit)."""
-        space = self._document.value(("geometry", "space"))
-        if name not in primitives_for(space):
-            self.report_error(
-                self.tr("A {0} does not fit a {1} model; it fits {2}.").format(
-                    name, space, ", ".join(PRIMITIVES[name][0])
-                )
-            )
-            return False
-        try:
-            set_source(self._document, primitive_source(name))
-        except DocumentError as error:
-            self.report_error(str(error))
-            return False
-        self.log.write(self.tr("Geometry source: primitive {0}").format(name))
-        self._document_changed()
-        self.select_path(("geometry", "source"))
-        return True
 
     def add_shape(self, primitive: str) -> bool:
         """Add a shape to the geometry, with a starting size to edit (ADR 0066)."""
@@ -2406,7 +2396,7 @@ class MainWindow(QMainWindow):
         """Rename the selected node and what names it, asking the new name."""
         path, index = self._selected or (), self._index
         if not nodes.can_rename(path):
-            return self.rename_in_geometry(path) if _in_geometry(path) else False
+            return self.rename_in_geometry(path) if is_part(path) else False
         if index is None:
             self.report_error(self.tr("The modules are still being read: try again soon."))
             return False
@@ -2457,7 +2447,11 @@ class MainWindow(QMainWindow):
         """Remove the selected node; what names it stays, and the check marks it."""
         path = self._selected or ()
         if not nodes.can_remove(path):
-            return self.remove_from_geometry([path]) if _in_geometry(path) else False
+            return (
+                self.remove_from_geometry(self.builder.selection or [path])
+                if is_part(path)
+                else False
+            )
         node = find(self._nodes, path)
         label = node.label if node is not None else str(path[-1])
         return self._build(
@@ -2796,7 +2790,7 @@ class MainWindow(QMainWindow):
         editor = self._pick_target(pick)
         if editor is None:
             self.log.write(self.tr("Picked {0}").format(pick.text))
-            if self.builder.isVisibleTo(self.settings) and pick.facet and not pick.boundary:
+            if self._building and pick.facet and not pick.boundary:
                 self._name_new_boundary(pick)
             return
         kind = editor.spec.picks
@@ -3703,11 +3697,6 @@ def _titles(form: FormWidget | None) -> tuple[str, ...]:
     return tuple(e.spec.title for e in form.editors.values()) if form is not None else ()
 
 
-def _in_geometry(path: KeyPath) -> bool:
-    """Whether a node is a shape, a region or a boundary of a geometry of shapes."""
-    return path[:-1] in (builder.SHAPES, builder.REGIONS, builder.BOUNDARIES)
-
-
 def _shape_text(name: str, spaces: Sequence[str]) -> str:
     """Return a shape for a menu, with the spaces it fits."""
     return f"{shape_title(name)} ({', '.join(tr(choice_text(space)) for space in spaces)})"
@@ -3725,6 +3714,8 @@ def _item(node: OutlineNode, icon_of: Callable[[KeyPath], str]) -> QStandardItem
     item.setData(node.label, LABEL_ROLE)
     item.setData(node.detail, DETAIL_ROLE)
     help_text = with_file_name(node.detail or node.label, node.in_file)
+    if is_part(node.path) and node.detail != node.label:  # a narrow tree cuts the name
+        help_text = f"{node.label}: {node.detail}"
     item.setData(help_text, HELP_ROLE)
     item.setData(node.type_beside, BESIDE_ROLE)
     item.setToolTip(help_text)
@@ -3772,13 +3763,6 @@ def _load_engine_settings() -> EngineSettings:
 
 def _store_engine_settings(settings: EngineSettings) -> None:
     QSettings().setValue(SETTINGS_KEY, json.dumps(settings.to_dict()))
-
-
-def path_of(data: Any) -> KeyPath | None:
-    """Return the key path stored in a tree item, or ``None``."""
-    if not isinstance(data, str):
-        return None
-    return tuple(json.loads(data))
 
 
 def application() -> QApplication:

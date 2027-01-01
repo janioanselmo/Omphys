@@ -17,8 +17,10 @@ from omphys_gui.model.builder import BOUNDARIES, REGIONS, SHAPES
 from omphys_gui.model.document import KeyPath, ModelDocument
 from omphys_gui.model.geometry import Preview, Proposal
 from omphys_gui.model.validation import Severity
+from omphys_gui.qt.builder import PATH_ROLE, path_of
 from omphys_gui.qt.forms import ChoiceEditor, ListEditor, NamesEditor
 from omphys_gui.qt.main_window import MainWindow
+from omphys_gui.qt.panels import BESIDE_ROLE
 
 PREVIEW_TIMEOUT_MS = 180_000
 
@@ -76,11 +78,11 @@ def _preview(window: MainWindow, qtbot: QtBot, *, ok: bool = True) -> Preview:
 
 def _click(window: MainWindow, qtbot: QtBot, path: KeyPath, *, more: bool = False) -> None:
     """Click a row of the list, with Ctrl to add it to the selection."""
-    rows = window.builder.list
+    rows = window.tree
     item = window.builder.item(path)
     assert item is not None, path
-    rows.scrollToItem(item)
-    place = rows.visualItemRect(item).center()
+    rows.scrollTo(item.index())
+    place = rows.visualRect(item.index()).center()
     modifier = Qt.KeyboardModifier.ControlModifier if more else Qt.KeyboardModifier.NoModifier
     qtbot.mouseClick(
         rows.viewport(), Qt.MouseButton.LeftButton, modifier, QPoint(5 + place.x(), place.y())
@@ -103,9 +105,8 @@ def _geometry(window: MainWindow) -> Any:
 def test_a_drilled_plate_from_nothing_and_back(window: MainWindow, qtbot: QtBot) -> None:
     window.show()
     window.select_path(("geometry",))
-    assert window.builder.isVisible()
     start = window.document.text
-    [box, cylinder, _sphere, _extrude, _revolve] = window.geometry_bar.create_menu.actions()
+    box, cylinder, *_others = window.geometry_bar.create_menu.actions()
     box.trigger()
     assert window.selected_path == (*SHAPES, "box")
     assert window.form is not None
@@ -131,7 +132,7 @@ def test_a_drilled_plate_from_nothing_and_back(window: MainWindow, qtbot: QtBot)
     window.geometry_bar.buttons["difference"].click()
     assert window.selected_path == (*REGIONS, "box")  # the result keeps the name
     window.ask_new_name = lambda _old: "plate"  # type: ignore[method-assign]
-    window.builder.rename_button.click()
+    window.model_panel.rename_button.click()
     assert _geometry(window)["source"]["regions"] == {"plate": {"difference": ["box", "cylinder"]}}
     assert window.selected_path == (*REGIONS, "plate")
 
@@ -208,8 +209,8 @@ def test_what_the_core_finds_shows_where_it_is(window: MainWindow, qtbot: QtBot)
     assert "not used by any region" in window.findings[0].message
     assert window.marks[spare] is Severity.WARNING
     row = window.builder.item(spare)
-    assert row is not None and "\N{HEAVY MULTIPLICATION X}" not in row.text(0)
-    assert "not used" in row.toolTip(0)
+    assert row is not None and "\N{HEAVY MULTIPLICATION X}" not in row.text()
+    assert "not used" in row.toolTip()
     assert window.form is not None and "not used" in window.form.banner.text()
 
     # The view shows it, apart from the regions: there is nothing to name on it.
@@ -258,7 +259,10 @@ def test_rename_and_remove_from_the_list(window: MainWindow, qtbot: QtBot) -> No
     _click(window, qtbot, (*SHAPES, "block"))
     assert window.selected_path == (*SHAPES, "block")
     window.ask_new_name = lambda _old: "slab"  # type: ignore[method-assign]
-    window.builder.list.actions()[0].trigger()  # F2
+    window.activateWindow()
+    window.tree.setFocus()
+    qtbot.waitUntil(window.tree.hasFocus)
+    qtbot.keyClick(window.tree, Qt.Key.Key_F2)
     assert _geometry(window)["source"]["boundaries"] == {"left": "slab.xmin", "right": "slab.xmax"}
     assert window.builder.selection == ((*SHAPES, "slab"),)
     window.undo()
@@ -316,14 +320,68 @@ def test_another_primitive_changes_the_form(window: MainWindow, qtbot: QtBot) ->
     assert window.document.text == INCLUSION
 
 
-def test_the_builder_hides_where_there_are_no_shapes(window: MainWindow, examples: Path) -> None:
-    window.select_path(("geometry",))
-    assert window.builder.isVisibleTo(window.settings)
-    window.select_path(("mesh",))
-    assert not window.builder.isVisibleTo(window.settings)
+def test_several_rows_only_among_the_parts_of_the_geometry(
+    window: MainWindow, qtbot: QtBot
+) -> None:
+    window.set_document(ModelDocument(INCLUSION))
+    window.show()
+    block, disk, pin = (*SHAPES, "block"), (*SHAPES, "disk"), (*REGIONS, "pin")
+    _click(window, qtbot, block)
+    _click(window, qtbot, disk, more=True)
+    _click(window, qtbot, pin, more=True)
+    assert window.builder.selection == (block, disk, pin)
+    assert window.selected_path == pin  # the form is of the last one
+    assert not window.model_panel.rename_button.isEnabled()
+    _click(window, qtbot, pin, more=True)
+    _click(window, qtbot, disk, more=True)
+    assert window.builder.selection == (block,) and window.selected_path == block
+    assert window.model_panel.rename_button.isEnabled()
+    _click(window, qtbot, disk, more=True)
+    geometry = window.tree.model().index(1, 0)
+    assert path_of(geometry.data(PATH_ROLE)) == ("geometry",)
+    window.tree.scrollTo(geometry)
+    qtbot.mouseClick(
+        window.tree.viewport(),
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.ControlModifier,
+        window.tree.visualRect(geometry).center(),
+    )
+    assert window.builder.selection == () and window.selected_path == ("geometry",)
+    assert len(window.tree.selectionModel().selectedRows()) == 1
+    window.builder.select([disk, block])
+    window.select_path(block)
+    assert window.builder.selection == (block,)
+
+
+def test_the_parts_selected_go_together(window: MainWindow, qtbot: QtBot) -> None:
+    window.set_document(ModelDocument(INCLUSION))
+    window.show()
+    _click(window, qtbot, (*BOUNDARIES, "left"))
+    _click(window, qtbot, (*BOUNDARIES, "right"), more=True)
+    window._fill_tree()  # as after a change: what is selected stays
+    assert window.builder.selection == ((*BOUNDARIES, "left"), (*BOUNDARIES, "right"))
+    window.model_panel.remove_button.click()
+    assert not window.document.value(BOUNDARIES)
+    window.undo()
+    assert window.document.text == INCLUSION  # a single step
+
+
+def test_what_a_part_is_made_of_shows_beside_its_name(window: MainWindow) -> None:
+    window.set_document(ModelDocument(INCLUSION))
+
+    def beside(path: KeyPath) -> str:
+        item = window.builder.item(path)
+        assert item is not None
+        return str(item.data(BESIDE_ROLE))
+
+    assert beside((*SHAPES, "block")) == "Rectangle"
+    assert "disk" in beside((*REGIONS, "plate"))
+    assert beside((*BOUNDARIES, "left")) == "block.xmin"
+
+
+def test_a_geometry_from_a_file_takes_no_shape(window: MainWindow, examples: Path) -> None:
     assert window.open_file(examples / "thermal" / "layered_plate" / "model.yaml")
     window.select_path(("geometry",))
-    assert not window.builder.isVisibleTo(window.settings)
     text = window.document.text
     assert not window.add_shape("box")
     assert "comes from a file" in window.errors[0]  # type: ignore[attr-defined]

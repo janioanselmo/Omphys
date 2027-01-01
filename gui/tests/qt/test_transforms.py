@@ -282,17 +282,17 @@ def test_a_shape_is_hidden_from_the_list_and_not_from_the_file(
     window.set_document(ModelDocument(PLATE))
     window.select_path(("geometry",))
     row = window.builder.item(HOLE)
-    assert row is not None and row.checkState(0) == Qt.CheckState.Checked
-    row.setCheckState(0, Qt.CheckState.Unchecked)
+    assert row is not None and row.checkState() == Qt.CheckState.Checked
+    row.setCheckState(Qt.CheckState.Unchecked)
     assert window.view.hidden_shapes == ("hole",)
     assert window.document.text == PLATE and not window.undo_action.isEnabled()
     region = window.builder.item((*REGIONS, "plate"))
-    assert region is not None and region.data(0, Qt.ItemDataRole.CheckStateRole) is None
+    assert region is not None and region.data(Qt.ItemDataRole.CheckStateRole) is None
 
     window.ask_new_name = lambda _old: "bore"  # type: ignore[method-assign]
     assert window.rename_in_geometry(HOLE)
     row = window.builder.item((*SHAPES, "bore"))
-    assert row is not None and row.checkState(0) == Qt.CheckState.Unchecked
+    assert row is not None and row.checkState() == Qt.CheckState.Unchecked
     assert window.view.hidden_shapes == ("bore",)
     assert window.remove_from_geometry([(*SHAPES, "bore")])
     assert window.view.hidden_shapes == ()  # a new shape of that name shows

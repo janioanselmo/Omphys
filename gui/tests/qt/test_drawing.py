@@ -230,9 +230,9 @@ def test_a_line_that_crosses_is_not_put_and_the_sheet_says_why(
     hand = _draw(window, qtbot, _empty("2d"))
     for x, y in ((0, 0), (4, 0), (4, 4), (2, 4)):
         hand.click(x, y)
-    hand.move(2, -2)
+    hand.move(2, -1)
     assert "side 1" in hand.panel.message.text()  # before the click
-    hand.click(2, -2)
+    hand.click(2, -1)
     assert len(hand.points) == 4
     hand.move(1, 3)
     assert "side" not in hand.panel.message.text()

@@ -39,7 +39,7 @@ forms appear a few seconds after the window, when the modules have been read.
    *Name*.
 2. Select *Geometry* in the tree. In *Regions*, type `wall` and press Enter: the wall is one
    region.
-3. *Add geometry → Add shape → Box*, above the tree. The box fills the region `wall`, and its form opens. In *Size*,
+3. *Create → Box*, above the view. The box fills the region `wall`, and its form opens. In *Size*,
    type `10 cm, 20 cm, 20 cm` and press Enter: the thickness is along x.
 
 The box appears in the middle of the window after a few seconds. Turn it with the left button, zoom with
