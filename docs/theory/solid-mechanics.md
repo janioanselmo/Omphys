@@ -135,6 +135,20 @@ of different stiffness side by side, loaded along the interface) it is only
 approximate near the interface (1.4 % in the reaction of two layers in parallel,
 cells of 0.1 m): refine there or use the displacement form where $\nu$ allows.
 
+### A stiff part that something soft holds
+
+Steel on a gel or a soft rubber is $10^5$ to $10^9$ times stiffer than what holds it, and the round-off of the matrix may
+lose its motion as a rigid body. Inside a soft block that does not matter. At the end of a slender soft arm
+it does: without a correction, a block on an arm 10 times longer than thick was off by 1.4 % at a contrast of $10^7$.
+Where the stiffnesses differ by more than $10^3$, Omphys measures the solution against the balance of forces and, in a
+linear problem, corrects it; a note of the run says by how much. A solid in a coupled group is checked only: a note,
+and the run stops from 1 % of the largest displacement
+([ADR 0089](../adr/0089-level-of-a-region-in-far-weaker-surroundings.md)).
+
+- Where the run stops, give the stiff part a lower modulus: $10^4$ times that of what holds it is already rigid.
+- The stress *inside* the stiff part may be round-off where it is far below the largest one. Read it around the part.
+- `formulation: mixed` and `dynamics: dynamic` are not checked. Use the lower modulus there too.
+
 ### A stiffness that follows the temperature
 
 $E$ and $\nu$ may be tables or expressions of a field that another physics solves, in general

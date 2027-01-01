@@ -96,7 +96,11 @@ from omphys.infrastructure.fenicsx.fields import (
     refuse_several_fields,
     solve_fields,
 )
-from omphys.infrastructure.fenicsx.floating_parts import FloatingParts, floating_parts
+from omphys.infrastructure.fenicsx.floating_parts import (
+    FloatingParts,
+    floating_parts,
+    newton_system,
+)
 from omphys.infrastructure.fenicsx.free_level import free_constants_of, free_level
 from omphys.infrastructure.fenicsx.krylov import prepare_linear_solver
 from omphys.infrastructure.fenicsx.level_support import Block, require_level
@@ -1325,7 +1329,7 @@ class FenicsxSolverBackend:
                         else:
                             newton.solve()
                         if parts is not None:
-                            parts.settle(newton.problem.solver.getJacobian()[1])
+                            parts.settle(*newton_system(newton))
                     except NewtonFailedError as error:
                         raise _with_parts(error, parts, newton) from error
                     finally:
@@ -1996,7 +2000,7 @@ class FenicsxSolverBackend:
                     except NewtonFailedError as error:
                         raise _with_parts(error, parts, newton) from error
                     if parts is not None:
-                        parts.settle(newton.problem.solver.getJacobian()[1])
+                        parts.settle(*newton_system(newton))
                     statistics = newton.statistics
                 else:
                     assert isinstance(step, Transient)
