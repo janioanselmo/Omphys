@@ -93,6 +93,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `omphys run` renames the `manifest.json` of the run before to `manifest_old.json` when the solution begins, and removes it
+  at the end. A run that fails or is stopped no longer leaves the old manifest beside new, incomplete fields, and a point of a
+  sweep left like that is solved again (ADR 0088).
 - GUI: the model tree is the only list of shapes, regions and boundaries: it says what each is made of, its ticks show or hide
   a shape, and Ctrl or Shift selects several for the tools above the view. *Create* also imports a file, and *Names in the
   geometry* folds into a line.
