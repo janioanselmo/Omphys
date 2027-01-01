@@ -59,7 +59,9 @@ The FreeCAD add-on (`integrations/freecad_workbench`) is never published to PyPI
 it is distributed through FreeCAD's Addon Manager. It carries the packages' version in
 `package.xml`, its `pyproject.toml` and `omphys_freecad.__version__`: `bump` writes all three
 and `check` fails if they differ, since *Check Omphys engine* warns when the add-on and the
-engine differ in major.minor.
+engine differ in major.minor. `package.xml` names the branch `stable`, which holds the last published final
+version: step 8 of [Releasing](#releasing) moves it, and a candidate never does. FreeCAD's index of add-ons names a
+branch of its own (`git_ref`), so the add-on is to be listed there with `stable` too.
 
 `uv run python scripts/release.py check` lists every problem that would break a release:
 versions that differ, internal pins or manifests out of step, missing metadata, a `LICENSE`
@@ -216,6 +218,17 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
    recipes' checksums (`uv run --no-project python packaging/conda-forge/update_sha.py`)
    and open a PR with them; for 1.0.0, then submit them to staged-recipes (one-time
    setup, step 5); later, the conda-forge bot opens the version bumps on the feedstocks.
+8. Move `stable`, the branch of the FreeCAD add-on, to the version just published. **Only for a final version**
+   (`vX.Y.Z`), and only after step 6: for a candidate (`vX.Y.ZrcN`) skip this step.
+
+   ```bash
+   git fetch origin --tags
+   git push origin "vX.Y.Z^{commit}:refs/heads/stable"
+   ```
+
+   Without `--force`, Git refuses to take the branch back or aside. If it does refuse, the version does not
+   descend from the last one: a correction of an older series, after a newer one is out, leaves `stable` where it is.
+   Nobody commits to this branch.
 
 If the workflow fails before publishing, fix the problem on `main`, delete the tag
 (`git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`) and tag again. Once a file is

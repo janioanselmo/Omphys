@@ -74,6 +74,9 @@ ADDON_VERSION_FILES: tuple[tuple[str, str], ...] = (
     ),
     ("package.xml", r"(<version>)([^<]*)(</version>)"),
 )
+# The branch that FreeCAD's Addon Manager installs the add-on from: the last final version, never
+# a candidate nor the main branch. The author moves it after a release is published (the how-to).
+ADDON_BRANCH = "stable"
 
 LICENSE = "BSD-3-Clause"
 PRIVATE_CLASSIFIER = "Private :: Do Not Upload"
@@ -262,7 +265,7 @@ def check_ranges(package: Package, version: str, *, releasing: bool) -> list[str
 
 
 def check_addon(version: str) -> list[str]:
-    """Problems with the FreeCAD add-on's version: every file must carry ``version``."""
+    """Problems with the FreeCAD add-on: its branch, and ``version`` in every file."""
     problems: list[str] = []
     for relative, pattern in ADDON_VERSION_FILES:
         match = re.search(pattern, (ROOT / relative).read_text(encoding="utf-8"))
@@ -273,6 +276,9 @@ def check_addon(version: str) -> list[str]:
                 f"{relative}: FreeCAD add-on version {match.group(2)}, the packages have "
                 f"{version} (run scripts/release.py bump)"
             )
+    repository = f'<url type="repository" branch="{ADDON_BRANCH}">'
+    if repository not in (ROOT / "package.xml").read_text(encoding="utf-8"):
+        problems.append(f"package.xml: the repository's branch must be {ADDON_BRANCH!r}")
     return problems
 
 

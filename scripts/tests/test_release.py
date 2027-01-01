@@ -183,3 +183,11 @@ def test_freecad_addon_follows_the_packages_version() -> None:
     problems = release.check_addon("99.0.0")
     assert len(problems) == len(release.ADDON_VERSION_FILES)
     assert all("FreeCAD add-on version" in problem for problem in problems)
+
+
+def test_the_addon_comes_from_the_branch_of_the_final_versions(copy: Path) -> None:
+    """From ``main``, who uses the add-on would get that of a candidate."""
+    package = copy / "package.xml"
+    text = package.read_text(encoding="utf-8")
+    package.write_text(text.replace('branch="stable"', 'branch="main"'), encoding="utf-8")
+    assert release.check() == ["package.xml: the repository's branch must be 'stable'"]

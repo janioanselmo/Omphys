@@ -7,7 +7,7 @@
   <maintainer email="janioanselmo@users.noreply.github.com">Jânio Anselmo</maintainer>
   <author>Jânio Anselmo</author>
   <license file="integrations/freecad_workbench/LICENSE">BSD-3-Clause</license>
-  <url type="repository" branch="main">https://github.com/janioanselmo/Omphys</url>
+  <url type="repository" branch="stable">https://github.com/janioanselmo/Omphys</url>
   <url type="bugtracker">https://github.com/janioanselmo/Omphys/issues</url>
   <url type="documentation">https://janioanselmo.github.io/Omphys/</url>
   <icon>integrations/freecad_workbench/omphys_freecad/icons/omphys.svg</icon>
