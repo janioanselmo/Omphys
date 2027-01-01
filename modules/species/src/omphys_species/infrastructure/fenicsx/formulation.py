@@ -636,6 +636,16 @@ class SpeciesFenicsxFormulation:
         test = self._streamline_test(context, setup, self._advection(context, setup), v)
         return None if test is None else test.expression
 
+    def with_coupling_source(
+        self, context: FenicsxContext, setup: PhysicsSetup, form: Any, v: Any
+    ) -> Any:
+        """Return a coupling's term, tested with the SUPG perturbation too if there is one."""
+        advection = self._advection(context, setup)
+        test = self._streamline_test(context, setup, advection, v)
+        if advection is None or test is None:
+            return form
+        return test.with_source(context, form, v, advection.regions)
+
     def advection_regions(
         self, context: FenicsxContext, setup: PhysicsSetup
     ) -> tuple[Identifier, ...]:

@@ -206,6 +206,10 @@ All notable changes to this project are documented here. The format follows
 - GUI: a model file with a number or a date that cannot be read, thousands of digits or of brackets, or a comment that the
   forms cannot keep opens with the problem, its line and its column, and its text as it was; before, it ended in an error or
   held the window for seconds. A file that is not UTF-8 says the line where it stops being so.
+- Heat and species carried by a flow: the streamline stabilisation now takes the heat and the species that `joule_heating`,
+  `electromagnetic_heating` and `reactions` add. They were left out, without a message, and the error was of order 2 with any
+  element degree: up to 3.5 % of the temperature rise for Joule heat on a coarse mesh, and 13 % in a test with the heat of a
+  wave. Since 1.0.0. Models without advection, or with `streamline_stabilization: 0`, do not change (ADR 0040).
 
 ### Tests
 

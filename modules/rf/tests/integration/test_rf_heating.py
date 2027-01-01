@@ -175,6 +175,25 @@ def test_a_uniform_field_with_a_contact(write_model: Write) -> None:
     assert "with the duty_factor of the coupling" in about["electromagnetic_power"]
 
 
+def test_a_moving_medium_takes_the_heat_as_it_takes_a_source(write_model: Write) -> None:
+    """The stabilisation of the transport tests the heat of the wave as a given one.
+
+    Left out of it, the rise at the probes was 2 to 13 % away.
+    """
+    moving = (
+        "    boundary_conditions: [{type: temperature, boundaries: left, temperature: 300 K}]\n"
+        "    sources:\n      - {type: advection, velocity_x: 1 cm/s}"
+    )
+    text = _box(moving, "", "      - {type: stationary}")
+    folder, _ = _run(write_model, "wave", text)
+    rises = _rises(folder)
+    coupling = text[text.index("couplings:") : text.index("studies:")]
+    given = f"{moving}\n      - {{type: heat_source, regions: lossy, power_density: {Q!r} W/m^3}}"
+    folder, _ = _run(write_model, "given", text.replace(coupling, "").replace(moving, given))
+    print(rises, _rises(folder))
+    assert rises == pytest.approx(_rises(folder), rel=1e-8)
+
+
 def test_a_conductivity_heats_as_a_dielectric_loss(write_model: Write) -> None:
     """The same box with sigma = w eps0 eps'', the temperature of living tissue, at rest."""
     folder, manifest = _run(

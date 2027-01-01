@@ -271,6 +271,89 @@ def test_convergence_in_space(
     assert all(rate == pytest.approx(degree + 1, abs=0.3) for rate in rates.values())
 
 
+@pytest.mark.parametrize("strategy", ["segregated", "monolithic"])
+@pytest.mark.parametrize("rising", [False, True], ids=["stationary", "transient"])
+def test_convergence_in_a_moving_medium(
+    strategy: str,
+    rising: bool,
+    solve: Callable[..., Any],
+    coupling_of: Callable[..., Any],
+) -> None:
+    """With streamline stabilisation: what reacts and its heat are in the residual it tests.
+
+    Left out, the order is 2 with any degree. In the transient step the fields are linear in
+    time, where backward Euler adds no error.
+    """
+    degree = 2
+    case, speed = SPACES["2d"], 40.0  # m/s, along x: cell Péclet number from 0.9 to 3.5
+    shape, slope = case["shape"], "pi*cos(pi*x/1[m])*sin(pi*y/1[m])"
+    time, rise = ("(1 + 0.5*t/1[s])", "0.5") if rising else ("1", "0")
+    storage = {"c_a": 1.0, "c_b": 1.0, "temperature": STORAGE}
+    forcing = {
+        f: f"{made} + ({speed * storage[f] * PART[f]!r})*({slope})*({time})"
+        for f, made in _forcing(shape, case["laplacian"], time, rise).items()
+    }
+    exact = {f: f"{BASE[f]!r}" for f in FIELDS}
+    step: dict[str, Any] = {"type": "stationary"}
+    if rising:
+        step = {
+            "type": "transient",
+            "scheme": "backward_euler",
+            "span": {"end": "0.5 s", "step": "0.25 s"},
+        }
+    divisions, errors = (8, 16, 32), []
+    for n in divisions:
+        physics, more, file = _written("coupling", lambda *_, **__: {}, coupling_of)
+        name = f"moving_{strategy}_{step['type']}_p{degree}_{n}"
+        model = _model(name, physics, exact, forcing, degree, "walls")
+        for block in model["physics"].values():
+            field = block.get("field", "temperature")
+            block["sources"].append(
+                {
+                    "type": "advection",
+                    "velocity_x": f"{speed} m/s",
+                    "streamline_stabilization": 1,
+                }
+            )
+            start = f"({BASE[field]!r} + ({PART[field]!r})*{shape})*1[{UNIT[field]}]"
+            block["initial"] = {field: {"expression": start}}
+        model |= {
+            **more,
+            "geometry": {
+                "space": "2d",
+                "regions": ["body"],
+                "boundaries": ["walls"],
+                "source": {
+                    "primitive": case["primitive"],
+                    "size": ["1 m", "1 m"],
+                    "sides": {"walls": case["walls"]},
+                },
+            },
+            "mesh": {"max_size": f"{1 / n} m"},
+            "studies": {"main": {"steps": [{**step, **_coupled(strategy)}]}},
+            "output": {
+                "formats": [],
+                "region_integrals": {
+                    f"error_{f}": {
+                        "expression": f"({f}/1[{UNIT[f]}] - {BASE[f]!r}"
+                        f" - ({PART[f]!r})*{shape}*{time})^2",
+                        "physics": "heat" if f == "temperature" else f,
+                    }
+                    for f in FIELDS
+                },
+            },
+        }
+        integrals = {
+            q.name: q.value
+            for q in solve(model, file).result.region_quantities
+            if q.region is None
+        }
+        errors.append({f: math.sqrt(integrals[f"error_{f}"]) for f in FIELDS})
+    rates = _rates([1 / n for n in divisions], errors)
+    print(f"MMS {name}: rates {rates}, errors {errors}")
+    assert all(rate > degree + 0.75 for rate in rates.values())
+
+
 def _error_in_time(
     name: str,
     strategy: str,
