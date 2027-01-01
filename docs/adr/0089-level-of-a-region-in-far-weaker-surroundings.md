@@ -111,6 +111,8 @@ The stress of the arm is off by as much. These are real pairs, so the check is e
 
 With it the arms above agree with those of a contrast of 1e4 to 4e-7 of the displacement, and the stress of the arm
 to 1e-9, up to a contrast of 1e12 (3D: 3e-8). With the iterative solver, 2e-5 at 1e9.
+The measure took 4 to 11 % of the solve, 2D and 3D, direct solver, and only with such a contrast. A correction with the
+iterative solver takes many solves: 2 to 14 times the run.
 
 **Left.** The stress *inside* the stiff part is a difference of nearly equal displacements, which a double does not
 hold: near 1e9 it may be round-off, and the note says so. The mixed form (`formulation: mixed`) and a solid with
