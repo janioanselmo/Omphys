@@ -113,9 +113,9 @@ specifically requested by the user or the person installing or operating it.
 
 Omphys collects no data: no telemetry, no usage statistics, no crash reports. The only
 network access is what the user asks for. The interface asks GitHub for the list of files of the latest
-release, at most once a day, only if the user answered yes to its question or turned this on in *Help*, or at once with
+release, at most once a day, only if the user answered yes to its question or turned this on in *Edit → Preferences*, or at once with
 *Help → Check for updates*. The request carries the fixed name `Omphys`: no version, no identifier and nothing about
-the user or the models; GitHub sees the network address, as in any visit. *Help* turns it off again, and the environment
+the user or the models; GitHub sees the network address, as in any visit. *Edit → Preferences* turns it off again, and the environment
 variable `OMPHYS_NO_UPDATE_CHECK=1` turns it off for everyone on a computer
 ([New versions](how-to/use-the-gui.md#new-versions)). On Windows, the button *Update* then downloads the installers of that
 list from GitHub, with the same fixed name, and only when the user presses it. So does the button *Install the engine*, with the

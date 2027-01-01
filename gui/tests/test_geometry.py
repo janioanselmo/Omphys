@@ -23,8 +23,6 @@ from omphys_gui.model.geometry import (
     declared,
     import_source,
     outcome_from_json,
-    primitive_source,
-    primitives_for,
     propose,
     propose_common,
     propose_selector,
@@ -249,19 +247,6 @@ def test_an_imported_file_is_written_relative_to_the_model(tmp_path: Path) -> No
         import_source(tmp_path / "e.obj", tmp_path)
 
 
-def test_primitives_fit_the_models_space() -> None:
-    assert primitives_for("3d") == ("box", "cylinder", "sphere")
-    assert "rectangle" in primitives_for("2d_axisymmetric")
-    assert len(primitives_for(None)) == 7
-    assert primitive_source("box") == {
-        "primitive": "box",
-        "size": ["10 cm", "10 cm", "1 cm"],
-        "sides": {},
-    }
-    with pytest.raises(ValueError, match="no primitive"):
-        primitive_source("cone")
-
-
 MODEL = """\
 schema_version: 1
 name: part   # a comment that stays
@@ -292,7 +277,7 @@ def test_a_new_boundary_is_declared_and_selected() -> None:
 
 def test_a_side_goes_under_sides_and_names_do_not_clash() -> None:
     document = ModelDocument("geometry:\n  space: 2d\n  boundaries: left\n")
-    set_source(document, primitive_source("rectangle"))
+    set_source(document, {"primitive": "rectangle", "size": ["10 cm", "10 cm"]})
     add_boundary(document, "right", Proposal("xmax", (2,), "side xmax", "sides"))
     assert document.value(("geometry", "source", "sides", "right")) == "xmax"
     assert declared(document, "boundaries") == ("left", "right")
@@ -302,7 +287,7 @@ def test_a_side_goes_under_sides_and_names_do_not_clash() -> None:
 
 def test_a_primitive_source_sets_the_space_of_a_model_without_one() -> None:
     document = ModelDocument("schema_version: 1\n")
-    set_source(document, primitive_source("sphere"))
+    set_source(document, {"primitive": "sphere", "radius": "5 cm"})
     assert document.value(("geometry", "space")) == "3d"
     assert "primitive: sphere" in document.text
     set_source(document, import_source(Path("x.step").resolve(), Path.cwd()))

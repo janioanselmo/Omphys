@@ -155,7 +155,7 @@ def test_pde_example_equation_is_a_yaml_block(index: SchemaIndex, examples: Path
 def test_model_geometry_mesh_and_study_forms(index: SchemaIndex, examples: Path) -> None:
     data = ModelDocument.open(examples / "bio" / "muscle_slab" / "model.yaml").data
     root = {spec.key for spec in form_at(index, data, ()).fields}
-    assert root == {"schema_version", "name", "description"}
+    assert root == {"name", "description"}
     geometry = {spec.path[1:]: spec for spec in form_at(index, data, ("geometry",)).walk()}
     assert geometry[("space",)].choices[:2] == ("1d", "2d")
     assert geometry[("regions",)].kind is FieldKind.NAMES

@@ -376,9 +376,8 @@ def _nothing(manifest: Mapping[str, Any]) -> str:
     if any(_stem(name).suffix == ".xdmf" for name in manifest.get("files") or ()):
         return tr(
             "The run wrote its fields as XDMF only, which the GUI does not "
-            "read: add vtk to output.formats and run again (Run, Write VTK "
-            "files for the results view, does it), or open them in "
-            "ParaView."
+            "read: add vtk to output.formats and run again (Edit, Preferences, "
+            "has a box that does it), or open them in ParaView."
         )
     return tr("The run wrote no field files.")
 

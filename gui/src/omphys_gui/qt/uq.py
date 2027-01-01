@@ -790,7 +790,7 @@ class StudyPanel(QWidget):
     def show_problem(self, text: str) -> None:
         """Say why the study has no indices, in the engine's words."""
         if "SALib" in text:
-            text += "\n" + self.tr("Install it where the engine is (Run > Engine settings).")
+            text += "\n" + self.tr("Install it where the engine is (Edit > Preferences, Engine).")
         self.indices.clear(text)
         self.pages.setCurrentWidget(self.indices)
 

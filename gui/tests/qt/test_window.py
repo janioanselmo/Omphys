@@ -47,7 +47,7 @@ BEFORE = {
     "Model > Rename...": "Edit > Rename...",
     "Model > Remove": "Edit > Remove",
     "Geometry > Import geometry file...": "Edit > Geometry > Import geometry file...",
-    "Geometry > Primitive": "Edit > Geometry > Primitive",
+    "Geometry > Primitive": "Edit > Geometry > Add shape",
     "Geometry > Add shape": "Edit > Geometry > Add shape",
     "Geometry > Name interfaces...": "Edit > Geometry > Name interfaces...",
     "Geometry > Choose from FreeCAD document...": (
@@ -62,7 +62,7 @@ BEFORE = {
     "Run > New sensitivity study": "Run > New sensitivity study",
     "Run > Open sensitivity study...": "Run > Open sensitivity study...",
     "Run > Open results...": "Run > Open results...",
-    "Run > Write VTK files for the results view": "Run > Write VTK files for the results view",
+    "Run > Write VTK files for the results view": "Edit > Preferences...",
     "Run > Engine settings...": "Run > Engine settings...",
     "Help > About Omphys": "Help > About Omphys",
 }

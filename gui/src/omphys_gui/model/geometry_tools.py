@@ -28,6 +28,8 @@ from omphys_gui.model.geometry import flow, source_kind
 from omphys_gui.model.language import tr
 
 CREATE = "create"
+IMPORT = "import"
+"""The entry of *Create* that takes the geometry from a file."""
 DRAW = "draw"
 TRANSFORMS = ("move", "rotate", "mirror", "repeat")
 """The tools that change one shape."""
@@ -63,19 +65,22 @@ def tools(document: ModelDocument, selection: Sequence[KeyPath]) -> dict[str, To
     document : ModelDocument
         The model.
     selection : sequence of KeyPath
-        What is selected in the list of shapes, in the order it was.
+        What is selected among the shapes, regions and boundaries, in the order it was.
 
     Returns
     -------
     dict of str to Tool
-        One for :data:`CREATE` and :data:`DRAW`, each boolean operation and each of
+        One for :data:`CREATE`, :data:`IMPORT` and :data:`DRAW`, each boolean operation and each of
         :data:`TRANSFORMS`.
     """
-    every = (CREATE, DRAW, *OPERATIONS, *TRANSFORMS)
+    every = (CREATE, IMPORT, DRAW, *OPERATIONS, *TRANSFORMS)
     if refusal := _refusal(document):
-        return dict.fromkeys(every, Tool(refusal))
+        found = dict.fromkeys(every, Tool(refusal))
+        if document.data is not None:  # another file can take the place of the geometry
+            found[IMPORT] = Tool(ready=True)
+        return found
     there = tuple(p for p in selection if document.value(p) is not None)
-    found = {CREATE: Tool(ready=True), DRAW: Tool(ready=True)}
+    found = {CREATE: Tool(ready=True), IMPORT: Tool(ready=True), DRAW: Tool(ready=True)}
     if not drawing.kinds(document.value(("geometry", "space"))):
         found[DRAW] = Tool(tr("A model of one dimension has no outline: create an interval"))
     found |= {operation: _combination(document, operation, there) for operation in OPERATIONS}
@@ -89,7 +94,7 @@ def tools(document: ModelDocument, selection: Sequence[KeyPath]) -> dict[str, To
 def while_drawing() -> dict[str, Tool]:
     """Return the tools while an outline is drawn: none works until it ends."""
     wait = Tool(tr("Close the outline first, or give it up (Esc)"))
-    return dict.fromkeys((CREATE, DRAW, *OPERATIONS, *TRANSFORMS), wait)
+    return dict.fromkeys((CREATE, IMPORT, DRAW, *OPERATIONS, *TRANSFORMS), wait)
 
 
 def _refusal(document: ModelDocument) -> str:
@@ -124,7 +129,7 @@ def _combination(document: ModelDocument, operation: str, selection: Sequence[Ke
         elif len(shapes) < 2:
             return Tool(tr("Create another shape first"))
         else:
-            return Tool(tr("Select two or more in the list of shapes (Ctrl + click)"))
+            return Tool(tr("Select two or more shapes on the left (Ctrl + click)"))
     return Tool(describe({operation: [str(path[-1]) for path in chosen]}), chosen, ready=True)
 
 
@@ -142,7 +147,7 @@ def _one_shape(document: ModelDocument, selection: Sequence[KeyPath]) -> Tool:
         return Tool(tr("Select only one shape"))
     if not chosen:
         if len(shapes) > 1:
-            return Tool(tr("Select a shape in the list"))
+            return Tool(tr("Select a shape on the left"))
         name = shapes[0]
     elif chosen[0][:-1] == SHAPES:
         name = str(chosen[0][-1])
