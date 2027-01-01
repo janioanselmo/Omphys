@@ -426,7 +426,6 @@ class ResultsView(QWidget):
             (self.video_button, self.tr("Save a picture or a video")),
             (self.report_button, self.tr("Write a report of these results")),
             (self.check_button, self.tr("Check the mesh of these results")),
-            (self.play_button, self.tr("Play the steps, or the oscillation of the mode")),
             (self.time_slider, self.tr("Step shown, as a slider")),
             (self.speed_box, self.tr("Speed of the animation")),
             (self.fixed_box, self.tr("Same colours at all steps")),
@@ -446,6 +445,7 @@ class ResultsView(QWidget):
             (self.auto_button, self.tr("Automatic scale of the displacement")),
         ):
             widget.setAccessibleName(name)
+        self._name_play(False)
 
         self.canvas = Canvas(
             self,
@@ -1191,8 +1191,17 @@ class ResultsView(QWidget):
         self._frame_chosen()
 
     # ------------------------------------------------------------------ animation
-    def _play_toggled(self, on: bool) -> None:
+    def _name_play(self, on: bool) -> None:
+        """Name the button by what it does next, on the screen and to a screen reader."""
         self.play_button.setText(self.tr("Pause") if on else self.tr("Play"))
+        self.play_button.setAccessibleName(
+            self.tr("Pause the steps, or the oscillation of the mode")
+            if on
+            else self.tr("Play the steps, or the oscillation of the mode")
+        )
+
+    def _play_toggled(self, on: bool) -> None:
+        self._name_play(on)
         field = self.field
         if field is None:
             return
