@@ -521,6 +521,89 @@ def reynolds_note(
     )
 
 
+COARSE_CELL = 1.25
+"""Divergence of a cell times its size and the root of its Reynolds number, over the mean speed.
+
+Above it the cell counts as too large.
+"""
+
+COARSE_SHARE = 0.1
+"""Part of the volume with too large cells above which a flow is told to be in doubt.
+
+It separates the right flows from the wrong ones that were measured
+(``docs/theory/laminar-flow.md``). Less than that is the corner of a moving lid or the edge of an
+inlet, where the velocity jumps and no mesh is fine enough.
+"""
+
+
+def coarse_mesh_note(
+    model: SimulationModel, setup: PhysicsSetup, step: Step, solved: SolvedField
+) -> Iterator[str]:
+    """Say that the mesh does not resolve the flow (``PhysicsInterface.result_rules``).
+
+    The elements make the divergence of the velocity zero against the pressures only, so what is
+    left of it inside a cell measures what the cell misses. A flow that the elements
+    hold exactly, as in a straight channel, has none on any mesh, whatever its Reynolds number.
+    The lowest density and the highest viscosity count, as in :func:`reynolds_note`.
+    """
+    del step
+    if solved.name != str(VELOCITY.name) or setup.option("inertia") != "true":
+        return
+    density = _extreme(model, setup, "density", largest=False)
+    viscosity = _extreme(model, setup, "dynamic_viscosity", largest=True)
+    if not density or not viscosity:
+        return
+    coarse = solved.measures.coarse_cells(viscosity / density, COARSE_CELL)
+    if coarse is None or coarse.share <= COARSE_SHARE:
+        return
+    place = ", ".join(f"{x:.3g}" for x in coarse.place)
+    yield (
+        f"the mesh is too coarse for this flow in {100 * coarse.share:.0f} % of its volume, most "
+        f"of it in region {coarse.region} (cells of {coarse.size:.2g} m, one of them at ({place}) "
+        "m): the velocity, the pressure and the forces may be far from right, although the solver "
+        "converged. Halve the cells there, with mesh.refinements or a smaller mesh.max_size, and "
+        "compare the results"
+    )
+
+
+BACKFLOW = (0.01, 0.5)
+"""Part of what leaves through an opening that comes back in through it: where a note begins
+and ends.
+
+Below, it changes nothing. Above, the boundary is not an outlet that an eddy crosses: it is an
+inlet given by its pressure, or the two open ends of a channel in one boundary.
+"""
+
+
+def backflow_note(
+    model: SimulationModel, setup: PhysicsSetup, step: Step, solved: SolvedField
+) -> Iterator[str]:
+    """Say that fluid comes back in through an outlet (``PhysicsInterface.result_rules``).
+
+    An eddy that reaches the outlet brings in fluid whose speed no condition gives. The
+    equations may then have more than one solution, each of which a finer mesh confirms
+    (``docs/theory/laminar-flow.md``). Nothing is said of a flow with sources: one driven by its
+    weight may well come in and go out through the same opening.
+    """
+    del model, step
+    if solved.name != str(VELOCITY.name) or setup.option("inertia") != "true" or setup.sources:
+        return
+    least, most = BACKFLOW
+    for condition in setup.boundary_conditions:
+        if str(condition.type) not in STRESSES:
+            continue
+        for boundary in condition.boundaries:
+            entering, leaving = solved.measures.crossing(str(boundary))
+            if not least * leaving < entering < most * leaving:
+                continue
+            yield (
+                f"fluid comes back in through {boundary}, {100 * entering / leaving:.2g} % of "
+                "what leaves there: an eddy crosses it. Nothing gives the speed of that fluid, so "
+                "the result depends on where the boundary is, and there may be other solutions. "
+                "Put it further downstream, past the eddy"
+            )
+
+
 def _hydraulic(setup: PhysicsSetup, solved: SolvedField) -> float | None:
     """Return four times the volume over the area of the walls, in m; ``None`` if not internal."""
     kinds: dict[str, set[str]] = {}
@@ -598,7 +681,7 @@ LAMINAR_FLOW = PhysicsInterface(
     picard=True,
     rules=(flow_rules,),
     model_rules=(free_boundary_rule, periodic_rule, reads_rule, property_needs),
-    result_rules=(reynolds_note,),
+    result_rules=(reynolds_note, coarse_mesh_note, backflow_note),
     options=(INERTIA,),
     area="fluid",
     synonyms=("fluid", "cfd", "navier-stokes", "pipe"),

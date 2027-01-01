@@ -1,4 +1,4 @@
-"""The Reynolds number that a solved flow is compared with (ADR 0086), without a mesh."""
+"""What the flow says of its result (ADR 0086): the Reynolds number and the mesh, without one."""
 
 from __future__ import annotations
 
@@ -8,17 +8,20 @@ from typing import Any
 
 import pytest
 
-from omphys.domain.physics import SolvedField
+from omphys.domain.physics import CoarseCells, SolvedField
 from omphys.interfaces.api import validate
 
+GRAVITY = {"type": "gravity", "acceleration_z": "-9.81 m/s^2"}
 WATER = {"density": "1000 kg/m^3", "dynamic_viscosity": "1 mPa*s"}
 
 
 class Pipe:
     """A pipe of 10 mm x 100 mm, with its flow at a mean speed."""
 
-    def __init__(self, speed: float) -> None:
+    def __init__(self, speed: float, share: float, back: float) -> None:
         self.speed = speed
+        self.back = back
+        self.share = share
 
     def area(self, boundary: str | None = None) -> float:
         areas = {"in": 7.854e-5, "out": 7.854e-5, "side": 3.1416e-3}
@@ -30,6 +33,15 @@ class Pipe:
     def mean_magnitude(self) -> float:
         return self.speed
 
+    def coarse_cells(self, diffusivity: float, limit: float) -> CoarseCells | None:
+        assert limit == 1.25
+        assert diffusivity >= 1e-6 * (1 - 1e-12)  # of the water, in m^2/s, or of its coldest
+        return CoarseCells(self.share, "pipe", (0.05, 0.001, 0.0), 0.004) if self.share else None
+
+    def crossing(self, boundary: str) -> tuple[float, float]:
+        assert boundary == "out"
+        return self.back, 1.0
+
 
 def _said(
     tmp_path: Path,
@@ -37,6 +49,8 @@ def _said(
     side: str = "wall",
     name: str = "velocity",
     heated: bool = False,
+    share: float = 0.0,
+    back: float = 0.0,
     **how: Any,
 ) -> str:
     data: dict[str, Any] = {
@@ -71,9 +85,14 @@ def _said(
     assert report.ok and report.model is not None, report.problems
     model = report.model
     setup = model.physics_setup("flow")
-    solved = SolvedField(name, 0.0, 2 * speed, 2 * speed, (0.0, 0.0), Pipe(speed))  # type: ignore[arg-type]
-    [rule] = setup.interface.result_rules
-    return " | ".join(rule(model, setup, model.studies[0].steps[0], solved))
+    pipe = Pipe(speed, share, back)
+    solved = SolvedField(name, 0.0, 2 * speed, 2 * speed, (0.0, 0.0), pipe)  # type: ignore[arg-type]
+    said = [
+        text
+        for rule in setup.interface.result_rules
+        for text in rule(model, setup, model.studies[0].steps[0], solved)
+    ]
+    return " | ".join(said)
 
 
 def test_past_the_laminar_regime(tmp_path: Path) -> None:
@@ -106,3 +125,44 @@ def test_a_viscosity_that_varies(tmp_path: Path) -> None:
         tmp_path, 0.5, water={**WATER, "dynamic_viscosity": table}, heated=True
     )
     assert _said(tmp_path, 9.0, water={**WATER, "dynamic_viscosity": formula}, heated=True) == ""
+
+
+def test_cells_too_large_for_the_flow(tmp_path: Path) -> None:
+    said = _said(tmp_path, 0.1, share=0.42)
+    assert "the mesh is too coarse for this flow in 42 % of its volume" in said
+    assert "in region pipe (cells of 0.004 m, one of them at (0.05, 0.001, 0) m)" in said
+    assert "mesh.refinements" in said and "mesh.max_size" in said
+    assert "in 100 % of" in _said(tmp_path, 0.1, share=1.0)
+
+
+@pytest.mark.parametrize(
+    "how",
+    [
+        {"share": 0.09},  # the corner of a lid or the edge of an inlet
+        {"share": 0.9, "options": {"inertia": "false"}},
+        {"share": 0.9, "name": "pressure"},
+    ],
+)
+def test_a_mesh_to_say_nothing_of(tmp_path: Path, how: dict[str, Any]) -> None:
+    assert _said(tmp_path, 0.1, **how) == ""
+
+
+def test_fluid_that_comes_back_in_through_the_outlet(tmp_path: Path) -> None:
+    said = _said(tmp_path, 0.1, back=0.047)
+    assert "fluid comes back in through out, 4.7 % of what leaves there" in said
+    assert "further downstream" in said
+
+
+@pytest.mark.parametrize(
+    "how",
+    [
+        {"back": 0.009},
+        {"back": 1.2},  # an inlet given by its pressure
+        {"back": 0.99},  # the two open ends of a channel
+        {"back": 0.1, "sources": [GRAVITY]},
+        {"back": 0.1, "options": {"inertia": "false"}},
+        {"back": 0.1, "name": "pressure"},
+    ],
+)
+def test_an_outlet_to_say_nothing_of(tmp_path: Path, how: dict[str, Any]) -> None:
+    assert _said(tmp_path, 0.1, **how) == ""
