@@ -1,4 +1,4 @@
-"""A solve that Newton's step ended too early says so (ADR 0029).
+"""A solve that Newton's step ended too early says so, and one that made no step fails (ADR 0029).
 
 A slab held at 300 and 320 K whose sink switches at 310 K, within a width given in kelvin. Below
 1e-8 of the field, one step of Newton's method crosses the switch and is already "small", while
@@ -56,7 +56,13 @@ studies:
     steps:
       - {step}
 """
+MEAN = """\
+output:
+  region_integrals:
+    mean_temperature: {expression: temperature, operation: mean}
+"""
 STATIONARY = "{type: stationary}"
+STEADY = "{type: transient, span: {end: 20000 s, step: 1000 s}}"
 FIXED = "{type: transient, span: {end: 1000 s, step: 200 s}}"
 ADAPTIVE = "{type: transient, span: {end: 1000 s, step: 500 s}, adaptive: {tolerance: 0.1}}"
 
@@ -136,3 +142,60 @@ def test_a_refused_time_step_is_not_told(said: Said, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(nonlinear, "ROUND_OFF", 0.0)
     assert said("refused", "1", ADAPTIVE) == []
     assert len(told) > 2
+
+
+@pytest.mark.parametrize("width", ["1", "1e-2"])
+def test_a_steady_state_goes_on(width: str, said: Said, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Solves that start on the solution: none fails, wherever its residual is."""
+    ended = []
+    look = nonlinear.NewtonSolver.made_no_step
+
+    def watched(self: nonlinear.NewtonSolver, done: nonlinear.NewtonStatistics) -> bool:
+        ended.append(self.problem.solver.getConvergedReason())
+        return look(self, done)
+
+    monkeypatch.setattr(nonlinear.NewtonSolver, "made_no_step", watched)
+    said(f"steady_{width[-1]}", width, STEADY)
+    assert ended.count(4) > 5  # by the step
+
+
+def unsolved(monkeypatch: pytest.MonkeyPatch, times: int) -> list[bool]:
+    """Take the next ``times`` solves that Newton's step ends as ones that made no step."""
+    taken: list[bool] = []
+
+    def refused(iterations: int, step: float, size: float) -> bool:
+        taken.append(len(taken) < times)
+        return taken[-1]
+
+    monkeypatch.setattr(nonlinear, "not_solved", refused)
+    monkeypatch.setattr(nonlinear, "ROUND_OFF", 0.0)
+    monkeypatch.setattr(nonlinear, "JITTER", 0.0)
+    return taken
+
+
+def test_an_adaptive_step_that_is_not_solved_is_retried(
+    write_model: Callable[[str, str], Path], shared_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mpi4py import MPI
+
+    def finished(name: str) -> tuple[int, float]:
+        text = MODEL.format(name=name, width="1", step=ADAPTIVE) + MEAN
+        path = write_model(name, text)
+        report = run(path, shared_dir / name)
+        assert report.ok, report.problems
+        if MPI.COMM_WORLD.rank:
+            return 0, 0.0
+        mean = [
+            q["value"]
+            for q in report.manifest["region_quantities"]
+            if q["name"] == "mean_temperature"
+        ][-1]
+        return report.manifest["engine"]["time_steps_failed"], mean
+
+    plain, mean = finished("retried_plain")
+    taken = unsolved(monkeypatch, 1)
+    retried, same = finished("retried")
+    assert any(taken)
+    if MPI.COMM_WORLD.rank == 0:
+        assert retried == plain + 1
+        assert same == pytest.approx(mean, rel=1e-3)
