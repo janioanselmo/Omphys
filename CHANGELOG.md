@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Release candidates (`2.0.0rc1`): built, signed and published as pre-releases, and offered to nobody; who has one is offered
+  the final version (#825). When it opens, it does not offer to remove the final version installed beside it; *Help → Remove
+  older versions...* still does.
 - A run warns when a property given by an expression falls below the least value it may have, such as a conductivity
   that becomes negative in the solution, where the equations may have another solution. The warning gives the
   property, the regions, the lowest value, where it is and, in a transient step, when. It is in the terminal, in
@@ -156,6 +159,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Updating: an uninstaller of the old version that stands still is given up after 1 minute instead of 10, and tried again at
+  the next start; one that never ran no longer holds the folder until Windows restarts (#825).
 - `formulation: mixed` with `dynamics: dynamic`: a stiff part held by a soft compressible one started the motion from a wrong
   shape, with no message. Off by 1.6 % of the motion where the stiff part had 10⁴ times the modulus, and by far more above
   that. It now starts as the displacement form does (ADR 0037, note of 2027-01-01, #824).
