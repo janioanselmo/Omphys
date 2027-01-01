@@ -65,6 +65,10 @@ RELATIVE = 1e-6
 one computer gave the same 12 digits in 23 of 24 models; in the other, only a flow that balances
 moved, by 4e-14 W/m. This leaves room for another processor, which is not measured yet."""
 NOISE_FACTOR = 10.0
+ROUNDING = 1e-9
+"""Part of the natural size of a quantity under which a number is the rounding of a zero. The
+largest one between 1.6.1 on two computers was 1e-10, a reaction across the load of a cantilever;
+the reaction along that load, which balances it, was itself off by 8e-10 of it."""
 
 PACKAGES = (
     *("omphys", "omphys-battery", "omphys-bio", "omphys-chemistry", "omphys-cosim"),
@@ -726,6 +730,43 @@ def _groups(numbers: Numbers) -> dict[str, float]:
     return sizes
 
 
+_NAME = re.compile(r"(field|boundary|probe|mode|history)\.(.+)\.([^.]+)")
+_COMPONENT = re.compile(r"(reaction_force|force|effective_mass)_[xyzr]")
+
+
+def _quantity(name: str) -> tuple[str, str, str] | None:
+    """Return the kind, the place and the quantity of a number, one for the axes of a vector."""
+    found = _NAME.fullmatch(name.partition(" [")[0])
+    if found is None:
+        return None
+    vector = _COMPONENT.fullmatch(found[3])
+    return found[1], found[2], vector[1] if vector else found[3]
+
+
+def zeros(numbers: Numbers) -> set[str]:
+    """Return the numbers that are zero but for rounding, next to the natural size of each.
+
+    That size is the largest of the same quantity, in the same unit, in the same step of the same
+    physics: over the boundaries, the probes, the modes, the axes of a vector and the whole field.
+    A series is of every step of its physics. Where all of them are as small, as the reactions of
+    a body that nothing loads, the result does not say the size and no number counts as zero.
+    """
+    sizes: dict[tuple[str, str, str], float] = defaultdict(float)
+    known = {name: found for name in numbers if (found := _quantity(name))}
+    for name, (kind, place, quantity) in known.items():
+        value, unit = numbers[name][:2]
+        parts = place.split(".")  # a study, a step and a physics; the two names in a series
+        for where in {place} if kind == "history" else {place, f"{parts[0]}_{parts[-1]}"}:
+            key = where, quantity, unit
+            sizes[key] = max(sizes[key], abs(value or 0.0))
+    return {
+        name
+        for name, (_, place, quantity) in known.items()
+        if (value := numbers[name][0]) is not None
+        and abs(value) <= ROUNDING * sizes[place, quantity, numbers[name][1]]
+    }
+
+
 def largest_difference(old: Mapping[str, Any], new: Mapping[str, Any]) -> tuple[float, str]:
     """Return the largest difference, as a part of the size of its quantity, and its number."""
     scales = _groups(old["numbers"])
@@ -768,6 +809,7 @@ def compare_records(
         return [Difference(case, what, reason=_reason(changes, case, "mesh"))]
     found = []
     scales = _groups(old["numbers"])
+    nothing = zeros(old["numbers"]) & zeros(new["numbers"])
     for name in sorted(old["numbers"].keys() | new["numbers"].keys()):
         before, now = old["numbers"].get(name), new["numbers"].get(name)
         reason = _reason(changes, case, name)
@@ -779,7 +821,7 @@ def compare_records(
         if before[1] != now[1] or (before[0] is None) != (now[0] is None):
             what = f"{name}: {before[:2]} before, {now[:2]} now"
             found.append(Difference(case, what, float("inf"), reason))
-        elif before[0] is not None:
+        elif before[0] is not None and name not in nothing:
             noise = max([*before[2:], *now[2:]], default=0.0)
             accepted = max(relative * scales[name.partition(" [")[0]], NOISE_FACTOR * noise)
             change = abs(now[0] - before[0])
