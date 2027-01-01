@@ -720,6 +720,13 @@ try {
         Assert-Equal 'Omphys-1.10.0' (Get-CurrentDistribution) 'in use'
         Assert-Equal 0 (Invoke-Uninstall -Yes $true -Only '1.9.0') 'one that is not in use'
         Assert-Equal 'Omphys-1.10.0' (Get-CurrentDistribution) 'the same in use'
+        # One that somebody made by hand, and chose, stays in use.
+        $script:FakeDistributions['Omphys-teses'] = New-FakeDistribution '1.0'
+        $script:FakeDistributions['Omphys-1.8.0'] = New-FakeDistribution '1.8.0' $true
+        Write-EngineRecord -Name 'Omphys-1.8.0' -EngineVersion '1.8.0' -State 'ready'
+        Set-FakeEngineFile 'Omphys-teses'
+        Assert-Equal 0 (Invoke-Uninstall -Yes $true -Only '1.8.0') 'beside one made by hand'
+        Assert-Equal 'Omphys-teses' (Get-CurrentDistribution) 'the one made by hand, in use'
         # One that cannot write its engine file is not used, and the file of nothing goes.
         Set-FakeEngineFile 'Omphys-2.0.0rc1'
         $script:FakeFailing['*engine-file write*'] = 1

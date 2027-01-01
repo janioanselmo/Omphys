@@ -1083,11 +1083,12 @@ function Restore-EngineFile {
     <#
     After the engine in use was removed: use the newest final version among those that stay, if
     there is one. Who removes a candidate goes on with the version that was beside it.
+    $Distributions are all that stay: the one in use may be one that this script did not install.
     #>
-    param($Engines)
+    param($Engines, [string[]]$Distributions)
     $current = Get-CurrentDistribution
-    if ($current -notmatch '^Omphys($|-)' -or @($Engines | ForEach-Object { $_.Name }) -contains $current) { return }
-    $next = $Engines | Where-Object { $_.State -eq 'ready' -and $_.Version -match '^\d+\.\d+\.\d+$' } |
+    if ($current -notmatch '^Omphys($|-)' -or $Distributions -contains $current) { return }
+    $next = $Engines | Where-Object { $Distributions -contains $_.Name } | Where-Object { $_.State -eq 'ready' -and $_.Version -match '^\d+\.\d+\.\d+$' } |
         Sort-Object { [version]$_.Version } -Descending | Select-Object -First 1
     if ($null -eq $next) { return }
     Write-Step "Using '$($next.Name)' from now on"
@@ -1116,7 +1117,7 @@ function Invoke-Uninstall {
     if ($Only) { $engines = @($engines | Where-Object { $_.Version -eq ($Only.Trim() -replace '^[vV]', '') }) }
     if ($engines.Count -eq 0) {
         Write-Info 'No such engine is installed.'
-        if ($Only) { Restore-EngineFile $all }
+        if ($Only) { Restore-EngineFile $all $names }
         Remove-EngineFile $names
         return $script:Exit.Ok
     }
@@ -1131,8 +1132,9 @@ function Invoke-Uninstall {
         if (-not $removed) { $kept += $engine.Name }
     }
     $gone = @($engines | ForEach-Object { $_.Name } | Where-Object { $kept -notcontains $_ })
-    if ($Only) { Restore-EngineFile @($all | Where-Object { $gone -notcontains $_.Name }) }
-    Remove-EngineFile @($names | Where-Object { $gone -notcontains $_ })
+    $stay = @($names | Where-Object { $gone -notcontains $_ })
+    if ($Only) { Restore-EngineFile $all $stay }
+    Remove-EngineFile $stay
     if ($kept.Count -gt 0) {
         Write-Fail "not removed: $($kept -join ', ')"
         return $script:Exit.UninstallError
