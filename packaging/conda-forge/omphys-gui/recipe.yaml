@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_gui-${{ version }}.tar.gz
-  sha256: 2b0559d368fe9251a8b5c279635e6fa3824feb05bd1c8745337c8c2c4e83547d
+  sha256: f84f2adba648d0c7f6f014ef0b776b46e96c5941bb43cf4a624e03182099c004
 
 build:
   noarch: python
