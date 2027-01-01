@@ -10,6 +10,7 @@ import pytest
 from omphys.application.dto.migration import (
     CORE_CHAIN,
     CORE_SCHEMA_VERSION,
+    MATERIAL_CHAIN,
     MigrationChain,
     MigrationError,
     Migrator,
@@ -41,16 +42,6 @@ RENAME = Migrator(
     ),
 )
 DROP = Migrator("demo", 2, "drop legacy", _drop_legacy, examples=(({"legacy": 1}, {}),))
-
-
-def test_core_is_at_version_one_with_no_migrator() -> None:
-    assert CORE_SCHEMA_VERSION == 1
-    assert CORE_CHAIN.migrators == ()
-    doc: dict[str, Any] = {"schema_version": 1, "name": "m"}
-    result = CORE_CHAIN.upgrade(doc)
-    assert not result.migrated
-    assert result.notes == ()
-    assert doc == {"schema_version": 1, "name": "m"}
 
 
 def test_chain_runs_each_step_in_order_and_sets_the_version() -> None:
@@ -104,7 +95,7 @@ def test_bad_version_is_refused(version: object) -> None:
 
 def test_newer_version_is_refused() -> None:
     with pytest.raises(MigrationError, match="newer Omphys"):
-        CORE_CHAIN.upgrade({"schema_version": 2})
+        CORE_CHAIN.upgrade({"schema_version": CORE_SCHEMA_VERSION + 1})
 
 
 @pytest.mark.parametrize(
@@ -147,5 +138,9 @@ def test_check_examples_reports_a_wrong_example_and_a_missing_one() -> None:
 
 
 def test_every_core_migrator_has_passing_examples() -> None:
-    failures = [line for m in CORE_CHAIN.migrators for line in check_examples(m)]
+    failures = [
+        line
+        for m in (*CORE_CHAIN.migrators, *MATERIAL_CHAIN.migrators)
+        for line in check_examples(m)
+    ]
     assert failures == []

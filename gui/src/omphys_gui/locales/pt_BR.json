@@ -1986,6 +1986,8 @@
   "Probe at {0}": "Sonda em {0}",
   "Probe added. Run the model to have its values.": "Sonda adicionada. Rode o modelo para ter os valores dela.",
   "The model has a probe there already.": "O modelo já tem uma sonda nesse ponto.",
+  "Saving keeps the file as it was in {0}.": "Ao salvar, o arquivo como estava fica em {0}.",
+  "This model is of an earlier version of Omphys. It is now in the present format, with the same results, and is not saved yet.": "Este modelo é de uma versão anterior do Omphys. Já está no formato atual, com os mesmos resultados, e ainda não foi salvo.",
   "These results are of the model {0}: open it to keep the probe.": "Estes resultados são do modelo {0}: abra-o para guardar a sonda.",
   "One equal value every {0:.4g}{1}.": "Um valor a cada {0:.4g}{1}.",
   "{0} (magnitude)": "{0} (módulo)",

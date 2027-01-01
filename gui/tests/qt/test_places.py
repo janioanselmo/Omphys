@@ -153,7 +153,7 @@ def test_the_last_models_are_in_the_file_menu(window: MainWindow, tmp_path: Path
     assert first is not None
     other = tmp_path / "other" / "fins & tube.yaml"
     other.parent.mkdir()
-    other.write_text("schema_version: 1\nname: fins & tube\n", encoding="utf-8")
+    other.write_text("schema_version: 2\nname: fins & tube\n", encoding="utf-8")
     assert window.open_file(other)
     file_menu = window.recent_menu.parentWidget()
     assert isinstance(file_menu, QMenu)
@@ -324,7 +324,7 @@ def test_the_copy_that_a_run_keeps_serves_where_the_file_is_gone(tmp_path: Path)
     file = folder / "manifest.json"
     manifest = json.loads(file.read_text(encoding="utf-8"))
     assert model_of(open_results(folder)) is None
-    kept = {"schema_version": 1, "name": "heated_plate", "mesh": {"max_size": "1 mm"}}
+    kept = {"schema_version": 2, "name": "heated_plate", "mesh": {"max_size": "1 mm"}}
     manifest["model"]["content"] = kept
     file.write_text(json.dumps(manifest), encoding="utf-8")
     document = model_of(open_results(folder))
@@ -343,7 +343,7 @@ def test_the_lines_of_the_mesh_are_of_its_step_alone(window: MainWindow) -> None
 # ------------------------------------------------------------------ the material of the library
 STEEL, COPPER = "metals/carbon_steel_aisi_1020", "metals/copper"
 BEAM = f"""\
-schema_version: 1
+schema_version: 2
 name: beam
 geometry:
   space: 2d

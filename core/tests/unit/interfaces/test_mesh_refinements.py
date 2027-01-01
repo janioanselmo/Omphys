@@ -11,7 +11,7 @@ from omphys.infrastructure.gmsh.meshfile import GmshMeshFileReader
 from omphys.interfaces.api import validate_text
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: plate
 geometry:
   space: 2d

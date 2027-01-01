@@ -114,7 +114,7 @@ class FakeSource(BaseModel):
 
 def _model(**physics: Any) -> dict[str, Any]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "m",
         "geometry": {"space": "2d", "regions": "lit", "boundaries": ["edge"]},
         "physics": {"g": {"type": "glow", **physics}},

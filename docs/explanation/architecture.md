@@ -295,7 +295,7 @@ omphys/
 └── .github/{workflows,ISSUE_TEMPLATE}
 ```
 
-### Exemplo de modelo YAML (`schema_version: 1`)
+### Exemplo de modelo YAML (`schema_version: 2`)
 
 O formato está em [Model file](../reference/model-file.md) e é validado por
 `omphys validate`. Exemplo pretendido para a fase 3, com os módulos `heat`,
@@ -305,7 +305,7 @@ acoplamento `joule_heating` (escritos abaixo na sintaxe atual); `bioheat` e `the
 planejados:
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: ablacao-rf-figado
 geometry:
   space: 3d

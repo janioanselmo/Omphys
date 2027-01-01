@@ -2,7 +2,7 @@
 # Run it with:  omphys run examples/thermal/reentrant_corner/model.yaml
 # The exact temperature (README.md) has an unbounded gradient at the corner; it is given on the
 # outer sides, and the two faces of the notch are at 300 K.
-schema_version: 1
+schema_version: 2
 name: reentrant_corner
 description: L-shaped plate, 100 K at 1 m from the notch, cells from 0.1 m down to 1 mm at the corner.
 

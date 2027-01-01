@@ -9,7 +9,7 @@ from omphys_gui.model.document import NEW_MODEL, DocumentError, ModelDocument
 
 COMMENTED = """\
 # A slab of steel.
-schema_version: 1
+schema_version: 2
 name: slab   # the name in the results
 geometry:
   space: 1d
@@ -239,4 +239,38 @@ def test_removing_the_last_key_of_a_block_keeps_what_comes_after_it() -> None:
     document = ModelDocument(text)
     document.set_value(("a", "d"), "x")
     document.remove(("a", "d"))
+    assert document.text == text
+
+
+OLD = COMMENTED.replace("schema_version: 2", "schema_version: 1").replace(
+    "type: heat_transfer", "type: solid_mechanics  # elastic"
+)
+
+
+def test_a_model_of_an_earlier_version_is_brought_to_the_present(tmp_path: Path) -> None:
+    file = tmp_path / "slab.yaml"
+    file.write_text(OLD, encoding="utf-8", newline="")
+    document = ModelDocument.open(file)
+    notes = document.update()
+    assert "physics.heat: it has no element degree, and is now written with 1" in notes
+    assert document.value(("schema_version",)) == 2
+    assert document.value(("physics", "heat", "discretization", "degree")) == 1
+    assert "# the name in the results" in document.text and "# elastic" in document.text
+    assert document.modified
+    assert file.read_text(encoding="utf-8") == OLD  # until it is saved
+    document.save()
+    backup = tmp_path / "slab.yaml.bak"
+    assert backup.read_text(encoding="utf-8") == OLD
+    assert ModelDocument.open(file).update() == ()
+    file.write_text(OLD.replace("slab ", "other "), encoding="utf-8", newline="")
+    again = ModelDocument.open(file)
+    assert again.update()
+    again.save()
+    assert backup.read_text(encoding="utf-8") == OLD  # the first one stays
+
+
+@pytest.mark.parametrize("text", ["a: [", "name: x\n", "schema_version: 9\n", NEW_MODEL])
+def test_what_cannot_or_need_not_be_brought_stays(text: str) -> None:
+    document = ModelDocument(text)
+    assert document.update() == ()
     assert document.text == text

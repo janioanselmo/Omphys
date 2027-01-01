@@ -54,7 +54,7 @@ $\sigma \approx 5.65\times10^{7}$ S/m and $T \approx 307.1$ K: a rise of
 ## 1. Read the model
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: joule_wire
 description: Copper wire, 2 mm in diameter and 10 cm long, 10 mV between its ends.
 

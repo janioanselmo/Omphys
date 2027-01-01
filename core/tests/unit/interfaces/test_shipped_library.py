@@ -25,7 +25,7 @@ references:
 """
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: wire
 geometry: {space: 1d, regions: [wire], boundaries: [left, right]}
 materials:

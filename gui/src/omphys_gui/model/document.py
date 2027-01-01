@@ -35,7 +35,7 @@ KeyPath = tuple[str | int, ...]
 
 
 NEW_MODEL = """\
-schema_version: 1
+schema_version: 2
 name: untitled
 description: ''
 
@@ -149,6 +149,7 @@ class ModelDocument:
         self.path = path
         self._saved_text = text if path is not None else ""
         self._offered = NEW_MODEL
+        self._older = b""
         self._text = ""
         self._data: Any = None
         self._problem: SyntaxProblem | None = None
@@ -228,10 +229,37 @@ class ModelDocument:
                     line
                 )
             ) from error
+        if self._older and self.path is not None and target == self.path:
+            backup = target.with_name(f"{target.name}.bak")
+            if not backup.exists():
+                write_whole(backup, self._older)
         write_whole(target, content)
+        self._older = b""
         self.path = target
         self._saved_text = self._text
         return target
+
+    def update(self) -> tuple[str, ...]:
+        """Bring a model of an earlier version of Omphys to the present format (ADR 0091).
+
+        The results stay the same. Its file changes only when the model is saved, and is then
+        kept as ``<name>.bak``, unless there is one.
+
+        Returns
+        -------
+        tuple of str
+            What was written in another way, in English; empty for a model of this version, or
+            one that cannot be brought, which its check then tells.
+        """
+        from omphys.interfaces.api import migrate_text
+
+        report = migrate_text(self._text)
+        if not report.ok or not report.needed:
+            return ()
+        if self.path is not None:
+            self._older = self._saved_text.encode("utf-8")
+        self.set_text(report.after)
+        return tuple(note for result in report.results for note in result.notes)
 
     @property
     def modified(self) -> bool:

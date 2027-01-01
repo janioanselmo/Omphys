@@ -20,7 +20,7 @@ from omphys.interfaces import api
 from omphys.interfaces.cli.main import app
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: part
 geometry:
   space: {space}

@@ -18,7 +18,7 @@ from omphys_gui.qt import main_window
 from omphys_gui.qt.main_window import MainWindow
 
 TWO_PARTS = """\
-schema_version: 1
+schema_version: 2
 name: parts
 geometry:
   space: 2d

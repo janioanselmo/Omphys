@@ -3,7 +3,7 @@
 # The solution is known as a series (see README.md): after 10 minutes the front face is at
 # 343.15 K (70 degC) and the back face lags behind it by beta L^2 / (2 alpha) = 4.444 K,
 # at 338.706 K.
-schema_version: 1
+schema_version: 2
 name: ramped_wall
 description: Steel wall 2 cm thick, front face ramped from 20 degC at 5 K/min, back face insulated.
 

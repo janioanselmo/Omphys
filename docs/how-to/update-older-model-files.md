@@ -2,13 +2,35 @@
 
 Every model and material file says the version of the format it was written for
 (`schema_version`). The version rises only when a change would break existing files
-([ADR 0056](../adr/0056-model-schema-versions-and-migration.md)). **Only version 1 exists
-today**: every file is current and there is nothing to update.
+([ADR 0056](../adr/0056-model-schema-versions-and-migration.md)). Model files are at version 2, since
+Omphys 2.0; material files are still at version 1.
 
-When a new version comes, older files keep working: they are read as the new version, in
-memory, and `omphys validate` and `omphys run` warn and name the command that updates them.
-`omphys run --strict` refuses them instead, so that a run never depends on a migration;
+Older files keep working, **with the same results**: they are read as the present version, in
+memory, and `omphys validate` and `omphys run` warn, say what was read and name the command that
+updates them. `omphys run --strict` refuses them instead, so that a run never depends on a migration;
 `manifest.json` records the version read and the one used (`model.schema_version`).
+
+## What changed in version 2
+
+| In a file | Version 1 (Omphys 1.x) | Version 2 | What `omphys migrate` writes |
+| --- | --- | --- | --- |
+| A solid without `discretization.degree` | degree 1, too stiff where it bends | degree 2 | `discretization: {degree: 1}` |
+| An angle without a unit (`orientation`, and `rotation` of periodic sides) | read in radians | refused | `45 rad` for `45` |
+| The same, from the parameters: `$tilt`, `$(2*pi/n)` | read in radians | refused | `{expression: tilt}`, `{expression: 2*pi/n}` |
+
+The migration writes what the file meant, not what it may have wanted to say. After it, look at two things:
+
+- `45 rad` where you meant `45 deg`: the result was wrong before too. Correct the unit.
+- `discretization: {degree: 1}` in a body that bends: take it out, or write 2, for a better result, and expect
+  other numbers.
+
+Do not change `schema_version` by hand: that gives an old file the new defaults. A file written for
+version 2 is not read by Omphys 1.x.
+
+The window brings an older model to the present version when it opens it, and says so in its log; the
+file changes only when you save, or run, and is then kept as it was in `model.yaml.bak`.
+
+## Update the files
 
 To see what would change, and then to change it:
 

@@ -2,7 +2,7 @@
 # Run it with:  omphys run examples/solid/cantilever_modes/model.yaml
 # Euler-Bernoulli gives 40.77 Hz for the first two (equal) bending modes and
 # 255.5 Hz for the second pair (see README.md); P2 elements avoid shear locking.
-schema_version: 1
+schema_version: 2
 name: cantilever_modes
 description: Steel cantilever, 1 m x 50 mm x 50 mm, clamped; its first six natural modes.
 

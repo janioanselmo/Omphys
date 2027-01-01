@@ -127,6 +127,9 @@ ANALYSIS_TYPES = ("Stationary", "Transient", "Eigenfrequency")
 TIME_SCHEMES = {"Backward Euler": "backward_euler", "Crank-Nicolson": "crank_nicolson"}
 """Values of the solver object's ``TimeScheme`` and the Omphys scheme of each."""
 
+MODEL_SCHEMA_VERSION = 2
+"""The version of the model files written: Omphys 2.0 and later read it (ADR 0091)."""
+
 DEGREES = (1, 2, 3)
 """Element degrees Omphys offers for heat transfer and electric currents (ADR 0017)."""
 
@@ -410,12 +413,13 @@ class _Translator:
             if region.material is not None
         }
         degree = self.degree()
-        if degree != 1:
-            for document in physics.values():
+        for document in physics.values():
+            # 1 is the degree of every physics here but the solid, which has 2 by itself.
+            if degree != 1 or str(document.get("type", "")).startswith("solid_mechanics"):
                 document["discretization"] = {"degree": degree}
         study: dict[str, Any] = {"steps": [self.step()]}
         model: dict[str, Any] = {
-            "schema_version": 1,
+            "schema_version": MODEL_SCHEMA_VERSION,
             "name": identifier(self.name),
             "description": self.description(),
             "geometry": self.geometry(),
@@ -1011,7 +1015,7 @@ class _Translator:
                 f"MaterialModel {INCOMPRESSIBLE_MODEL} needs the mixed formulation: set the "
                 "solver's Formulation to mixed and its ElementDegree to 2."
             )
-        elif mixed and discretization.get("degree", 1) != 2:
+        elif mixed and discretization.get("degree", 2) != 2:
             self.errors.append(
                 "Formulation mixed is solved with elements of degree 2: set the solver's "
                 "ElementDegree to 2."

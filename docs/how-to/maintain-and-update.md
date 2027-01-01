@@ -75,9 +75,11 @@ A change that existing files survive needs nothing here. For one that breaks the
    `rename_key`, which keeps their place and comments.
 2. In `omphys.application.dto.schema`, change the shape and the `Literal` of `schema_version`.
 3. Keep a file of the old version under `core/tests/` as a fixture that must still be read, and
-   run `omphys migrate --no-backup` on `examples/` (and `data/materials/`).
+   run `omphys migrate --no-backup` on `examples/` (and `data/materials/`). Change too what writes
+   models: the window (`NEW_MODEL`, the assistant, `nodes.py`) and the FreeCAD add-on.
 
-`core/tests/unit/interfaces/test_cli_migrate.py` does this with a version 2 that exists only there.
+`core/tests/unit/interfaces/test_cli_migrate.py` does this with a next version that exists only there, and
+`test_schema_2.py` has the real step to version 2 ([ADR 0091](../adr/0091-schema-version-2.md)).
 
 ## Security findings
 

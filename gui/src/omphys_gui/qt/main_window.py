@@ -1049,6 +1049,7 @@ class MainWindow(QMainWindow):
 
     def set_document(self, document: ModelDocument) -> None:
         """Show another model (and no longer the results of the one before)."""
+        self._update_format(document)
         self._document = document
         self._say_ready("")
         self._its_model = None
@@ -1067,6 +1068,23 @@ class MainWindow(QMainWindow):
         self.builder.hide_shapes(())
         self._show_document()
         self.leave_start()
+
+    def _update_format(self, document: ModelDocument) -> None:
+        """Bring a model of an earlier version to the present format, and say so."""
+        notes = document.update()
+        if not notes:
+            return
+        said = self.tr(
+            "This model is of an earlier version of Omphys. It is now in the present format, "
+            "with the same results, and is not saved yet."
+        )
+        if document.path is not None:
+            said += " " + self.tr("Saving keeps the file as it was in {0}.").format(
+                f"{document.path.name}.bak"
+            )
+        self.log.write(said)
+        for note in notes:
+            self.log.write(f"  {in_language(note)}")
 
     # ------------------------------------------------------------------ dialogs
     def ask_open_path(self) -> Path | None:

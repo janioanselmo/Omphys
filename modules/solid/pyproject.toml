@@ -47,6 +47,10 @@ solid_mechanics_plane_stress = "omphys_solid.domain.solid_mechanics:SOLID_MECHAN
 solid_mechanics = "omphys_solid.infrastructure.fenicsx:SOLID_FENICSX"
 solid_mechanics_plane_stress = "omphys_solid.infrastructure.fenicsx:SOLID_PLANE_STRESS_FENICSX"
 
+# What changed in the blocks of this module in the model files (ADR 0056).
+[project.entry-points."omphys.migrations"]
+solid = "omphys_solid.migrations:MIGRATORS"
+
 [project.urls]
 Homepage = "https://github.com/janioanselmo/Omphys"
 Documentation = "https://janioanselmo.github.io/Omphys/"

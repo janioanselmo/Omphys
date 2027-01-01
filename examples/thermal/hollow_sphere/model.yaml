@@ -3,7 +3,7 @@
 # The solution is the radial one (see README.md): 333.33 K at r = 1.5 cm (probe mid_wall)
 # and 251.3 W from the cavity to the outer surface; this 2 mm mesh gives 333.0 K and
 # 249.5 W (the flat facets of the spheres).
-schema_version: 1
+schema_version: 2
 name: hollow_sphere
 description: Steel shell between r = 1 cm (400 K) and r = 2 cm (300 K), from a difference of spheres.
 

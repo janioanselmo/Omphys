@@ -5,7 +5,7 @@
 #   python examples/bio/rf_ablation/make_step.py
 #   omphys run examples/bio/rf_ablation/model.yaml
 # README.md explains the model, the sources of every value and what to read in the results.
-schema_version: 1
+schema_version: 2
 name: rf_ablation
 description: Liver around a 17 G needle with a 10 mm active tip at 22 V (RMS) for 120 s.
 

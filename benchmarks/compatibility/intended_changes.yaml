@@ -264,3 +264,10 @@ changes:
       In a `$(...)`, an angle added to a number without a unit, or converted by hand, is refused.
       A `feature_angle` given by a calculation in degrees is no longer read as radians.
     source: "changelog, not released"
+  - id: degree_of_a_solid
+    version: next
+    change: >-
+      In a model file of version 2 a solid without `discretization.degree` has elements of
+      degree 2, and an angle without a unit is refused. Files of version 1 give what they gave:
+      degree 1, and radians.
+    source: "ADR 0091"

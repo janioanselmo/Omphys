@@ -6,7 +6,6 @@ sees all of them at once, each pointing to a field (RNF-11).
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
@@ -50,7 +49,6 @@ from omphys.application.dto.schema import (
     RayleighDoc,
     ReferenceDoc,
     RegionIntegralDoc,
-    RotationDoc,
     SolverDoc,
     SourceDoc,
     StateVariableDoc,
@@ -412,7 +410,12 @@ def to_property_model(doc: PropertyDoc) -> PropertyModel:
             _scalar_model(v if isinstance(v, PrincipalValueDoc) else PrincipalValueDoc(value=v))
             for v in doc.principal
         )
-        orientation = Identity() if doc.orientation is None else to_orientation(doc.orientation)
+        try:
+            orientation = (
+                Identity() if doc.orientation is None else to_orientation(doc.orientation)
+            )
+        except SettingsError as error:  # an angle: the path is that of the property
+            raise SettingsError(str(error), ("orientation", *error.path)) from error
         return PrincipalModel(values, orientation)
     return _scalar_model(doc)
 
@@ -453,7 +456,7 @@ def to_orientation(doc: OrientationDoc) -> Orientation:
         have three items, or constant axes are zero or not orthogonal.
     """
     if doc.angle is not None:
-        return Angle2D(_angle(doc.angle))
+        return Angle2D(_angle(doc.angle, ("angle",)))
     if doc.axes is not None:
         return Axes3D(
             tuple(_component(c) for c in doc.axes.e1),
@@ -463,43 +466,48 @@ def to_orientation(doc: OrientationDoc) -> Orientation:
     if len(angles) != 3:
         msg = f"'angles' needs three angles [alpha, beta, gamma] (Z-Y'-X''), got {len(angles)}"
         raise InvariantViolationError(msg)
-    alpha, beta, gamma = (_angle(a) for a in angles)
+    alpha, beta, gamma = (_angle(a, ("angles", i)) for i, a in enumerate(angles))
     return EulerZYX(alpha, beta, gamma)
 
 
-def _angle(value: QuantityText | ExpressionDoc) -> Quantity | Expression:
-    """Read an angle: a quantity (``"30 deg"``; a bare number is in rad) or an expression."""
+def _angle(value: QuantityText | ExpressionDoc, path: Location) -> Quantity | Expression:
+    """Read an angle, at ``path`` of its block: a quantity (``"30 deg"``) or an expression, in rad.
+
+    Raises
+    ------
+    SettingsError
+        If it is a number without a unit (ADR 0091).
+    """
     if isinstance(value, ExpressionDoc):
         text = value.expression
-    elif isinstance(value, str):
-        try:
-            return Quantity.parse(value)
-        except DomainError:
-            text = value
     else:
-        return quantity(value)
+        try:
+            angle = quantity(value)
+        except DomainError:
+            if not isinstance(value, str):
+                raise
+            text = value
+        else:
+            if angle.is_dimensionless:
+                number = f"{angle.si_value:g}"
+                msg = (
+                    f"{number} has no unit: an angle needs one, as in {number} deg or {number} "
+                    "rad; one calculated in radians is an expression, {expression: 2*pi/6}"
+                )
+                raise SettingsError(msg, path)
+            return angle
     expression = Expression.parse(text)
     folded = constant_value(expression)
     return expression if folded is None else Quantity.dimensionless(folded)
 
 
-def _bare_number(value: Any) -> float | None:
-    """Return a value written as a number alone; ``None`` for one with a unit or an expression."""
-    if isinstance(value, bool) or not isinstance(value, str | int | float):
-        return None
-    try:
-        number = float(value)
-    except ValueError:
-        return None
-    return number if math.isfinite(number) else None
-
-
-def _like_degrees(number: float) -> bool:
-    """Whether an angle without a unit is more likely in degrees than in the radians it is read in.
-
-    More than a turn, or a whole number: nobody writes 5 rad, and 0.785398 is an eighth of a turn.
-    """
-    return number != 0 and (abs(number) > math.tau or number == int(number))
+def _constant_angle(value: QuantityText | ExpressionDoc) -> Quantity:
+    """Read an angle that is the same everywhere, as that of a rotation."""
+    angle = _angle(value, ("angle",))
+    if isinstance(angle, Expression):
+        msg = f"the angle must be a constant, such as '30 deg', got {angle}"
+        raise SettingsError(msg, ("angle",))
+    return angle
 
 
 def _component(value: float | str) -> float | Expression:
@@ -1030,10 +1038,6 @@ class _Converter:
             if doc.orientation is None
             else self.attempt((*where, "orientation"), to_orientation, doc.orientation)
         )
-        self.bare_angles((*where, "orientation"), doc.orientation)
-        for name, value in doc.properties.items():
-            if isinstance(value, PropertyDoc):
-                self.bare_angles((*where, "properties", name, "orientation"), value.orientation)
         if any(item is None for item in [*props, *refs]) or (
             doc.orientation is not None and orientation is None
         ):
@@ -1066,22 +1070,6 @@ class _Converter:
             )
 
         return self.attempt(where, build)
-
-    def bare_angles(self, where: Location, doc: OrientationDoc | RotationDoc | None) -> None:
-        """Warn of an angle without a unit that was most likely meant in degrees."""
-        if doc is None:
-            return
-        given: list[tuple[Location, Any]] = [((*where, "angle"), doc.angle)]
-        if isinstance(doc, OrientationDoc):
-            given += [((*where, "angles", i), a) for i, a in enumerate(doc.angles or [])]
-        for place, value in given:
-            if (number := _bare_number(value)) is not None and _like_degrees(number):
-                message = (
-                    f"{number:g} has no unit and is read as {number:g} rad "
-                    f"({math.degrees(number):.6g} deg); write {number:g} deg if that is what "
-                    f"you mean, or {number:g} rad"
-                )
-                self.warnings.append(Problem(message, place))
 
     def with_parameters(
         self,
@@ -1617,11 +1605,10 @@ class _Converter:
         else:
             rotation = doc.rotation
             assert rotation is not None  # the schema asks for one of the two
-            self.bare_angles((*where, "rotation"), rotation)
             transform = self.attempt(
                 (*where, "rotation"),
                 lambda: Rotation(
-                    quantity(rotation.angle),
+                    _constant_angle(rotation.angle),
                     tuple(_constraint_length(v) for v in rotation.center),
                     None if rotation.axis is None else tuple(rotation.axis),
                 ),

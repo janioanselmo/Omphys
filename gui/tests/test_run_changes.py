@@ -16,7 +16,7 @@ from omphys_gui.model.schema import SchemaIndex
 ARROW = "\N{RIGHTWARDS ARROW}"
 INSIDE = "\N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK}"
 SINK = """\
-schema_version: 1
+schema_version: 2
 name: sink
 parameters:
   height: 25 mm   # of a fin
@@ -190,3 +190,19 @@ def test_a_text_that_is_not_a_model_any_more_is_not_an_error(
     before = write(tmp_path / "a", "- a list\n- : [")
     now = write(tmp_path / "b", SINK)
     assert not changes_between(before, now, index).known
+
+
+def test_a_run_of_an_earlier_version_is_read_as_the_present_one(
+    tmp_path: Path, index: SchemaIndex
+) -> None:
+    """The degree that the format now writes in a solid is no change of the model."""
+    old = (
+        "schema_version: 1\nname: sink\nparameters: {load: 1 kN}\n"
+        "physics: {beam: {type: solid_mechanics}}\n"
+    )
+    new = old.replace("version: 1", "version: 2").replace(
+        "solid_mechanics", "solid_mechanics, discretization: {degree: 1}"
+    )
+    runs = [write(tmp_path / "old", old), write(tmp_path / "new", new.replace("1 kN", "2 kN"))]
+    [change] = changes_between(*runs, index).all
+    assert "load" in change.text

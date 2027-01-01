@@ -2,7 +2,7 @@
 # The geometry is a STEP file with two named solids (make it with make_step.py).
 # See what is inside:  omphys cad examples/thermal/layered_plate/layers.step
 # Run it with:         omphys run examples/thermal/layered_plate/model.yaml   (needs the FEM engine)
-schema_version: 1
+schema_version: 2
 name: layered_plate
 description: Two-layer plate from a STEP file; regions from CAD solid names, boundaries by plane.
 

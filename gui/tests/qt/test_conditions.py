@@ -19,7 +19,7 @@ from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.view3d.canvas import Canvas
 
 PLATE = """
-schema_version: 1
+schema_version: 2
 name: plate
 geometry:
   space: 2d

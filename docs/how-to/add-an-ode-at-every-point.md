@@ -11,7 +11,7 @@ A resin slab 1 cm thick is held at 150 °C on one face; the degree of cure `cure
 follows an Arrhenius rate of the local temperature:
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: curing_slab
 description: A resin slab heated on one face; the degree of cure follows an Arrhenius rate.
 

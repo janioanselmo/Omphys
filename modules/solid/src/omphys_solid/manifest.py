@@ -9,5 +9,6 @@ MANIFEST = ModuleManifest(
     core_compatibility=">=1.6.3,<2",
     summary="Solid mechanics: linear elasticity and hyperelasticity, static, dynamic, modes",
     physics=("solid_mechanics", "solid_mechanics_plane_stress"),
+    schema_version=2,
     locales="omphys_solid:locales",
 )

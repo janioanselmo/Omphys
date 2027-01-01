@@ -1,4 +1,4 @@
-"""Use case: rewrite a model or material file in the current schema version (ADR 0056 §4)."""
+"""Use cases: rewrite a model or material file in the current schema version (ADR 0056 §4)."""
 
 from __future__ import annotations
 
@@ -71,6 +71,56 @@ class MigrationReport:
         return any(result.migrated for result in self.results)
 
 
+def migrate_text(
+    before: str,
+    origin: str,
+    *,
+    parser: DocumentParser,
+    rewriter: DocumentRewriter,
+    migrations: SchemaMigrations,
+) -> MigrationReport:
+    """Migrate the text of a file, keeping its comments; the model in it is not checked.
+
+    Parameters
+    ----------
+    before : str
+        The text.
+    origin : str
+        What to call it in the problems.
+    parser : DocumentParser
+        Parses a text without migrating it.
+    rewriter : DocumentRewriter
+        Changes a text, keeping its comments.
+    migrations : SchemaMigrations
+        The chains.
+    """
+    report = MigrationReport(origin, before=before, after=before)
+    try:
+        document = parser.parse(before, origin)
+        data = document.data
+        if not isinstance(data, dict) or not is_version(data.get(VERSION_KEY)):
+            message = f"not a model or material file: it needs {VERSION_KEY}, an integer from 1"
+            raise DocumentError(message, origin)
+        try:
+            report = replace(report, results=migrations.upgrade(data))
+            if not report.needed:
+                return report
+            after = rewriter.rewrite(before, migrations.upgrade)
+        except MigrationError as error:
+            raise migration_problem(error, document) from error
+        report = replace(report, after=after, lost_comments=_lost_comments(before, after))
+        rewritten = parser.parse(after, origin).data
+        if rewritten != data and repr(rewritten) != repr(data):  # .nan differs from itself
+            message = (
+                "the rewritten file would not have the values of the migrated one, so it was "
+                "not written; please report it"
+            )
+            raise DocumentError(message, origin)
+    except DocumentError as error:
+        return _refused(report, error)
+    return report
+
+
 def migrate_file(
     path: Path,
     *,
@@ -114,27 +164,12 @@ def migrate_file(
         if output is not None and output.resolve() == path.resolve():
             raise DocumentError("the output is the input file; leave it out", origin)
         before = store.read(path)
-        report = replace(report, before=before, after=before)
-        document = parser.parse(before, origin)
-        data = document.data
-        if not isinstance(data, dict) or not is_version(data.get(VERSION_KEY)):
-            message = f"not a model or material file: it needs {VERSION_KEY}, an integer from 1"
-            raise DocumentError(message, origin)
-        try:
-            report = replace(report, results=migrations.upgrade(data))
-            if not report.needed:
-                return report
-            after = rewriter.rewrite(before, migrations.upgrade)
-        except MigrationError as error:
-            raise migration_problem(error, document) from error
-        report = replace(report, after=after, lost_comments=_lost_comments(before, after))
-        rewritten = parser.parse(after, origin).data
-        if rewritten != data and repr(rewritten) != repr(data):  # .nan differs from itself
-            message = (
-                "the rewritten file would not have the values of the migrated one, so it was "
-                "not written; please report it"
-            )
-            raise DocumentError(message, origin)
+        report = migrate_text(
+            before, origin, parser=parser, rewriter=rewriter, migrations=migrations
+        )
+        if not report.ok or not report.needed:
+            return report
+        after = report.after
         problems = check(after)
         if problems or not write:
             return replace(report, problems=problems)
@@ -144,9 +179,15 @@ def migrate_file(
             backup = path.with_name(path.name + BACKUP_SUFFIX)
         store.write(target, after, backup)
     except DocumentError as error:
-        problem = Problem(error.message, error.location, error.line, origin, column=error.column)
-        return replace(report, problems=(problem,))
+        return _refused(report, error)
     return replace(report, written=target, backup=backup)
+
+
+def _refused(report: MigrationReport, error: DocumentError) -> MigrationReport:
+    problem = Problem(
+        error.message, error.location, error.line, report.origin, column=error.column
+    )
+    return replace(report, problems=(problem,))
 
 
 def _lost_comments(before: str, after: str) -> tuple[str, ...]:

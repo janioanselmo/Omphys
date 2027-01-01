@@ -20,7 +20,7 @@ from omphys.infrastructure.io.yaml_rewriter import RuamelRewriter
 from omphys.interfaces.api import validate_text
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: {name}
 parameters:
   size: {size}

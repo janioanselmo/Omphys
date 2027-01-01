@@ -16,7 +16,7 @@ from omphys_gui.qt.faces import FacesDialog
 from omphys_gui.qt.main_window import MainWindow
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: square   # two places each: 𝄞
 geometry:
   space: 2d

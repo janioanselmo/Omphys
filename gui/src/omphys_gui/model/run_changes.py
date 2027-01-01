@@ -113,7 +113,7 @@ def changes_between(before: Path, now: Path, index: SchemaIndex | None = None) -
         The schema, for the titles of the fields and of their values.
     """
     manifests = read_manifest(before) or {}, read_manifest(now) or {}
-    contents = [_map(_map(one.get("model")).get("content")) for one in manifests]
+    contents = [_present(_map(_map(one.get("model")).get("content"))) for one in manifests]
     found: list[Change] = []
     known = all(contents)
     runs = zip((before, now), manifests, strict=True)
@@ -135,9 +135,22 @@ def _written(folder: Path, started: str) -> Mapping[str, Any]:
     record = read_record(folder)
     if record is None or not record.text or record.started != started:
         return {}
-    data = ModelDocument(record.text).data
-    # Plain values: those of the document keep how they were written.
-    return _map(json.loads(json.dumps(data, default=str))) if data is not None else {}
+    document = ModelDocument(record.text)
+    document.update()
+    return _plain(document)
+
+
+def _present(model: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Return a model that an earlier version ran as the present one writes it."""
+    if not model:
+        return model
+    document = ModelDocument(json.dumps(model))
+    return _plain(document) if document.update() else model
+
+
+def _plain(document: ModelDocument) -> Mapping[str, Any]:
+    """Return the model in plain values: those of the document keep how they were written."""
+    return _map(json.loads(json.dumps(document.data, default=str)))
 
 
 def _model_changes(

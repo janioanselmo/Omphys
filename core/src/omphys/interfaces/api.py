@@ -41,6 +41,7 @@ from omphys.application.use_cases.list_modules import (
 )
 from omphys.application.use_cases.mesh_quality import MeshQualityReport, inspect_mesh
 from omphys.application.use_cases.migrate_file import MigrationReport, migrate_file
+from omphys.application.use_cases.migrate_file import migrate_text as migrate_text_use_case
 from omphys.application.use_cases.preview_model import PreviewReport, preview_model
 from omphys.application.use_cases.report_run import ReportOutcome, report_run
 from omphys.application.use_cases.run_model import RunReport, run_model
@@ -382,6 +383,34 @@ def migrate(
         write=write,
         output=Path(output) if output is not None else None,
         keep_backup=backup,
+    )
+
+
+def migrate_text(text: str, origin: str = "<text>") -> MigrationReport:
+    """Bring the text of a model or material to the current schema version, writing no file.
+
+    As :func:`migrate`, but what the model says is not checked, so one still being written is
+    brought too.
+
+    Parameters
+    ----------
+    text : str
+        The YAML text.
+    origin : str, optional
+        What to call it in the problems.
+
+    Returns
+    -------
+    MigrationReport
+        ``report.after`` is the new text, the same one when ``report.needed`` is false or there
+        are ``report.problems``.
+    """
+    return migrate_text_use_case(
+        text,
+        origin,
+        parser=YamlDocumentReader(),
+        rewriter=RuamelRewriter(),
+        migrations=schema_migrations(),
     )
 
 

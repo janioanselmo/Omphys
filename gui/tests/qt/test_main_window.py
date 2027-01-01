@@ -35,7 +35,7 @@ def test_opens_an_example_and_fills_the_tree(window: MainWindow, examples: Path)
 def test_yaml_tab_edits_reach_the_tree_after_the_debounce(
     window: MainWindow, qtbot: QtBot
 ) -> None:
-    window.yaml_editor.setPlainText("schema_version: 1\nname: renamed\nphysics: {}\n")
+    window.yaml_editor.setPlainText("schema_version: 2\nname: renamed\nphysics: {}\n")
     assert window.document.value(("name",)) == "renamed"
     # The model node may carry a marker: the model is incomplete.
     qtbot.waitUntil(lambda: window.tree_model.item(0).text().endswith("renamed"), timeout=3000)
@@ -162,7 +162,7 @@ def test_check_shows_the_problems_in_front_of_the_log(qtbot: QtBot) -> None:
     main.show()
     main.log_dock.raise_()
     main.problems_dock.hide()
-    main.yaml_editor.setPlainText("schema_version: 1\nname: bare\n")
+    main.yaml_editor.setPlainText("schema_version: 2\nname: bare\n")
     main.check_action.trigger()
     assert not main.problems_dock.isHidden()
     assert main.document.value(("name",)) == "bare"
@@ -173,7 +173,7 @@ def test_check_shows_the_problems_in_front_of_the_log(qtbot: QtBot) -> None:
 
 def test_a_second_text_of_the_tree_comes_after_the_first(window: MainWindow) -> None:
     """Also with an icon before them."""
-    window.set_document(ModelDocument("schema_version: 1\nphysics: {wall: {type: heat}}\n"))
+    window.set_document(ModelDocument("schema_version: 2\nphysics: {wall: {type: heat}}\n"))
     window.select_path(("physics", "wall"))
     index = window.tree.currentIndex()
     delegate, plain = window.tree.itemDelegate(), QStyledItemDelegate()
@@ -211,3 +211,22 @@ def test_opening_says_which_comments_an_edit_may_lose(window: MainWindow, tmp_pa
     path.write_text("name: a\nparameters: {x: 1 mm,  # one\n  y: 2 mm}\n", encoding="utf-8")
     assert window.open_file(path)
     assert "the comments of the lines 2;" in window.log.toPlainText()
+
+
+def test_a_model_of_an_earlier_version_says_that_it_was_updated(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    file = tmp_path / "beam.yaml"
+    old = "schema_version: 1\nname: beam\nphysics:\n  solid: {type: solid_mechanics}\n"
+    file.write_text(old, encoding="utf-8", newline="")
+    assert window.open_file(file)
+    assert "discretization: {degree: 1}" in window.yaml_editor.toPlainText()
+    assert window.isWindowModified()
+    said = window.log.toPlainText()
+    assert "is of an earlier version of Omphys" in said
+    assert "beam.yaml.bak" in said and "physics.solid" in said
+    assert file.read_text(encoding="utf-8") == old
+    assert window.save()
+    assert file.with_name("beam.yaml.bak").read_text(encoding="utf-8") == old
+    assert window.open_file(file)
+    assert not window.isWindowModified()

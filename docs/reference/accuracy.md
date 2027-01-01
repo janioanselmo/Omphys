@@ -20,8 +20,8 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 1. **Compare two meshes**, and in a transient two time steps, in the number you need. With the mesh level *Normal* a temperature in a pipe
    was off by 0.03 %, the peak stress beside a small hole by 5.5 % and a value inside a thin boundary layer by 18 %
    ([all the cases](../adr/0075-automatic-mesh-levels.md#measurements)).
-2. **Use degree 2 for a solid that bends** (`discretization: {degree: 2}`). In a slender beam at *Normal*, degree 1, still the
-   default, was off by 11 % and degree 2 by 0.10 %.
+2. **Keep degree 2, the default, for a solid that bends.** In a slender beam at *Normal*, degree 1, the default of the files
+   of 1.x, was off by 11 % and degree 2 by 0.10 %.
 3. **Read the notes of the run and check your data.** No table here shows an error in a property you gave.
 
 ## Summary

@@ -15,7 +15,7 @@ from omphys.interfaces.api import validate
 pytest.importorskip("omphys_heat")
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: cell
 geometry:
   space: 2d_axisymmetric

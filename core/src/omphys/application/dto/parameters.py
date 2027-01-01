@@ -52,7 +52,7 @@ STATE_EXPRESSIONS = ("rate", "maximum")
 """Keys of a state variable (ADR 0042, 0068) that are expressions written as plain text."""
 EVENTS_KEY = "events"
 FEATURE_ANGLE: Location = ("geometry", "source", "feature_angle")
-"""The one angle whose bare number is in degrees; any other is in rad, or needs its unit."""
+"""The one angle that a bare number may give, in degrees; any other needs its unit."""
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -107,6 +107,13 @@ def parameter_value(
     if difference and isinstance(raw, str):
         return Quantity.parse(raw, difference=True)
     return quantity(raw)
+
+
+def declared_values(data: Mapping[str, Any]) -> dict[str, Quantity]:
+    """Return the values of the ``parameters`` of a parsed document that can be read, by name."""
+    raw = data.get(PARAMETERS_KEY)
+    declared = _read_parameters(dict(raw), {})[0] if isinstance(raw, Mapping) else []
+    return {p.name: p.value for p in declared}
 
 
 def resolve_parameters(data: Any, overrides: Mapping[str, Quantity] | None = None) -> Resolution:

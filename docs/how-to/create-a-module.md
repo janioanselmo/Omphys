@@ -286,7 +286,7 @@ given is the total the equations receive. A type that only knows boundaries must
 
 A change that would break existing model files (a key of its blocks renamed or removed, a
 default that changes the result) raises `schema_version` in the manifest and comes with a
-migrator from the version before (ADR 0056). No module needs it yet. The migrator changes only
+migrator from the version before (ADR 0056; `omphys_solid.migrations` is an example). The migrator changes only
 the blocks whose `type` is of the module, and does not set the version:
 
 ```python
@@ -309,6 +309,10 @@ mine = "omphys_mine.migrations:MIGRATORS"
 ```
 
 Test every step with `check_examples`. `omphys modules` reports a version with a missing step.
+
+A model then needs `schemas: {mine: 2}` for the new version; without it, it is read as the old one.
+A step released together with a new `schema_version` of the core says so (`core=3` in the `Migrator`),
+and the files of that version need nothing more (ADR 0091).
 
 ## 5. Register it in the workspace
 

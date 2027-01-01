@@ -23,7 +23,7 @@ def q(text: str) -> Quantity:
 
 def doc(**extra: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "m",
         "parameters": {"k": "15 W/(m*K)", "L": "10 cm", "h": "$(L/10)", "n": 11},
     }
@@ -199,7 +199,7 @@ def test_sweep_problems(block: dict[str, Any], expected: str, location: tuple[An
 
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: bar
 parameters:
   k: 16 W/(m*K)

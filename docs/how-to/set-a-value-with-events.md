@@ -10,7 +10,7 @@ An aluminium plate is heated by 20 kW/m² on one face while a thermostat, which 
 sensor on the other face every 30 s, sees less than 60 °C:
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: sampled_thermostat
 description: A plate heated by a flux that a thermostat switches, reading a probe every 30 s.
 

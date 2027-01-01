@@ -181,7 +181,7 @@ version than the engine reports.
   jump between two materials; `continuous` (the default) smooths it.
 - The three are written to `model.yaml` only when they are not the default, so older
   documents give the same model.
-- Use `ElementDegree` 2 for bending: linear elements lock in shear.
+- Use `ElementDegree` 2 for bending: linear elements lock in shear. The solver object starts with 1.
 - Results: the displacement (`SolverOmphys_main_solid`, a vector in m: add a
   *Warp by vector* filter for the deformed shape) and the von Mises stress
   (`SolverOmphys_main_solid_von_mises_stress`, Pa); the summary lists the

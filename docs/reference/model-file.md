@@ -1,4 +1,4 @@
-# Model file (`schema_version: 1`)
+# Model file (`schema_version: 2`)
 
 A model is a YAML file. Check it with `omphys validate model.yaml`; get the JSON
 Schema for editor autocompletion with `omphys schema -o omphys.schema.json`.
@@ -24,14 +24,14 @@ in space, time or the solved field: see [Values that vary](#values-that-vary-exp
 Any value may refer to a model parameter as `$name` or `$(expression)`: see
 [Parameters and sweeps](#parameters-and-sweeps).
 
-`schema_version` is the version of this format, an integer; 1 is the only one so far. A file
+`schema_version` is the version of this format, an integer; 2 is the present one. A file
 of an older version is read with a warning and `omphys migrate` rewrites it; one of a newer
 version is refused: see [Update files of an older schema
 version](../how-to/update-older-model-files.md).
 
 ```yaml
-schema_version: 1                 # required
-schemas: {}                       # optional; {<module>: <version>} for modules not at version 1
+schema_version: 2                 # required
+schemas: {}                       # optional; {<module>: <version>} where schema_version does not say it
 name: copper_slab                 # letters, digits, _ - . ; starts with a letter
 description: Free text.
 
@@ -84,7 +84,7 @@ physics:
   heat:                           # setup label
     type: heat_transfer           # a physics published by an installed module
     regions: [slab]               # optional; default: every region
-    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default; 2 for laminar_flow, electromagnetic_waves and cavity_modes), 2, 3
+    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default; 2 for solids, laminar_flow, electromagnetic_waves and cavity_modes), 2, 3
     # options: {material_model: neo_hookean}   # choices a physics offers (ADR 0034); see below
     boundary_conditions:
       - {type: temperature, boundaries: hot_face, temperature: 100 degC}
@@ -686,8 +686,8 @@ than the cells, or a corner where the field has no limit. Run the next level and
 you need: if it changes too much, the mesh is not fine enough. [ADR 0075](../adr/0075-automatic-mesh-levels.md)
 has the errors measured on examples with a known solution.
 
-- **Bending and thin layers need elements of degree 2** (`discretization: {degree: 2}` in the physics). With
-  degree 1, which is what a solid has without it, the deflection of a slender beam was 11 % too small at `normal`, against
+- **Bending and thin layers need elements of degree 2**, the default of a solid
+  (`discretization: {degree: 2}` in the others). With degree 1 the deflection of a slender beam was 11 % too small at `normal`, against
   0.1 % with degree 2.
 - `level` replaces `max_size` and `min_size`: a file with both is refused. Without `level` the mesh
   is the same as before.
@@ -998,8 +998,8 @@ constraints:
 ```
 
 - Give exactly one of `translation` (lengths, one per coordinate) or `rotation`
-  (`angle`, with a unit, counter-clockwise about the axis; a number without one is in rad, with
-  the same warning as in `orientation`; `center`, lengths;
+  (`angle`, with a unit, counter-clockwise about the axis, or `{expression: 2*pi/n}`, of the
+  parameters, in rad; `center`, lengths;
   `axis`, three numbers, only in 3D, where it is required; a 2D rotation is about
   the out-of-plane axis). A 1D model takes only a translation; a
   `2d_axisymmetric` model only a translation along the axis (`[0 m, h]`).
@@ -2211,8 +2211,8 @@ materials:
   axisymmetric models; `{axes: {e1: [...], e2: [...]}}` (recommended; normalised,
   `e3 = e1 x e2`; constant axes must be orthogonal within 1e-8 rad) or
   `{angles: [alpha, beta, gamma]}` (intrinsic rotations about z, then the new y,
-  then the new x: Z-Y'-X'') in 3D. Angles in any pint unit (a bare number is in
-  rad; one above 2π, or a whole number other than zero, gets a warning: write `45 deg`). Components and angles may be expressions of the coordinates and
+  then the new x: Z-Y'-X'') in 3D. Angles in any pint unit, always given (`45 deg`; a number
+  alone is refused). Components and angles may be expressions, in rad, of the coordinates and
   parameters only (no field, variable or `t`); varying axes are normalised by the
   solver and keeping them orthogonal is the model's responsibility (a run note
   says so). Without `orientation` the local axes are the model's axes.

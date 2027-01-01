@@ -48,7 +48,7 @@ def test_an_error_is_located_at_its_key(examples: Path) -> None:
 
 
 def test_a_syntax_error_has_a_line(examples: Path) -> None:
-    result = validate("schema_version: 1\nname: [\n")
+    result = validate("schema_version: 2\nname: [\n")
     assert result.errors[0].line in (2, 3)  # the reader stops at the end of the text
     assert result.errors[0].path == ()
 

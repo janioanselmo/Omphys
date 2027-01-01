@@ -146,7 +146,7 @@ def test_newton_statistics_add_up_and_name_the_strategy() -> None:
     assert total.line_search == "backtracking, basic"
 
 
-AXISYMMETRIC_MODEL = """schema_version: 1
+AXISYMMETRIC_MODEL = """schema_version: 2
 name: disc
 geometry: {space: 2d_axisymmetric, regions: [disc], boundaries: [rim]}
 materials:

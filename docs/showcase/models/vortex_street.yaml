@@ -3,7 +3,7 @@
 # comparison of the same phenomenon see benchmarks/validation/cylinder_vortex_shedding.
 # The first step starts the shedding (the stream enters slightly askew for a moment); the
 # second writes a little more than one period, so the video repeats without a visible seam.
-schema_version: 1
+schema_version: 2
 name: vortex_street
 description: Vortex street behind a cylinder in an open stream, Reynolds number 150.
 

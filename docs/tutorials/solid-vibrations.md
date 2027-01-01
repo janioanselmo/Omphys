@@ -150,7 +150,7 @@ The model is not in `examples/`; it is the bar of the module's test
 `test_solid_dynamics.py`. Save it as `bar_dynamics/model.yaml`:
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: bar_dynamics
 description: Steel bar, 1 m long, pulled suddenly at its free end.
 

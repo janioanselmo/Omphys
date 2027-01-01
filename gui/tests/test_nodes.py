@@ -49,7 +49,7 @@ from omphys_gui.model.validation import validate
 
 COUPLED = """\
 # A wire heated by its current.
-schema_version: 1
+schema_version: 2
 name: wire
 geometry: {space: 3d, regions: [wire], boundaries: [left, right]}
 materials:
@@ -444,7 +444,7 @@ def test_a_material_says_what_it_serves_for_and_its_tables(examples: Path) -> No
 def _with_physics(**kinds: str) -> ModelDocument:
     lines = "".join(f"  {name}: {{type: {kind}}}\n" for name, kind in kinds.items())
     return ModelDocument(
-        "schema_version: 1\nname: s\n"
+        "schema_version: 2\nname: s\n"
         "geometry: {space: 3d, regions: [a], boundaries: [c, d]}\n"
         f"physics:   # the fields\n{lines}"
         "studies: {s: {steps: [{type: stationary}, "

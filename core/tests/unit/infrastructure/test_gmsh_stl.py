@@ -31,7 +31,7 @@ Point = tuple[float, float, float]
 Triangle = tuple[Point, Point, Point]
 
 TEMPLATE = """\
-schema_version: 1
+schema_version: 2
 name: part
 geometry: {{space: {space}, regions: [plate, foam], boundaries: [hot, cold]}}
 materials:
