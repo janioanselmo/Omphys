@@ -95,6 +95,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 | Thick cylinder under pressure, stress at the bore | Exact (Lamé) | 1.1 % (degree 1), 0.021 % (degree 2); 0.79 % in 3D with flat facets | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_analytic.py) |
 | Plate with a hole, cells of 0.25 mm | Program (NGSolve) | reaction 1.8·10⁻⁵; largest stress 0.051 %, stress at the side of the hole 0.20 %. With 1 mm: 0.75 % and 1.5 % | By hand: [plate](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/plate_hole_reference/README.md) |
 | Steel block at the end of a slender arm of soft gel, contrast of stiffness up to 10¹² | The same with a contrast of 10⁴; exact (Euler–Bernoulli) | 4·10⁻⁷ of the displacement; 0.25 % | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_stiff_on_soft.py) |
+| The same block, `formulation: mixed`, Poisson's ratio of the gel 0.3 to 0.5; and the block in motion, steps of 0.1 s and 10 s | The same with a contrast of 10⁴ | 9·10⁻⁷ of the displacement; in motion 3·10⁻⁶, contrast up to 10⁹ | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_stiff_on_soft.py) |
 | Frequencies of a beam, 3D, length 20 times the height | Exact (Euler–Bernoulli) | +0.11 % (first), −1.0 % (second, where that theory leaves out the shear) | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_modes.py) |
 | Rubber stretched 1.5 times | Exact | limit 10⁻⁸ | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_incompressible.py) |
 | Buckling of a square plate, side 50 times the thickness | Exact (thin plate) | −2.8 %; −5.5 % at 25 times; −0.06 % extrapolated to a thin plate | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_plate_buckling.py) |
@@ -118,8 +119,12 @@ These numbers are of these cases, not of yours, and certify no design or treatme
   quarters of the load found. The validation and the run warn. The default is now `follows_surface`, which gives the right one.
 - *Refused:* `follows_surface`, also as the default, with a pressure that varies, or on a surface with a free edge.
 - *Weak:* thin 3D parts: the critical load and the frequencies converge slowly with cells larger than the thickness (above).
-- *Weak:* steel at the end of a slender arm of gel, with `formulation: mixed` or `dynamics: dynamic`: off by up to 1 %
-  at a contrast of 10⁷ and 11 % at 10⁹, with no warning. Give the steel 10⁴ times the modulus of the gel.
+- *Weak:* steel at the end of a slender arm of gel, in a coupled group and with `formulation: mixed` or `dynamics: dynamic`: off by
+  1 % and more from a contrast of 10⁷, with no warning. Give the steel 10⁴ times the modulus of the gel. Solved on its own it is
+  right (above).
+- *Weak:* `formulation: mixed` with inertia, for a stiff part with Poisson's ratio well below 0.5 and steps much longer than its waves: the
+  motion starts from a wrong shape, with no warning. Off by 1.6 % of the largest displacement with a stiff part of 10⁴ times the
+  modulus and steps of 0.05 s, and more the stiffer it is. Use the displacement form there.
 - *Not verified:* against an experiment; what happens past the critical load.
 
 ## Species (`omphys-species`)

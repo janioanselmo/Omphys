@@ -8,6 +8,8 @@ Everything holds under ``mpirun -n 2``.
   arm and the displacement do not depend on the stiffness of the block. Without the correction the
   displacement is off by 1.4 % at a contrast of 1e7 (steel on a soft gel has 1e8 and more).
 - **A disk inside a softer one**, turned and moved with it: right as it was, to the last bit.
+- **The displacement and the pressure together** (``formulation: mixed``), and the block **with
+  inertia**, where what each step loses adds up: as with a contrast that loses little.
 - **Never in silence** where it is not corrected: Newton's method and coupled groups.
 """
 
@@ -77,16 +79,16 @@ mesh: {max_size: 0.5 mm}
 materials:
   hard:
     regions: core
-    properties: {youngs_modulus: HARD Pa, poissons_ratio: 0.3THERMAL}
+    properties: {youngs_modulus: HARD Pa, poissons_ratio: 0.3, density: 1000 kg/m^3THERMAL}
   soft:
     regions: arm
-    properties: {youngs_modulus: 1 kPa, poissons_ratio: 0.3THERMAL}
+    properties: {youngs_modulus: 1 kPa, poissons_ratio: NU, density: 1000 kg/m^3THERMAL}
 physics:
   s:
-    type: solid_mechanics_plane_stress
+    type: TYPE
     discretization: {degree: 2}
-    options: {stress_field: discontinuous, material_model: LAW}
-    boundary_conditions:
+    options: {stress_field: discontinuous, material_model: LAWFORM}
+DYNAMIC    boundary_conditions:
       - {type: fixed, boundaries: left}
 JOINT    sources:
       - {type: body_force, regions: core, force_density_y: LOAD}
@@ -151,6 +153,10 @@ def _arm(contrast: float, step: str = STEADY, **given: str) -> str:
         "JOINT": "",
         "THERMAL": "",
         "MORE": "",
+        "NU": "0.3",
+        "TYPE": "solid_mechanics_plane_stress",
+        "FORM": "",
+        "DYNAMIC": "",
         **given,
         "STEP": step,
         "HARD": repr(1e3 * contrast),
@@ -227,6 +233,124 @@ def test_at_each_instant(solve: Solve) -> None:
     assert report.ok, report.problems
     at = "displacement", "core"
     assert found[at][1] == pytest.approx(right[at][1], rel=2e-6)
+
+
+MIXED = {"TYPE": "solid_mechanics", "FORM": ", formulation: mixed"}
+ABSOLUTE = "{tolerance: 1e-3, absolute_tolerance: 1e-5 m}"  # it starts from no displacement
+INERTIA = {"DYNAMIC": "    dynamics: dynamic\n"}
+
+
+@pytest.mark.parametrize("nu", ["0.3", "0.5"])
+@pytest.mark.parametrize("contrast", [1e6, 1e9])
+def test_displacement_and_pressure_together(solve: Solve, contrast: float, nu: str) -> None:
+    """The arm compressible and not. Without the correction 11 % at 1e9, and the stress too."""
+    _, right = solve(_arm(1e4, **MIXED, NU=nu))
+    report, found = solve(_arm(contrast, **MIXED, NU=nu))
+    assert report.ok, report.problems
+    at = "displacement", "core"
+    assert found[at][1] == pytest.approx(right[at][1], rel=5e-6)
+    for field in ("von_mises_stress", "pressure"):
+        assert found[field, "soft"] == pytest.approx(right[field, "soft"], rel=5e-6)
+    if contrast > 1e7:
+        assert NOTE in _notes(report) and "of core" in _notes(report)
+
+
+def test_a_mixed_solid_at_each_instant(solve: Solve) -> None:
+    step = "{type: transient, span: {end: 2 s, step: 1 s}}"
+    load = '{expression: "1[N/m^3]*t/1[s]"}'
+    _, right = solve(_arm(1e4, **MIXED, LOAD="2 N/m^3"))
+    report, found = solve(_arm(1e9, step, **MIXED, LOAD=load))
+    assert report.ok, report.problems
+    at = "displacement", "core"
+    assert found[at][1] == pytest.approx(right[at][1], rel=5e-6)
+
+
+def _motion(steps: int, length: float, more: str = "") -> str:
+    return f"{{type: transient, span: {{end: {steps * length:g} s, step: {length:g} s}}{more}}}"
+
+
+@pytest.mark.parametrize(
+    ("step", "given"),
+    [
+        (_motion(5, 10), {}),  # the steps do not resolve the motion
+        (_motion(60, 0.1), {}),  # they do: 4 % at 1e7, added up over 100 steps
+        (_motion(4, 2, f", adaptive: {ABSOLUTE}"), {}),
+        (_motion(60, 0.05), {**MIXED, "NU": "0.5"}),
+    ],
+    ids=["long", "short", "adaptive", "mixed"],
+)
+def test_a_block_with_inertia(solve: Solve, step: str, given: dict[str, str]) -> None:
+    """It swings; 30 % and more is lost at 1e9 without the correction."""
+    _, right = solve(_arm(1e4, step, **INERTIA, **given))
+    report, found = solve(_arm(1e9, step, **INERTIA, **given))
+    assert report.ok, report.problems
+    at = "displacement", "core"
+    assert found[at][1] == pytest.approx(right[at][1], rel=3e-5)
+    stress = "von_mises_stress", "soft"
+    assert found[stress] == pytest.approx(right[stress], rel=3e-5)
+    assert "being lost in the round-off of the matrix" in _notes(report)
+    last = report.result.info["dynamics"][0]["energies"][-1]
+    assert last["kinetic_J"] > 0
+
+
+def test_motion_that_loses_nothing_is_the_same(
+    solve: Solve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Measured at each step and left as it is, to the last bit."""
+    from mpi4py import MPI
+
+    step = _motion(20, 0.001)
+    report, found = solve(_arm(1e5, step, **INERTIA))
+    assert report.ok, report.problems
+    assert "lost" not in _notes(report)
+    monkeypatch.setattr(refinement, "CONTRAST", float("inf"))  # not even measured
+    _, plain = solve(_arm(1e5, step, **INERTIA))
+    if MPI.COMM_WORLD.size == 1:
+        assert {k: str(v) for k, v in plain.items()} == {k: str(v) for k, v in found.items()}
+        return
+    at = "displacement", "core"  # the direct solver in parallel: two equal runs differ by 1e-14
+    assert found[at][1] == pytest.approx(plain[at][1], rel=1e-10)
+
+
+def test_the_error_followed_is_that_of_the_run(
+    solve: Solve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Of the displacement and the velocity, added up over steps that are left as they are."""
+    import numpy as np
+    from mpi4py import MPI
+
+    measured: list[refinement.RefinedMotion] = []
+    follow = refinement.RefinedMotion.follow
+
+    def watched(self: refinement.RefinedMotion, *given: Any) -> Any:
+        measured[:] = [self]
+        return follow(self, *given)
+
+    monkeypatch.setattr(refinement.RefinedMotion, "follow", watched)
+    model = _arm(1e7, _motion(20, 0.1), **INERTIA)
+    solve(model)
+    right = measured[0]._motion.x.array.copy()
+    monkeypatch.setattr(refinement, "CORRECTED", 1.0)
+    solve(model)
+    off = right - measured[0]._motion.x.array
+    error = measured[0]._error
+    assert error is not None
+
+    def largest(values: Any) -> float:
+        return float(MPI.COMM_WORLD.allreduce(float(np.abs(values).max(initial=0.0)), op=MPI.MAX))
+
+    assert largest(off) > 1e-4 * largest(right)
+    assert largest(error[0] - off) < 0.05 * largest(off)
+
+
+def test_newton_with_inertia_says_it(solve: Solve) -> None:
+    """Not corrected: here what a loose tolerance leaves, added up over the steps."""
+    solver = ", solver: {relative_tolerance: 1e-2, line_search: basic}"
+    given = {**INERTIA, "LAW": "saint_venant_kirchhoff", "LOAD": "3 N/m^3"}
+    report, _ = solve(_arm(1e5, _motion(20, 0.05, solver), **given))
+    assert report.ok, report.problems
+    assert "the displacement of core" in _notes(report)
+    assert "is off by about" in _notes(report) and "1e4 times" in _notes(report)
 
 
 def test_six_motions_in_3d(solve: Solve) -> None:

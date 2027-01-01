@@ -1311,9 +1311,15 @@ class FenicsxSolverBackend:
                     newton.advice = STATIONARY_ADVICE
                     newton.tells = True
                     parts = None
-                    if not extra and forms.primary is None:
+                    if not extra:
                         parts = floating_parts(
-                            context, residual, [uh], options, constraint, correct=False
+                            context,
+                            residual,
+                            [uh],
+                            options,
+                            constraint,
+                            correct=False,
+                            primary=forms.primary,
                         )
                     outer = None
                     try:
@@ -1454,6 +1460,8 @@ class FenicsxSolverBackend:
                             viscous=viscous_form(formulation, context, setup, forms.space),
                             level=level,
                         )
+                    if notes is not None:
+                        notes.extend(note for note in context.notes if note not in notes)
                     if windows is not None:
                         _report_windows(windows, context, model, label, notes, co_simulated)
                     conserved = step.spectral_radius == 1  # linear: exact with rho_inf = 1
@@ -2763,9 +2771,9 @@ def _solve_linear(
         periodic.complete(uh)
         uh = periodic.restore(uh)
     uh.name = forms.field_name
-    if context is not None and forms.primary is None:
+    if context is not None:
         residual = ufl.action(forms.a, uh) - forms.L
-        parts = floating_parts(context, residual, [uh], options, periodic)
+        parts = floating_parts(context, residual, [uh], options, periodic, primary=forms.primary)
         if parts is not None:
             parts.settle(problem.A, problem.solver)
     return uh

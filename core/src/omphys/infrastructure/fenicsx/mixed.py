@@ -112,6 +112,11 @@ class FieldView:
         self._shown.x.array[:] = state.x.array[self._map]
         return self._shown
 
+    @property
+    def dofs(self) -> Any:
+        """Local unknowns of a mixed solution that are the field's, as its own space has them."""
+        return self._map
+
     def put(self, field: Any, state: Any) -> None:
         """Copy a function of the collapsed space into the primary part of ``state``."""
         if not self.mixed:
@@ -280,8 +285,12 @@ class MixedSteps:
 
     def clear(self, *functions: Any) -> None:
         """Take the auxiliary part out of rates, which only the field has."""
-        for function in functions:
-            function.x.array[self.auxiliary] = 0.0
+        self.clear_arrays(*(function.x.array for function in functions))
+
+    def clear_arrays(self, *rates: Any) -> None:
+        """Do as :meth:`clear` with the local values of some rates."""
+        for values in rates:
+            values[self.auxiliary] = 0.0
 
     def conditions(self, bcs: Sequence[Any]) -> list[Any]:
         """Return the Dirichlet conditions of the field, which do the work of reactions."""
