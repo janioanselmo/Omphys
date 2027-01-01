@@ -69,7 +69,12 @@ class OutlineNode:
 
     @property
     def type_beside(self) -> str:
-        """The type of an entry that the user named, to show beside the name."""
+        """The type of an entry that the user named, to show beside the name.
+
+        Of a shape, a region or a boundary it is what it is made of.
+        """
+        if self.path[:-1] in (SHAPES, REGIONS, BOUNDARIES):
+            return self.detail if self.label != self.detail else ""
         named = self.kind is NodeKind.ENTRY and self.in_file and self.label != self.detail
         return self.detail if named else ""
 

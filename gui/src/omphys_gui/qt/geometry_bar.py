@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QToolButton, QWidget
 
 from omphys_gui.model.builder import OPERATIONS
 from omphys_gui.model.geometry import shape_title
-from omphys_gui.model.geometry_tools import CREATE, DRAW, TRANSFORMS, Tool
+from omphys_gui.model.geometry_tools import CREATE, DRAW, IMPORT, TRANSFORMS, Tool
 from omphys_gui.qt.icon import icon
 
 SHAPE_ICONS: Mapping[str, str] = {
@@ -66,7 +66,7 @@ class GeometryBar(QWidget):
         super().__init__(parent)
         self.setAccessibleName(self.tr("Tools of the geometry"))
         self._words = {
-            CREATE: (self.tr("Create"), self.tr("Create a shape")),
+            CREATE: (self.tr("Create"), self.tr("Create a shape, or import it from a file")),
             DRAW: (self.tr("Draw"), self.tr("Draw an outline with the mouse")),
             "union": (self.tr("Join"), self.tr("Join into a single region")),
             "difference": (self.tr("Cut"), self.tr("Cut the others from the first one")),
@@ -92,6 +92,8 @@ class GeometryBar(QWidget):
         layout.addStretch(1)
         self.create_menu = QMenu(self)
         self.create_menu.setAccessibleName(self._words[CREATE][1])
+        self.create_menu.setToolTipsVisible(True)
+        self._created: tuple[tuple[str, ...], tuple[QAction, ...]] = ((), ())
         self.buttons[CREATE].setMenu(self.create_menu)
         self.buttons[CREATE].setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.draw_menu = QMenu(self)
@@ -113,16 +115,20 @@ class GeometryBar(QWidget):
         self.buttons[name] = button
         return button
 
-    def show_primitives(self, primitives: Sequence[str]) -> None:
-        """Offer the shapes that fit the model's space."""
-        if [action.data() for action in self.create_menu.actions()] == list(primitives):
+    def show_primitives(self, primitives: Sequence[str], files: Sequence[QAction] = ()) -> None:
+        """Offer the shapes that fit the model's space, and what takes them from a file."""
+        if self._created == (tuple(primitives), tuple(files)):
             return  # one of them may be what is running now
+        self._created = (tuple(primitives), tuple(files))
         self.create_menu.clear()
         for name in primitives:
             action = QAction(icon(SHAPE_ICONS[name]), shape_title(name), self.create_menu)
             action.setData(name)
             action.triggered.connect(lambda _checked=False, n=name: self.create_requested.emit(n))
             self.create_menu.addAction(action)
+        self.create_menu.addSeparator()
+        self.create_menu.addActions(list(files))
+        self.show_tools(self._tools)
 
     def show_draws(self, primitives: Sequence[str]) -> None:
         """Offer what a drawing can be: with one choice the button draws, with two it asks."""
@@ -151,13 +157,19 @@ class GeometryBar(QWidget):
         self._tools = dict(tools)
         for name, button in self.buttons.items():
             tool = tools.get(name, Tool())
-            button.setEnabled(tool.ready)
+            files = name == CREATE and tools.get(IMPORT, Tool()).ready
+            button.setEnabled(tool.ready or files)
             what = self._words[name][1]
             if tool.ready:
                 button.setToolTip(f"{what}: {tool.text}" if tool.text else what)
             else:
                 button.setToolTip("\n".join(filter(None, (what, tool.text))))
             button.setAccessibleDescription(tool.text)
+        create = tools.get(CREATE, Tool())
+        for action in self.create_menu.actions():
+            if action.data() is not None:  # a shape; what takes a file works when the button does
+                action.setEnabled(create.ready)
+                action.setToolTip(create.text)
 
     def _chosen(self, name: str) -> None:
         if name == DRAW:

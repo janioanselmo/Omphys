@@ -1,4 +1,4 @@
-"""The units that the user wants, kept on the computer: the *Units* menu and the results.
+"""The units that the user wants, kept on the computer: those of *Preferences* and of the results.
 
 They are settings of the window: neither the model file nor the results change with them.
 """
@@ -6,11 +6,9 @@ They are settings of the window: neither the model file nor the results change w
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 
 from PySide6.QtCore import QSettings
-from PySide6.QtGui import QAction, QActionGroup
-from PySide6.QtWidgets import QMenu, QWidget
+from PySide6.QtWidgets import QWidget
 
 from omphys_gui.model.shown_units import Measured, ShownUnits
 from omphys_gui.model.unit_table import System
@@ -21,7 +19,7 @@ CHOSEN_KEY = "results/units"
 
 
 def use_stored_system() -> None:
-    """Take the choice of the *Units* menu; one that is not known is the everyday units."""
+    """Use the system of units that was chosen; one that is not known is the everyday units."""
     kept = str(QSettings().value(SYSTEM_KEY, System.EVERYDAY.value))
     use_system(System(kept) if kept in set(System) else System.EVERYDAY)
 
@@ -51,32 +49,20 @@ def choose_unit(what: Measured, unit: str, units: ShownUnits) -> None:
     QSettings().setValue(CHOSEN_KEY, json.dumps(units.chosen))
 
 
-def add_units_menu(view: QMenu, window: QWidget, changed: Callable[[], None]) -> QMenu:
-    """Add *Units* to the *View* menu, with a mark at the choice, which holds at once."""
-    menu = view.addMenu(window.tr("&Units"))
-    menu.setToolTipsVisible(True)
-    group = QActionGroup(menu)
+def system_texts(window: QWidget) -> dict[System, str]:
+    """Return the systems of units in words, each with three of its units."""
     texts = {
         System.EVERYDAY: (window.tr("Everyday"), window.tr("\N{DEGREE SIGN}C, mm, MPa")),
         System.PURE: (window.tr("SI only"), window.tr("K, m, Pa")),
         System.IMPERIAL: (window.tr("Imperial"), window.tr("\N{DEGREE SIGN}F, in, psi")),
     }
-    for each, (name, examples) in texts.items():
-        action = QAction(f"{name} ({examples})", group)
-        action.setCheckable(True)
-        action.setChecked(each is system())
-        action.setData(each.value)
-        action.setToolTip(
-            window.tr("What is offered first and shown; a unit chosen beside a value stays")
-        )
-        action.triggered.connect(lambda _checked=False, each=each: _use(each, changed))
-        menu.addAction(action)
-    return menu
+    return {each: f"{name} ({examples})" for each, (name, examples) in texts.items()}
 
 
-def _use(wanted: System, changed: Callable[[], None]) -> None:
+def choose_system(wanted: System) -> bool:
+    """Use a system of units from now on; return whether it is another one."""
     if wanted is system():
-        return
+        return False
     QSettings().setValue(SYSTEM_KEY, wanted.value)
     use_system(wanted)
-    changed()
+    return True

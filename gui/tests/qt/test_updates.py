@@ -167,8 +167,7 @@ def test_without_an_answer_it_asks_once_more_and_never_again(
         window.close()
     assert asked == [False, True, True, False, False]
     last = opened()
-    _, daily = last.menu_actions
-    assert daily.isEnabled() and not daily.isChecked()  # it can still be turned on there
+    assert not last.updates.daily and not last.updates.refusal()  # it can still be turned on
     qtbot.wait(100)
     assert not server.requests
 
@@ -202,7 +201,7 @@ def test_an_opening_without_the_question_does_not_count(opened: Open, server: rs
     assert [opened().bar.asking for _ in range(3)] == [True, True, False]
 
 
-def test_no_is_kept_and_can_be_changed_in_the_menu(
+def test_no_is_kept_and_can_be_changed_later(
     qtbot: QtBot, opened: Open, server: rs.Server
 ) -> None:
     opened()
@@ -210,22 +209,21 @@ def test_no_is_kept_and_can_be_changed_in_the_menu(
     window.press("No")
     assert not window.told
     later = opened()
-    _, daily = later.menu_actions
-    assert daily.isEnabled() and not daily.isChecked()
+    assert not later.updates.daily
     qtbot.wait(100)
     assert not server.requests
-    daily.trigger()
+    later.updates.choose(True)
     settle(qtbot, later)
     assert "is available" in later.told
-    assert window.menu_actions[1].isChecked()  # the other window sees it
-    daily.trigger()
-    assert not window.menu_actions[1].isChecked()
+    assert window.updates.daily  # the other window sees it
+    later.updates.choose(False)
+    assert not window.updates.daily
 
 
-def test_the_menu_answers_the_question_that_is_waiting(opened: Open) -> None:
+def test_the_preferences_answer_the_question_that_is_waiting(opened: Open) -> None:
     opened()
     window = opened()
-    window.menu_actions[1].trigger()
+    window.updates.choose(True)
     assert not window.bar.asking and "at most once a day?" not in window.told
 
 
@@ -498,8 +496,8 @@ def test_no_question_and_no_request_and_the_menu_says_why(
     for _ in range(3):
         window = opened(**given)
         assert not window.told
-    check, daily = window.menu_actions
-    assert not daily.isEnabled() and not daily.isChecked()
+    [check] = window.menu_actions
+    assert words in window.updates.refusal()  # the box of the preferences is then off
     check.trigger()
     assert words in window.told
     qtbot.wait(100)

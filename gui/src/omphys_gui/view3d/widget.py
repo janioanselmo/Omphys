@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QContextMenuEvent, QCursor
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSplitter,
     QStackedWidget,
+    QToolButton,
     QToolTip,
     QTreeWidget,
     QTreeWidgetItem,
@@ -48,6 +49,9 @@ from omphys_gui.view3d.framing import Framing
 KIND_ROLE = Qt.ItemDataRole.UserRole + 1
 """Item data role of the names list: ``(kind, name)``, ``("entity", tag)`` or
 ``("touching", place)``."""
+
+NAMES_KEY = "view/names"
+"""Key of the choice to see the list of names under the geometry (folded by default)."""
 
 _DRAG_PX = 4
 """A press and release farther apart than this is a rotation, not a click."""
@@ -218,7 +222,7 @@ class GeometryView(QWidget):
         bar.addWidget(self.framing.button)
 
         self.names = QTreeWidget(self)
-        self.names.setHeaderLabels([self.tr("Names in the geometry")])
+        self.names.setHeaderHidden(True)  # the line under it says what it is
         self.names.setAccessibleName(self.tr("Names in the geometry"))
         self.names.setToolTip(
             self.tr(
@@ -233,6 +237,19 @@ class GeometryView(QWidget):
         self.names.currentItemChanged.connect(self._name_selected)
         self.names.itemSelectionChanged.connect(self._names_selected)
         self.names.itemActivated.connect(self._name_activated)
+
+        self.names_button = QToolButton(self)
+        """Folds the list of names into a line, and opens it above."""
+        self.names_button.setCheckable(True)
+        self.names_button.setAutoRaise(True)
+        self.names_button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.names_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.names_button.setToolTip(
+            self.tr("Regions, boundaries, interfaces and faces by name, to see and pick them")
+        )
+        self.names_button.setChecked(str(QSettings().value(NAMES_KEY, "false")).lower() == "true")
+        self.names_button.toggled.connect(self._show_names)
+        self.names_button.clicked.connect(lambda on: QSettings().setValue(NAMES_KEY, on))
 
         self.sheet = DrawingPanel(self)
         """Where an outline is drawn, in the place of the canvas."""
@@ -257,10 +274,13 @@ class GeometryView(QWidget):
         self.row.typed.connect(self._typed)
         layout.addWidget(self.row)
         layout.addWidget(splitter, 1)
-        below = QHBoxLayout()  # beside the list it names from; the bar above is wide enough
-        below.addWidget(self.status, 1)
+        layout.addWidget(self.status)
+        below = QHBoxLayout()  # under the list it names from; the bar above is wide enough
+        below.addWidget(self.names_button)
+        below.addStretch(1)
         below.addWidget(self.name_button)
         layout.addLayout(below)
+        self._show_names()
 
     def add_tools(self, tools: QWidget) -> None:
         """Put a bar of tools above the view."""
@@ -322,6 +342,8 @@ class GeometryView(QWidget):
         self._fill_names()
         if self.scene is None:
             self._make_scene()
+        if self.scene is None:
+            self.names_button.setChecked(True)  # nothing else picks; the choice stays as it was
         if self.scene is not None:
             hidden = preview.cells_only_of(self.hidden_shapes)
             self.scene.show(preview, self.color_by, hidden)
@@ -391,6 +413,7 @@ class GeometryView(QWidget):
         self.preview = None
         self._keep_unnamed(())
         self.names.clear()
+        self._show_names()
         self.highlighted = ()
         self._places = None
         if self.plotter is not None:
@@ -651,8 +674,9 @@ class GeometryView(QWidget):
     def _show_sheet(self, *, on: bool) -> None:
         self._ground_from = None
         self._pages.setCurrentWidget(self.sheet if on else self.canvas)
-        for widget in (self.bar, self.names, self.status, self.name_button):
+        for widget in (self.bar, self.status, self.names_button, self.name_button):
             widget.setVisible(not on)
+        self.names.setVisible(not on and self.names_button.isChecked())
 
     def _give_up_drawing(self) -> None:
         self.stop_drawing()
@@ -909,7 +933,18 @@ class GeometryView(QWidget):
         if self.scene is not None:
             self.scene.recolor(self.color_by)
 
+    def _show_names(self) -> None:
+        """Show the list of names, or the line alone with how many faces have none."""
+        on = self.names_button.isChecked()
+        self.names_button.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.UpArrow)
+        text = self.tr("Names in the geometry")
+        if unnamed := len(self.preview.unnamed_facets()) if self.preview is not None else 0:
+            text = self.tr("{0} ({1} without one)").format(text, unnamed)
+        self.names_button.setText(text)
+        self.names.setVisible(on and self.sheet.isHidden())
+
     def _fill_names(self) -> None:
+        self._show_names()
         self.names.clear()
         preview = self.preview
         if preview is None:
