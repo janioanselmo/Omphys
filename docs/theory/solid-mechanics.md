@@ -147,7 +147,14 @@ and the run stops from 1 % of the largest displacement
 
 - Where the run stops, give the stiff part a lower modulus: $10^4$ times that of what holds it is already rigid.
 - The stress *inside* the stiff part may be round-off where it is far below the largest one. Read it around the part.
-- `formulation: mixed` and `dynamics: dynamic` are not checked. Use the lower modulus there too.
+- `formulation: mixed` is measured by its displacement, and the pressure is corrected with it. The pressure inside the
+  stiff part may be round-off, as the stress.
+- With `dynamics: dynamic` each step starts from the last one, so what is lost adds up: the same block, loaded at once,
+  was off by 4 % after 100 steps of 0.1 s at $10^7$, and by a third at $10^9$. Omphys follows the error
+  over the steps and corrects the displacement, the velocity and the acceleration together.
+- A solid in a coupled group with one of these two is not checked. Use the lower modulus there.
+- With both, and a Poisson's ratio well below 0.5 in the stiff part, long steps start the motion wrong for another reason
+  (ADR 0089, last addendum). Use the displacement form there.
 
 ### A stiffness that follows the temperature
 

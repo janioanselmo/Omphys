@@ -9,7 +9,7 @@ Decision record: [ADR 0068](../adr/0068-electroporation-of-tissue.md); how to us
 
 - the laws: `modules/bio/src/omphys_bio/domain/electroporation.py`;
 - the highest value at each point: the state variables of the core with `maximum`
-  ([reference](../reference/model-file.md#state-variables-odes-per-point)).
+  ([reference](../reference/model-couplings.md#state-variables-odes-per-point)).
 
 ## Equations
 

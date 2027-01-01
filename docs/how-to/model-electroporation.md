@@ -211,7 +211,7 @@ different fields.
   in steps, as `[0 V, 200 V, 350 V, 500 V]` in the table: each starts from the solution of the one before.
   With the memory this changes nothing in the end where the field only rises.
 - **Fix `quadrature_degree`.** The estimate for the exponential of a gradient is very high, mostly in 3D
-  ([reference](../reference/model-file.md#discretization-element-degree)). Twice the degree is
+  ([reference](../reference/model-physics.md#discretization-element-degree)). Twice the degree is
   a good start; compare once with a higher value.
 - **The field at a sharp edge of an electrode grows with the mesh.** Read currents and volumes, not
   the highest field.

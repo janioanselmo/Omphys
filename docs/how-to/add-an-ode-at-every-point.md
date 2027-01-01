@@ -208,6 +208,6 @@ With the model above (stem `oven_heat`):
 | `oven_heat_regions.csv` | `cured_fraction`: share of the slab with `cure > 0.9` |
 
 The full description of the block is in the
-[model file reference](../reference/model-file.md#state-variables-odes-per-point). To set
+[model file reference](../reference/model-couplings.md#state-variables-odes-per-point). To set
 a scalar at given instants (a sampled sensor, a reset between pulses), see
 [Set a value at given instants (events)](set-a-value-with-events.md).

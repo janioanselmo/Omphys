@@ -67,4 +67,4 @@ the exact Jacobian, and adaptive steps work as for any other nonlinear term. Kee
 corrections made to the factors and the radiosity solves. Per boundary the manifest
 gives `net_radiation` (W, or W/m in plane 2D) and the consistent `heat_flow`; in a
 closed enclosure the net radiation sums to zero. See `examples/thermal/radiant_oven`
-and the model-file reference (*Surface-to-surface radiation*).
+and the model-file reference ([Surface-to-surface radiation](../reference/model-physics.md#surface-to-surface-radiation)).

@@ -798,31 +798,54 @@ def floating_parts(
     *,
     correct: bool = True,
     adds_up: bool = False,
+    primary: int | None = None,
 ) -> FloatingParts | None:
     """Return the :class:`FloatingParts` of a solution.
 
     For a vector field with its components at the same nodes, the
-    :class:`~.refinement.RefinedSolution`; ``None`` for any other.
+    :class:`~.refinement.RefinedSolution`; ``None`` for any other. ``primary`` is the sub-space of
+    the field in a mixed space (:class:`~.mixed.FieldView`).
+    """
+    from omphys.infrastructure.fenicsx.refinement import RefinedSolution
+
+    rank = _rank(unknowns, primary)
+    if rank is None or (rank == 0 and primary is not None):
+        return None
+    if rank == 0:
+        return FloatingParts(
+            context,
+            residual,
+            unknowns,
+            options,
+            periodic,
+            parents,
+            correct=correct,
+            adds_up=adds_up,
+        )
+    return RefinedSolution(
+        context, residual, unknowns, options, periodic, parents, correct=correct, primary=primary
+    )
+
+
+def _rank(unknowns: Sequence[Any], primary: int | None = None) -> int | None:
+    """Return 0 for a scalar field and 1 for a vector with its components at the same nodes.
+
+    ``None`` for any other, complex ones among them.
     """
     import numpy as np
-
-    from omphys.infrastructure.fenicsx.refinement import RefinedSolution
 
     shapes = set()
     for u in unknowns:
         space = u.function_space
+        if primary is not None:
+            space = space.sub(primary).collapse()[0]
         shape = space.ufl_element().reference_value_shape
         if shape not in ((), (space.dofmap.index_map_bs,)) or np.iscomplexobj(u.x.array):
             return None
         if shape == () and space.dofmap.index_map_bs != 1:
             return None
         shapes.add(len(shape))
-    if len(shapes) != 1:
-        return None
-    kind = RefinedSolution if shapes == {1} else FloatingParts
-    return kind(
-        context, residual, unknowns, options, periodic, parents, correct=correct, adds_up=adds_up
-    )
+    return shapes.pop() if len(shapes) == 1 else None
 
 
 def newton_system(newton: Any) -> tuple[Any, Any]:

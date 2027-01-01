@@ -169,7 +169,7 @@ the jump) are the same. A conductivity tabulated in the potential is solved by
 Newton's method on the coupled system. Keep $R_c$ above about
 $10^{-6} h / \sigma$ ($h$ the element size at the interface): below it the matrix is
 ill-conditioned and the contact is perfect anyway (the bound measured for heat,
-[model file reference](../reference/model-file.md#contact-resistance)).
+[model file reference](../reference/model-physics.md#contact-resistance)).
 
 **Current and power through the contact.** The current crossing the contact is
 reported as `current` on the interface, once per side (`from`/`to`, opposite

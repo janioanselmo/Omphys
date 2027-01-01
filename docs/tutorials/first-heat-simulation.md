@@ -83,7 +83,7 @@ A steady heat problem needs only the thermal conductivity. Each property can
 cite a reference, declared under `references`; the short form
 `thermal_conductivity: 14.9 W/(m*K)` also works. Materials can come from a
 library instead (`library: metals/copper`, see the
-[model file reference](../reference/model-file.md)).
+[model file reference](../reference/model-materials.md#material-library-files)).
 
 ```yaml
 physics:

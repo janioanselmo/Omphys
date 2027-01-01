@@ -4,7 +4,7 @@ Shared by several modules (ADR 0048, RF-08). This page states what an anisotropi
 property is in Omphys, how the model file places it, what changes in the weak
 forms and in the boundary conditions, and how it was verified. The model file
 syntax is in the
-[reference](../reference/model-file.md#anisotropic-material-properties); a worked
+[reference](../reference/model-materials.md#anisotropic-material-properties); a worked
 case is in [Model an anisotropic material](../how-to/model-an-anisotropic-material.md).
 Everything here follows the code:
 
