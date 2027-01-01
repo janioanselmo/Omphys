@@ -100,6 +100,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The FreeCAD add-on follows the branch `stable`, the last final version, instead of `main` (#828).
+- A material value given at one temperature warns only when the field goes more than 10 K from it (#829).
 - Docs: the reference of the model file, one page of 35 000 words, is now an entry page with a table of every key and seven
   pages by subject: geometry, mesh, materials and values, physics and conditions, studies and solvers, couplings and
   co-simulation, results and checks. The old addresses lead to the new places (#819).
