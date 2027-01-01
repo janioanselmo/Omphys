@@ -153,6 +153,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A stiff block at the end of a slender soft arm is right with `formulation: mixed` and with `dynamics: dynamic` too, solved
+  on its own: the mixed form was off by 0.1 % at a contrast of stiffness of 1e7 and 16 % at 1e9, and 100 steps of 0.1 s by
+  4.3 % and 34 %, with no sign of it. A linear problem is corrected and a note says so; with Newton's method there is a note,
+  and from 1 % the run stops. Steps with inertia take about twice as long where stiffnesses differ by more than 1e3, and more
+  where they are corrected (ADR 0089, second addendum, #818).
+- The notes of a run with inertia reach its manifest (#818).
 - A solve in which Newton's method made no step is no longer accepted. After one that ended by its step, as at a
   steady state, PETSc could accept the next one without an iteration, and the run went on with the field of the
   previous instant, with a warning at most. An adaptive step is now retried smaller; otherwise the run tries the
