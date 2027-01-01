@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: after a run, a line over the results says what changed in the model since the run before ("height 25 mm → 40 mm"), and
+  *See side by side* shows both: the same field, time, section and point of view, one range of colours, and how much the
+  highest and the lowest value changed. The run before is kept in `results/<model>_previous` (ADR 0088).
 - `scripts/fuzz_models.py` spoils the example models at random and checks that the reader always
   ends with a valid model or with located problems; a short run with fixed seeds is part of the
   tests.

@@ -41,6 +41,7 @@ class Framing(QObject):
         self.canvas = canvas
         self.compass: Any = None
         """The axes and the scale (:class:`~omphys_gui.view3d.compass.Compass`)."""
+        self._others: list[Any] = []  # those of the other figures, hidden
         self.up = 2
         """The axis that stands on the screen when another is looked along."""
         self._frame = frame
@@ -69,11 +70,17 @@ class Framing(QObject):
         """Draw the axes, by their names, and the scale."""
         from omphys_gui.view3d.compass import Compass
 
+        if self.compass is not None and self.compass.plotter is not plotter:
+            self.compass.hide()
+            self._others.append(self.compass)
+            self.compass = next((one for one in self._others if one.plotter is plotter), None)
+            if self.compass is not None:
+                self._others.remove(self.compass)
         if self.compass is None:
             self.compass = Compass(plotter, max(letter_scale(self.canvas), 1.0))
             interactor = plotter.iren.interactor if plotter.iren is not None else None
             if interactor is not None:
-                self._watch(interactor)
+                self._watch(interactor, self.compass)
         self.compass.show(names, paint, turns=turns)
         self.button.setEnabled(True)
 
@@ -85,9 +92,10 @@ class Framing(QObject):
 
     def close(self) -> None:
         """Let go of the plotter (when the main window closes)."""
-        if self.compass is not None:
-            self.compass.close()
-            self.compass = None
+        for one in filter(None, (self.compass, *self._others)):
+            one.close()
+        self.compass = None
+        self._others.clear()
 
     def frame(self) -> None:
         """See all of it again."""
@@ -102,27 +110,27 @@ class Framing(QObject):
             self.frame()
 
     # ------------------------------------------------------------------ internals
-    def _watch(self, interactor: Any) -> None:
+    def _watch(self, interactor: Any, compass: Any) -> None:
         """Take a click on an axis before the camera does, and any other that follows it."""
 
         def pressed(*_args: Any) -> None:
-            axis = self.compass.axis_at(*interactor.GetEventPosition()) if self.compass else None
+            axis = compass.axis_at(*interactor.GetEventPosition())
             if axis is not None:
                 interactor.GetCommand(tag).SetAbortFlag(1)
                 self.look(axis)
 
         tag = interactor.AddObserver("LeftButtonPressEvent", pressed, 20.0)
-        interactor.AddObserver("MouseMoveEvent", lambda *_: self._point(interactor), 20.0)
+        interactor.AddObserver("MouseMoveEvent", lambda *_: self._point(interactor, compass), 20.0)
 
-    def _point(self, interactor: Any) -> None:
+    def _point(self, interactor: Any, compass: Any) -> None:
         """Say what a click on the axis under the mouse does."""
-        axis = self.compass.axis_at(*interactor.GetEventPosition()) if self.compass else None
+        axis = compass.axis_at(*interactor.GetEventPosition())
         if axis == self._over:
             return
         self._over = axis
         if axis is None:
             QToolTip.hideText()
             return
-        name = self.compass.names[axis]
+        name = compass.names[axis]
         text = self.tr("Look along {0} (key {1})").format(name, "XYZ"[axis])
         QToolTip.showText(QCursor.pos(), text, self.canvas)

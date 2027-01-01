@@ -770,6 +770,26 @@ board one cell thick in places, most numbers changed by less than 0.1 % and are 
   results replaces them. While the mesh is made there is a copy of the model beside yours, `omphys-mesh-check-....yaml`; it is
   removed as soon as it is read. If the program is killed before that, the next check removes it, unless you changed it.
 
+(guide-compare-runs)=
+**Compare with the run before.** Change a value and run again: a line over the results says what changed, and
+*See side by side* puts the previous run beside the one of now. *See only the latest*, or Esc, goes back.
+
+- **One scale for both.** The colours go from the lowest to the highest value of the two, and a larger part is
+  drawn larger. Turning one turns the other. The field, the unit, the step and the section hold for both. A
+  long part has one picture over the other.
+- **Under the pictures** is how much the highest and the lowest value changed; the tooltip says where they are.
+  A temperature has no percentage.
+- **The same time** is shown, not the same step number. If the previous run has no such time, the nearest is
+  shown, and both times are in the titles.
+- **Different meshes** also change the numbers a little: the text says when they differ.
+- **Not in both:** exporting, reports, saved views, reading values and the animation are of one run, and come
+  back when you leave. Mode shapes are not compared, nor is a 2D run with a 3D one.
+- **Only one run is kept**, in `results/<model>_previous`. Running the same calculation again, or changing only
+  probes, outputs or views, does not replace it. Without room on the disk it is not kept, and the line says so.
+- **A run that fails or is stopped** leaves the results as they were, and the line says that they are from
+  before the last change. The exception is a run that had no room for a folder of its own: it writes over the
+  results.
+
 (guide-report)=
 **Make a report.** *Report...*, at the right above the picture, asks where to save and writes one
 HTML file, then opens it in the browser. It has:
@@ -1282,7 +1302,7 @@ Delete, Alt+Up and Alt+Down in the tree), Ctrl+1 to
 Ctrl+6 for the steps, Ctrl+D to save the view of the results, Ctrl+Shift+D to duplicate what is selected, F in a 3D view to see all of it, F1 for this guide, F7 to check and F5 to run, and the menus open with Alt. Tab goes through the window in
 the order it is read: the model tree, the view, the settings, the problems or the log. It also leaves
 tables and texts: inside them, use the arrows. In the YAML tab it leaves the editor too; indent with
-spaces. A tab bar takes the arrows.
+spaces. A tab bar takes the arrows. Esc leaves the comparison of two runs.
 
 Every field has a name for screen readers, and what is wrong with it as its description. Problems
 carry an icon and the word `error`, `missing`, `warning` or `note`; curves differ by their marks and bars by

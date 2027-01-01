@@ -54,7 +54,7 @@ _PLAIN_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
 _ROOM = 2
 """Free space asked for, in times the size of the latest run."""
 
-_NOT_SOLVED = frozenset(
+NOT_SOLVED = frozenset(
     (
         "schema_version",
         "schemas",
@@ -628,7 +628,7 @@ def _solved(manifest: Mapping[str, Any]) -> tuple[Any, ...] | None:
         return None
     geometry = _mapping(manifest.get("geometry"))
     return (
-        {key: value for key, value in content.items() if key not in _NOT_SOLVED},
+        {key: value for key, value in content.items() if key not in NOT_SOLVED},
         manifest.get("omphys_version"),
         manifest.get("provenance"),
         [_hashes(geometry), _hashes(geometry.get("files")), _hashes(geometry.get("data_files"))],

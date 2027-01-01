@@ -13,7 +13,7 @@ from concurrent.futures import Future
 from typing import Any
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QLabel, QWidget
 
 from omphys_gui.model.graphics import PROBE_TIMEOUT_S, GraphicsCheck, start_graphics_check
 from omphys_gui.model.language import tr
@@ -61,13 +61,29 @@ class Canvas(QWidget):
             self._answer = Future()
             self._answer.set_result(graphics)
         self.setMinimumSize(200, 150)
-        self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(0, 0, 0, 0)
+        self.grid = QGridLayout(self)
+        """Where the VTK window is, with room for others beside it (:meth:`put`)."""
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(1)
+        self._cell = 0, 0
         self._hint, self._refused = hint, False
         self.placeholder = QLabel(hint, self)
         self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.placeholder.setWordWrap(True)
-        self._layout.addWidget(self.placeholder)
+        self.grid.addWidget(self.placeholder, *self._cell)
+
+    @property
+    def renders(self) -> bool:
+        """Whether it draws, as far as is known."""
+        return self._render
+
+    def put(self, row: int, column: int) -> None:
+        """Move the VTK window, and the text in its place, to a cell of the grid."""
+        self._cell = row, column
+        for part in (self.placeholder, self.plotter):
+            if isinstance(part, QWidget):  # a test may draw without a window
+                self.grid.removeWidget(part)
+                self.grid.addWidget(part, row, column)
 
     def say(self, text: str = "") -> None:
         """Say in place of the first drawing why there is none yet; nothing gives the hint back.
@@ -103,7 +119,7 @@ class Canvas(QWidget):
             return None
         plotter.setAccessibleName(self._name)
         self.placeholder.setVisible(False)
-        self._layout.addWidget(plotter)
+        self.grid.addWidget(plotter, *self._cell)
         self.plotter = plotter
         return plotter
 

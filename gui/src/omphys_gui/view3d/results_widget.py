@@ -63,6 +63,7 @@ from omphys_gui.qt.video import VideoDialog, VideoRow
 from omphys_gui.qt.workers import LatestTask
 from omphys_gui.view3d.bar import LONG
 from omphys_gui.view3d.canvas import Canvas
+from omphys_gui.view3d.compare_view import Comparison
 from omphys_gui.view3d.ends import Ends, find_ends
 from omphys_gui.view3d.framing import Framing
 from omphys_gui.view3d.reading import probe_place
@@ -459,6 +460,9 @@ class ResultsView(QWidget):
         self.framing = Framing(self.canvas, self._frame, self)
         """The button that shows the whole, the axes and the scale."""
         self.framing.moved.connect(self.changed.emit)
+        self.comparison = Comparison(self)
+        """The run before, beside the one shown."""
+        self.comparison.changed.connect(self._compared)
         self.line_page = LinePage(self)
         self.line_page.done.connect(self._shown)
         self.probe_page = ProbePage(self)
@@ -645,7 +649,9 @@ class ResultsView(QWidget):
                 LINES: _names(self.arrows_box, self.streamlines_box, self.equal_box)
                 if picture and (field.vector or solid)
                 else None,
-                READ: ", ".join(
+                READ: None
+                if self.comparison.on
+                else ", ".join(
                     filter(
                         None,
                         (
@@ -655,7 +661,7 @@ class ResultsView(QWidget):
                     )
                 ),
                 ANIMATION: (self.tr("Play") if self.playing else _names(self.fixed_box))
-                if len(field.frames) > 1 or (field.modes and moves)
+                if self.plays(field) and not self.comparison.on
                 else None,
             }
         )
@@ -809,6 +815,7 @@ class ResultsView(QWidget):
     def _forget(self) -> None:
         self.play_button.setChecked(False)
         self.results = None
+        self.comparison.leave()
         self.mesh = None
         self.busy = False
         self._loader.drop()  # a frame still being read is no longer wanted
@@ -854,6 +861,7 @@ class ResultsView(QWidget):
         self.line_page.shutdown()
         self.probe_page.shutdown()
         self.framing.close()
+        self.comparison.shut()
         self.canvas.shut()
         self.scene = None
 
@@ -1473,7 +1481,7 @@ class ResultsView(QWidget):
             plotter = self.canvas.open()
             if plotter is None:
                 self._read_values()
-                return True
+                return not self.comparison.on or self.comparison.told(display)
             self.scene = ResultsScene(plotter, max(letter_scale(self), 1.0))
             if plotter.iren is not None:  # none in a plotter without a window
                 plotter.iren.add_observer("EndInteractionEvent", lambda *_: self.changed.emit())
@@ -1483,12 +1491,22 @@ class ResultsView(QWidget):
         if self.playing and field.modes:
             # They do not move with the shape.
             display = replace(display, arrows=False, streamlines=False, equal_values=0)
-        marks = self._marks(field, display)
+        pair = self.comparison.ready(display) if self.comparison.on else None
+        if self.comparison.on and pair is None:
+            return False
+        marks = self._marks(field, display) if pair is None else Marks()
         if marks is None:
             return False
         body = display.section.kind if display.section.kind in ("mirror", "turn") else ""
         if body != self._body:  # another shape: the point of view of the last would miss it
             self._body, self._camera_set = body, False
+        if pair is not None:
+            self.comparison.open(pair)
+            self._draw_axes()
+            self.comparison.draw(pair, keep_camera=self._camera_set, camera=self._camera_asked)
+            self.comparison.tell(pair)
+            self._camera_set, self._camera_asked = True, None
+            return True
         self._draw_axes()
         self.scene.show(
             self.mesh,
@@ -1513,8 +1531,44 @@ class ResultsView(QWidget):
             names = ("r", "z")
         self.framing.up = 1 if turned else 2  # the axis that it turns about is drawn upwards
         turns = turned or not flat
-        self.framing.show(self.scene.plotter, names, self.scene.paint, turns=turns)
-        self.framing.compass.taken = LONG + 2 * END_ROOM, BAR_HEIGHT + BAR_BOTTOM
+        plotter = self.comparison.corner if self.comparison.on else self.scene.plotter
+        self.framing.show(plotter, names, self.scene.paint, turns=turns)
+        under = (
+            (0.0, 0.0) if self.comparison.on else (LONG + 2 * END_ROOM, BAR_HEIGHT + BAR_BOTTOM)
+        )
+        self.framing.compass.taken = under
+
+    # ------------------------------------------------------------------ the run before
+    def _compared(self, on: bool) -> None:
+        """Pass to the two runs or back to the latest: what is only of one goes and comes back."""
+        self.play_button.setChecked(False)
+        for button in (
+            self.save_view_button,
+            self.report_button,
+            self.check_button,
+            self.video_button,
+        ):
+            button.setVisible(not on)
+        if self.results is None:
+            return
+        if on:
+            self.readings.forget()  # what was read is of one of the two; the place is kept
+            self.show_page(self.canvas)
+        if self.scene is not None and self.scene.camera_moved() is None:
+            self._camera_set = False  # as from the start, with room for what is seen now
+        self.status.setMinimumHeight(0)
+        self._offer_groups()
+        if not self.busy:  # else the frame does it once read
+            self._redraw()
+
+    def draw_again(self) -> None:
+        """Draw what was being made ready."""
+        if not self.busy:
+            self._redraw()
+
+    def say_problem(self, text: str) -> None:
+        """Say under the picture what went wrong."""
+        self._tell(text)
 
     def _frame(self) -> None:
         if self.scene is not None:
@@ -1531,6 +1585,9 @@ class ResultsView(QWidget):
         field = self.field
         if field is None or self.mesh is None or self.results is None:
             return ()
+        if self.comparison.on:  # it would be of one of the two
+            self.readings.forget()
+            return ()
         pins = self.readings.refresh(self.mesh, field, self.display, self.results.manifest)
         self._offer_groups()  # the place is written by now
         return () if self._swinging else pins
@@ -1544,7 +1601,8 @@ class ResultsView(QWidget):
 
     def read_at(self, x: float, y: float) -> None:
         """Read the value under a point of the picture (VTK's display coordinates)."""
-        if self.scene is None or self.busy or self.mesh is None or self._swinging:
+        off = self._swinging or self.comparison.on
+        if self.scene is None or self.busy or self.mesh is None or off:
             return
         spot = self.scene.spot_at(x, y)
         if spot is not None:
@@ -1615,7 +1673,8 @@ class ResultsView(QWidget):
             self.position_label.setText(
                 f"{field.axes[axis]} = {where:.4g} {unit_sign(length.unit)}"
             )
-        self._tell(self._summary(field, frame, display) + spacing, text)
+        said = self._summary(field, frame, display) + spacing
+        self._tell(*self.comparison.words(said, text))
         # A step with less to say leaves the picture its size, or it would jump as they play.
         room = self.status.heightForWidth(self.status.width())
         self.status.setMinimumHeight(max(self.status.minimumHeight(), room))
@@ -1667,6 +1726,7 @@ class ResultsView(QWidget):
         """Give the text under the picture the room that it needs at the new width."""
         self.status.setMinimumHeight(0)
         super().resizeEvent(event)
+        QTimer.singleShot(0, self, self.comparison.arrange)  # the figures have their size then
 
 
 def _names(*boxes: QCheckBox) -> str:
