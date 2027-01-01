@@ -3,7 +3,7 @@
 A model can read the solids of a FreeCAD document (`.FCStd`) directly. FreeCAD is not needed to
 run it, except to change the sizes of the part: Omphys reads the file. The regions have the labels
 of the tree, and the faces have names that follow the part when its sizes change. Field by field, see
-[FreeCAD document](../reference/model-file.md#freecad-document).
+[FreeCAD document](../reference/model-geometry.md#freecad-document).
 
 To run Omphys from inside FreeCAD instead, see
 [Use Omphys in FreeCAD](use-omphys-in-freecad.md).
@@ -124,4 +124,4 @@ versions were not checked. Reading a document without changing cells runs nothin
 | ... is hidden | Show the solid, or take it out of the group |
 
 A document with 2D sections is not read yet: export the section to STEP and use
-[`cad`](../reference/model-file.md#cad-file).
+[`cad`](../reference/model-geometry.md#cad-file).

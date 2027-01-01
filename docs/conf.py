@@ -32,7 +32,7 @@ templates_path = ["_templates"]
 
 source_suffix = {".md": "markdown", ".rst": "restructuredtext"}
 myst_enable_extensions = ["colon_fence", "dollarmath", "amsmath", "deflist"]
-myst_heading_anchors = 3
+myst_heading_anchors = 4
 myst_fence_as_directive = ["mermaid"]
 
 napoleon_google_docstring = False
@@ -47,4 +47,5 @@ html_logo = "../gui/src/omphys_gui/icons/omphys.svg"
 html_favicon = "../gui/src/omphys_gui/icons/omphys.ico"
 html_static_path = ["_static"]
 html_css_files = ["omphys.css"]
+html_js_files = [("moved.js", {"defer": "defer"})]
 html_title = f"Omphys {release}"

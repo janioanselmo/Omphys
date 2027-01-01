@@ -4,7 +4,7 @@ The heat of a lithium-ion cell depends on its current, its charge, its temperatu
 before. The module `omphys-battery` solves the electrochemistry of the cell with the thermal model, step
 by step: the cell gets the mean temperature of its regions and gives its heat. The equations and
 their limits are in [Battery cells](../theory/battery-cells.md), every key in
-[the reference](../reference/model-file.md#battery-cell), and a whole model, compared with
+[the reference](../reference/model-couplings.md#battery-cell), and a whole model, compared with
 measurements, in `examples/multiphysics/battery_discharge`.
 
 Is one temperature enough, and known? Then the cell's heat as a table in time in a `heat_source` does,

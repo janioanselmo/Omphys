@@ -154,7 +154,7 @@ shells give the logarithmic profiles and the radial jump
 $q' R_c / (2 \pi r_2)$ (P2: $10^{-5}$ relative). The matrix gets
 ill-conditioned as $R_c \to 0$ (condition number $\sim 1/R_c$ once
 $h_c h / k > 1$); with the direct solver the error stays below $10^{-7}$ K down
-to $R_c = 10^{-10}$ m²·K/W on the test wall (see the model-file reference).
+to $R_c = 10^{-10}$ m²·K/W on the test wall (see the [model-file reference](../reference/model-physics.md#contact-resistance)).
 
 **Energy of each time step.** Testing group $g$'s equation with $v_g = 1$
 (admissible: each group has its own space) gives the discrete balance of the
@@ -264,7 +264,7 @@ fields at the end of the step, or, in an `eigenvalue` step, those of the steps b
 *Decay rates.* In an `eigenvalue` step the terms above, with those of SUPG on both sides,
 give a non-symmetric problem, whose rates may be complex
 ([ADR 0051](../adr/0051-eigenvalue-study.md); "Modes of a field carried by a flow" in the
-[model file reference](../reference/model-file.md)).
+[model file reference](../reference/model-studies.md#modes-of-a-field-carried-by-a-flow)).
 
 *Quadrature.* All the volume terms share one quadrature degree, those tested with
 $v$ and those with $\tau \mathbf{u} \cdot \nabla v$. The method is consistent because

@@ -365,6 +365,11 @@ class MixedMember(_Member):
         """Zero: :meth:`residual_norm` knows its round-off."""
         return 0.0
 
+    def is_round_off(self, norm: float) -> bool:
+        """Say yes: a residual above all its terms has not converged."""
+        del norm
+        return True
+
     def judged(self, scale: float, floor: float) -> tuple[float, float]:
         """Return no other scale nor floor: :meth:`residual_norm` is already relative."""
         del scale, floor

@@ -2,7 +2,7 @@
 
 Spheres, cylinders, disks and their unions, differences and intersections can
 be written in the model file, without a CAD program (ADR 0046). Field by field
-reference: [Geometry source](../reference/model-file.md#geometry-source).
+reference: [Geometry source](../reference/model-geometry.md#geometry-source).
 
 ## One round shape
 
@@ -236,7 +236,7 @@ small flat.
 
 ## Make a periodic cell
 
-The sides of a cell cut by its inclusions can be [periodic](../reference/model-file.md#periodic-conditions).
+The sides of a cell cut by its inclusions can be [periodic](../reference/model-physics.md#periodic-conditions).
 Here a quarter of a disk is in each corner, so `left` has three edges (disk, matrix, disk), and so
 has `right`:
 

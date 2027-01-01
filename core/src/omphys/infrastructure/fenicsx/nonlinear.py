@@ -107,7 +107,9 @@ while the residual fell by less than :data:`POOR_DECREASE`, a
 ``RuntimeWarning`` says it is loose for the problem
 (:func:`poor_absolute_stop`). PETSc asks for the step after a failed line search
 too, with the norms of the search before it, which may be the previous solve's: a
-solve that it so accepts without an iteration failed (:func:`not_solved`).
+solve that it so accepts without an iteration failed (:func:`not_solved`). So did one whose steps
+are tiny only because the Jacobian is huge, if it leaves more than the zero field does and that is
+no round-off (:meth:`NewtonSolver.left_unsolved`).
 The linear iterative solver and the coupling checks have no absolute test either when none is given
 (:attr:`~omphys.domain.study.SolverSettings.absolute_floor`). Rejected: an
 absolute tolerance relative to ``||F(0)||`` (its Dirichlet rows, ``-g``, are in
@@ -240,6 +242,9 @@ LOST_STEP = 0.1
 JITTER = 100.0
 """Residual, relative to its change when the field changes in its last digit, that is round-off."""
 
+NO_ROUND_OFF = 1.0e6
+"""The same ratio from which a residual is none of it, when only the free values change."""
+
 LINE_SEARCHES = {LineSearch.BACKTRACKING: "bt", LineSearch.BASIC: "basic"}
 """PETSc's ``snes_linesearch_type`` of each line search."""
 
@@ -253,6 +258,14 @@ minimum there."""
 
 HUGE_VALUES = "; look for a source, a property or a rate that takes huge values"
 """What makes a line search fail at the first iteration (:func:`not_solved`)."""
+
+
+NO_SOLUTION = (
+    "the residual left in the equations is above that of a field of zeros, or of the start, "
+    "though the steps of Newton's method are tiny: the field found is no solution; look for "
+    "a source, a property or a rate that takes huge values between the nodes of an element"
+)
+"""Why a field that Newton's method accepted is refused (:meth:`NewtonSolver.left_unsolved`)."""
 
 
 def newton_options(settings: SolverSettings, linear: Mapping[str, Any]) -> dict[str, Any]:
@@ -330,6 +343,24 @@ def not_solved(iterations: int, step: float, size: float) -> bool:
     return iterations == 0 and not step <= LOOSE_STEP * size  # one that is not a number too
 
 
+def worse_than_zero(final: float, data: float) -> bool:
+    """Whether a residual is larger than the one its solution is measured by.
+
+    ``data`` is the residual at the zero field or, without one (:func:`data_of`), at the start.
+    What Newton's method accepts is normally far below it, so nothing else is computed. A residual
+    above it may still be the round-off of terms that are larger than the data:
+    :func:`changes_of_last_digit` tells.
+    """
+    return not final <= data  # one that is not a number too
+
+
+def data_of(zero: float, start: float) -> float:
+    """Return the residual at the zero field, or that at the start if it is zero or not finite."""
+    import math
+
+    return zero if math.isfinite(zero) and zero > 0 else start
+
+
 @dataclass(frozen=True, slots=True)
 class EarlyStop:
     """A solve that Newton's step ended too early (:func:`early_step_stop`).
@@ -379,6 +410,8 @@ class NewtonStatistics:
         PETSc names of the line searches used (steps may differ).
     start : float
         Residual norm at the start of one solve, before any continuation.
+    zero : float
+        Residual norm of that solve at the zero field.
     picard_iterations : int
         Picard iterations taken before Newton's method, by what solves several fields.
     """
@@ -391,6 +424,7 @@ class NewtonStatistics:
     line_searches: frozenset[str] = frozenset()
     start: float = 0.0
     picard_iterations: int = 0
+    zero: float = 0.0
 
     def add(self, other: NewtonStatistics) -> None:
         """Add the counts of ``other`` to these."""
@@ -652,15 +686,19 @@ class NewtonSolver:
 
         try:
             refused = False
+            unsolved = False
             if _run(self.problem, self.u, done, self.rtol, **_constrained(self.constraint)):
                 refused = self.made_no_step(done)
-                if not refused:
+                unsolved = not refused and self.left_unsolved(done)
+                if not (refused or unsolved):
                     self._look_at_stop(done)
                     return done.iterations
             first = int(self.problem.solver.getConvergedReason())
             if refused:  # what PETSc gives to the same failure in a first solve
                 first = LINE_SEARCH_FAILED[0]
             hint = self._advice(first) + (HUGE_VALUES if refused else "")
+            if unsolved:
+                hint = f"; {NO_SOLUTION}"
             said = f"PETSc reason {first}" if first else f"PETSc error {LIBRARY_ERROR}"
             assign(start, self.u)
             self._refuse_not_finite(start)
@@ -719,6 +757,56 @@ class NewtonSolver:
         if any(final <= bound for bound in known):
             return not self._take_whole_steps(done) and not step <= LOST_STEP * size
         return len(known) == len(bounds) or not self._take_whole_steps(done)
+
+    def left_unsolved(self, done: NewtonStatistics) -> bool:
+        """Whether a field whose last step was small is no solution of the equations.
+
+        The Jacobian is integrated at other points than the residual. Where a source is huge at one
+        of them alone, as where an element of degree 2 overshoots, every step is tiny, whatever the
+        residual, and the round-off of the terms of the Jacobian is as huge (ADR 0029). The
+        residual itself tells: it is above that of the zero field, and hardly changes when the
+        free values change in their last digit.
+        """
+        from petsc4py import PETSc
+
+        snes = self.problem.solver
+        if (
+            not self.tells
+            or snes.getConvergedReason() != PETSc.SNES.ConvergedReason.CONVERGED_SNORM_RELATIVE
+        ):
+            return False
+        final, data = float(snes.getFunctionNorm()), data_of(done.zero, done.start)
+        if not worse_than_zero(final, data):
+            return False
+        [change] = self.change_of_free_values()
+        return final > NO_ROUND_OFF * change  # one that is not a number says nothing
+
+    def change_of_free_values(self, sizes: Sequence[int] | None = None) -> list[float]:
+        """Return :func:`changes_of_last_digit` of all but the prescribed values, at ``problem.x``.
+
+        Of each row of blocks, whose local ``sizes`` are given, or of the whole.
+        """
+        import numpy as np
+
+        from omphys.infrastructure.fenicsx.blocks import bcs_by_block
+
+        spaces = [p.function_space for p in parts(self.u)]
+        owned = [space.dofmap.index_map.size_local * space.dofmap.index_map_bs for space in spaces]
+        rows = bcs_by_block(spaces, self.bcs) if self.blocked else [self.bcs]
+        fixed = np.zeros(sum(owned), dtype=bool)
+        for end, size, bcs in zip(np.cumsum(owned), owned, rows, strict=True):
+            for bc in bcs:
+                dofs = bc.dof_indices()[0]
+                fixed[end - size + dofs[dofs < size]] = True
+        sizes = [self.problem.x.getLocalSize()] if sizes is None else sizes
+        return self._changes(sizes, np.flatnonzero(fixed))
+
+    def _changes(self, sizes: Sequence[int], fixed: Any = ()) -> list[float]:
+        """Return :func:`changes_of_last_digit`, the constrained values complete again."""
+        found = changes_of_last_digit(self.problem, sizes, fixed)
+        if self.constraint is not None:  # an evaluation leaves out the offset of the slaves
+            self.constraint.complete(self.u)
+        return found
 
     def _take_whole_steps(self, done: NewtonStatistics) -> bool:
         """Solve on from the field without a line search, until the steps are small.
@@ -786,26 +874,9 @@ class NewtonSolver:
         """Norm of the change of the residual when the field changes in its last digit.
 
         It sees the round-off inside a term, such as a reaction that is the difference of two
-        large rates, which the Jacobian does not show. Two evaluations; the unknown, and what
-        the forms hold of it, are those of the solution again afterwards.
+        large rates, which the Jacobian does not show.
         """
-        import numpy as np
-
-        problem = self.problem
-        snes, x = problem.solver, problem.x
-        moved, other, residual = x.copy(), x.duplicate(), x.duplicate()
-        try:
-            signs = np.random.default_rng(0).choice([-1.0, 1.0], moved.getLocalSize())
-            moved.array[:] *= 1.0 + 4 * np.finfo(float).eps * signs
-            snes.computeFunction(moved, other)
-            snes.computeFunction(x, residual)
-            if self.constraint is not None:  # an evaluation leaves out the offset of the slaves
-                self.constraint.complete(self.u)
-            other.axpy(-1.0, residual)
-            return float(other.norm())
-        finally:
-            for vector in (moved, other, residual):
-                vector.destroy()
+        return self._changes([self.problem.x.getLocalSize()])[0]
 
     def tell(self) -> None:
         """Warn of what waits in :attr:`early`, if anything; once in each step of a study."""
@@ -971,7 +1042,7 @@ def _run(
     if rtol is not None:
         start, reference = _start_and_zero_norms(snes, x)
         if done.start == 0.0:
-            done.start = start
+            done.start, done.zero = start, reference
         snes.setTolerances(rtol=scaled_rtol(rtol, start, reference))
     broken = False
     try:
@@ -1033,6 +1104,37 @@ def round_off_of(matrix: Any, x: Any, sizes: Sequence[int]) -> list[float]:
     finally:
         for thing in (size, total, matrix):
             thing.destroy()
+
+
+def changes_of_last_digit(problem: Any, sizes: Sequence[int], fixed: Any = ()) -> list[float]:
+    """Norm of the change of each row of blocks when the field changes in its last digit.
+
+    Round-off as the residual itself has it, whatever the Jacobian says. Two evaluations at the
+    ``x`` of the ``problem``, where its unknown, and what the forms hold of it, are afterwards.
+    ``sizes`` holds the local size of each row of blocks and ``fixed`` the local places that keep
+    their value: what a prescribed one is off by is multiplied by its column of the Jacobian.
+    Collective.
+    """
+    import numpy as np
+    from mpi4py import MPI
+
+    snes, x = problem.solver, problem.x
+    moved, other, residual = x.copy(), x.duplicate(), x.duplicate()
+    try:
+        signs = np.random.default_rng(0).choice([-1.0, 1.0], moved.getLocalSize())
+        signs[np.asarray(fixed, dtype=np.int64)] = 0.0
+        moved.array[:] *= 1.0 + 4 * np.finfo(float).eps * signs
+        snes.computeFunction(moved, other)
+        snes.computeFunction(x, residual)
+        other.axpy(-1.0, residual)
+        values = other.getArray(readonly=True)
+        with np.errstate(over="ignore"):  # infinite then
+            squares = [float(np.dot(row, row)) for row in np.split(values, np.cumsum(sizes)[:-1])]
+        total = x.comm.tompi4py().allreduce(np.array(squares), op=MPI.SUM)
+        return [float(np.sqrt(value)) for value in total]
+    finally:
+        for vector in (moved, other, residual):
+            vector.destroy()
 
 
 def _start_and_zero_norms(snes: Any, x: Any) -> tuple[float, float]:
@@ -1146,9 +1248,11 @@ class _PseudoTransient:
                 if tau >= PSEUDO_END:
                     reached = snapshot(newton.u)
                     constrained = _constrained(newton.constraint)
-                    if _run(
-                        newton.problem, newton.u, done, newton.rtol, **constrained
-                    ) and not newton.made_no_step(done):
+                    if (
+                        _run(newton.problem, newton.u, done, newton.rtol, **constrained)
+                        and not newton.made_no_step(done)
+                        and not newton.left_unsolved(done)
+                    ):
                         return True
                     restore(newton.u, reached)  # keep marching from the last pseudo-step
                     tau = PSEUDO_END / PSEUDO_GROWTH
