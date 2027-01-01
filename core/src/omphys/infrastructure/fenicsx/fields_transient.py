@@ -83,6 +83,7 @@ from omphys.infrastructure.fenicsx.fields import (
     FieldForms,
     accept_line_search_stop,
     attach_constant,
+    release_constant,
     stationary_residuals,
     term_norms,
     term_scales,
@@ -487,7 +488,8 @@ class _LinearSteps:
     """A linear block system solved many times, its matrix factorised when it changes.
 
     The matrix is assembled again when asked to, or at every solve if the bilinear form
-    depends on time.
+    depends on time. ``carried`` is the velocity that carries the momentum in it, if one does:
+    the iterative solver needs it.
     """
 
     def __init__(
@@ -497,6 +499,7 @@ class _LinearSteps:
         u: list[Any],
         options: Mapping[str, Any],
         prefix: str,
+        carried: Any = None,
     ) -> None:
         from dolfinx.fem.petsc import LinearProblem
 
@@ -517,18 +520,17 @@ class _LinearSteps:
         if forms.schur is None:
             retry_with_more_memory(self.problem.solver, forms.spaces)
         else:
-            self._saddle = SaddleSolver(context, forms)
+            self._saddle = SaddleSolver(context, forms, carried)
             self._saddle.install(self.problem.solver)
         self._reduced = None
         if forms.constraint is not None:  # periodic sides (ADR 0052)
             self._reduced = ReducedMatrix(self.problem.A, self.problem.a, forms.constraint)
             self._state = self.problem.x.duplicate()
             self.problem.solver.setOperators(self._reduced.matrix)
-        self._kernel = None
         self._pins: Pins | None = None
         if forms.constant is not None:
             matrix = self.problem.A if self._reduced is None else self._reduced.matrix
-            self._kernel = attach_constant(
+            kernel = attach_constant(
                 matrix,
                 forms.spaces,
                 forms.constant,
@@ -537,9 +539,10 @@ class _LinearSteps:
                 singular=self._saddle is not None,
             )
             if self._reduced is not None:
-                self._reduced.pin(self._kernel[1])
+                self._reduced.pin(kernel[1])
             elif self._saddle is None:
-                self._pins = Pins(self.problem.A, self._kernel[1])
+                self._pins = Pins(self.problem.A, kernel[1])
+            release_constant(kernel)
         self._factor = SymmetricFactor(self.problem.solver) if forms.symmetric else None
         self._check = LinearCheck(forms.spaces, forms.bcs, str(context.setup.label))
         self._measured = False
@@ -550,8 +553,7 @@ class _LinearSteps:
         )  # fmt: skip
 
     def close(self) -> None:
-        """Drop the null space and the check; the problem frees its own objects."""
-        self._kernel = None
+        """Drop the check; the problem frees its own objects."""
         self._check.release()
         if self._factor is not None:
             self._factor.release()

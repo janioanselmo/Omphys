@@ -310,6 +310,7 @@ _SOLVER_KEYS = {
     "newton_line_search": "Newton line search",
     "newton_continued": "Newton continuations",
     "newton_pseudo_steps": "Newton pseudo-time steps",
+    "picard_iterations": "Picard iterations",
 }
 
 

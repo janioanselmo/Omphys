@@ -716,6 +716,7 @@ class SolverDoc(_Strict):
     max_iterations: WholeNumber | None = None
     line_search: Literal["backtracking", "basic"] | None = None
     fieldsplit: FieldSplitDoc | None = None
+    picard_iterations: WholeNumber | None = None
 
 
 EngineOption = StrictBool | StrictInt | StrictFloat | StrictStr
