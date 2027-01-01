@@ -250,6 +250,7 @@ from omphys.infrastructure.fenicsx.state_elimination import (
     stand_in,
 )
 from omphys.infrastructure.fenicsx.state_failure import newton_failed, with_state_faults
+from omphys.infrastructure.fenicsx.streamline import TakesStreamlineTest
 from omphys.infrastructure.fenicsx.supports import RigidMotions, SupportCheck, supports_of_one
 from omphys.infrastructure.fenicsx.table_range import (
     CouplingTableMonitor,
@@ -3406,17 +3407,34 @@ def _terms_by_row(
 
     A physics with a broken field has one row per continuity group: the coupling is
     asked for its terms once per group, seeing that group's part (``written_parts``).
+    A source into a physics with streamline stabilisation is tested with its perturbation too.
     """
+
+    def whole(term: CouplingTerm, part: RolePart) -> CouplingTerm:
+        member = members.get(part.label)
+        if member is None or not isinstance(member.formulation, TakesStreamlineTest):
+            return term
+        form = member.formulation.with_coupling_source(
+            part.context, member.setup, term.form, part.test
+        )
+        return CouplingTerm(term.role, form)
+
     placed: list[tuple[CouplingTerm, int | None]] = []
     several: dict[str, list[tuple[int | None, RolePart]]] = {}
     for role, part in group.roles.items():
         if part.label in members and contact_interfaces(members[part.label].setup):
             several[role] = members[part.label].written_parts()
-    placed += [(t, None) for t in terms_of.terms(group, coupling) if t.role not in several]
+    placed += [
+        (whole(t, group[t.role]), None)
+        for t in terms_of.terms(group, coupling)
+        if t.role not in several
+    ]
     for role in (slot.name for slot in coupling.written_slots):
         for row, part in several.get(role, []):
             seen = CoupledGroup({**group.roles, role: part}, group.fields)
-            placed += [(t, row) for t in terms_of.terms(seen, coupling) if t.role == role]
+            placed += [
+                (whole(t, part), row) for t in terms_of.terms(seen, coupling) if t.role == role
+            ]
     return placed
 
 
