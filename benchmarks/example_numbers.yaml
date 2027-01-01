@@ -111,24 +111,39 @@ runs:
     model: examples/bio/electroporation_needles/model.yaml
     set:
       needle_radius: 0.7 mm
+      fine: 0.10 mm
+      coarse: 1.4 mm
     replace:
       "origin: [2.85 mm,": "origin: [3.2 mm,"
     origin: an earlier run
     numbers:
       - value: 0.137 A
-        says: "with a radius of 0.7 mm, twice the stated one, it is 0.137, 0.398 and 0.971 A"
+        says: "with a radius of 0.7 mm, twice the stated one, it is 0.137, 0.398 and 0.971 A (on the 0.10 / 1.4 mm mesh below"
         read:
           half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 1, quantity: current, boundary: middle}}
         formula: "2*half"
       - value: 0.398 A
-        says: "with a radius of 0.7 mm, twice the stated one, it is 0.137, 0.398 and 0.971 A"
+        says: "with a radius of 0.7 mm, twice the stated one, it is 0.137, 0.398 and 0.971 A (on the 0.10 / 1.4 mm mesh below"
         read:
           half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 2, quantity: current, boundary: middle}}
         formula: "2*half"
       - value: 0.971 A
-        says: "with a radius of 0.7 mm, twice the stated one, it is 0.137, 0.398 and 0.971 A"
+        says: "with a radius of 0.7 mm, twice the stated one, it is 0.137, 0.398 and 0.971 A (on the 0.10 / 1.4 mm mesh below"
         read:
           half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 3, quantity: current, boundary: middle}}
+        formula: "2*half"
+  bio.electroporation_needles.thick_coarser:
+    model: examples/bio/electroporation_needles/model.yaml
+    set:
+      needle_radius: 0.7 mm
+    replace:
+      "origin: [2.85 mm,": "origin: [3.2 mm,"
+    origin: an earlier run
+    numbers:
+      - value: 0.397 A
+        says: "on that of the example, 0.397 A at 350 V"
+        read:
+          half: {file: pulses_electric_boundaries.csv, column: value, at: {"time [s]": 2, quantity: current, boundary: middle}}
         formula: "2*half"
   bio.electroporation_tumor:
     model: examples/bio/electroporation_tumor/model.yaml
@@ -650,15 +665,15 @@ runs:
           rich: "field.main.1.vapour.concentration [max]"
           poor: "field.main.1.vapour.concentration [min]"
         formula: rich - poor
-      - value: "7"
-        says: "Newton's method takes 7 iterations"
+      - value: "6"
+        says: "Newton's method takes 6 iterations"
         read: {printed: "coupling \\(\\w+, step 1\\): flow.*?: (\\d+) iteration"}
   flow.vortex_street:
     model: examples/flow/vortex_street/model.yaml
     origin: an earlier run
     numbers:
-      - value: "0.289"
-        says: "| Strouhal number, D f/U: the rhythm | 0.302 | 0.289 | −4 % |"
+      - value: "0.288"
+        says: "| Strouhal number, D f/U: the rhythm | 0.302 | 0.288 | −5 % |"
         read: {vortices: Strouhal number, file: shedding_flow_boundaries.csv, boundary: cylinder}
       - value: "3.17"
         says: "| Drag, largest coefficient | 3.227 | 3.17 | −2 % |"
@@ -680,8 +695,8 @@ runs:
           then: {file: discharge_heat_probes.csv, column: "time [s]", at: {probe: surface}, take: "when 1685 temperature [K]"}
           start: 299.65 K
         formula: then - start
-      - value: 20.7 K
-        says: "| Surface at mid-height, rise at the end of each | 20.7 K |"
+      - value: 20.8 K
+        says: "| Surface at mid-height, rise at the end of each | 20.8 K |"
         read: {end: "probe.discharge.1.heat.temperature [surface]", start: 299.65 K}
         formula: end - start
       - value: 47.3 degC
@@ -934,23 +949,27 @@ runs:
     origin: closed form (Timoshenko and Goodier)
     numbers:
       - value: 60.53 um
-        says: "| 100 mm (bore) | 60.53 µm | 0 | −209.8 MPa | −302.9 MPa | 268.8 MPa |"
+        says: "| 100 mm (bore) | 60.53 µm | 0 | −209.8 MPa | −302.9 MPa | 268.8 MPa | 268.7 MPa |"
         read: "probe.steady.1.solid.displacement [bore, r]"
-      - value: 268.8 MPa
-        says: "| 100 mm (bore) | 60.53 µm | 0 | −209.8 MPa | −302.9 MPa | 268.8 MPa |"
+      - value: 268.7 MPa
+        says: "| 100 mm (bore) | 60.53 µm | 0 | −209.8 MPa | −302.9 MPa | 268.8 MPa | 268.7 MPa |"
         read: "probe.steady.1.solid.von_mises_stress [bore]"
       - value: 116.83 um
-        says: "| 150 mm | 116.83 µm | −26.7 MPa | 17.4 MPa | −102.4 MPa | 105.0 MPa |"
+        says: "| 150 mm | 116.83 µm | −26.7 MPa | 17.4 MPa | −102.4 MPa | 105.0 MPa | 105.0 MPa |"
         read: "probe.steady.1.solid.displacement [middle, r]"
       - value: 105.0 MPa
-        says: "| 150 mm | 116.83 µm | −26.7 MPa | 17.4 MPa | −102.4 MPa | 105.0 MPa |"
+        says: "| 150 mm | 116.83 µm | −26.7 MPa | 17.4 MPa | −102.4 MPa | 105.0 MPa | 105.0 MPa |"
         read: "probe.steady.1.solid.von_mises_stress [middle]"
       - value: 121.06 um
-        says: "| 200 mm (outside) | 121.06 µm | 0 | 133.0 MPa | 39.9 MPa | 118.2 MPa |"
+        says: "| 200 mm (outside) | 121.06 µm | 0 | 133.0 MPa | 39.9 MPa | 118.2 MPa | 118.2 MPa |"
         read: "probe.steady.1.solid.displacement [outside, r]"
       - value: 118.2 MPa
-        says: "| 200 mm (outside) | 121.06 µm | 0 | 133.0 MPa | 39.9 MPa | 118.2 MPa |"
+        says: "| 200 mm (outside) | 121.06 µm | 0 | 133.0 MPa | 39.9 MPa | 118.2 MPa | 118.2 MPa |"
         read: "probe.steady.1.solid.von_mises_stress [outside]"
+      - value: 0.02 percent
+        says: "stress is the derived field `steady_solid_von_mises_stress`, within 0.02 %"
+        read: {run: "probe.steady.1.solid.von_mises_stress [bore]", exact: 268.770 MPa}
+        formula: 1 - run/exact
   pde.boundary_layer:
     model: examples/pde/boundary_layer/model.yaml
     origin: "an earlier run, beside the closed form"
@@ -1066,8 +1085,8 @@ runs:
       - value: 83.9 MPa
         says: "| Stress beside the hole | 83.7 MPa | 83.9 MPa |"
         read: "probe.steady.1.solid.von_mises_stress [beside_the_hole]"
-      - value: "3.35"
-        says: the stress is 3.35 times that of the plain bar
+      - value: "3.36"
+        says: the stress is 3.36 times that of the plain bar
         read: {hole: "probe.steady.1.solid.von_mises_stress [beside_the_hole]", bar: 25 MPa}
         formula: hole/bar
         readme: examples/README.md
@@ -1075,8 +1094,8 @@ runs:
     model: examples/solid/cantilever/model.yaml
     origin: "beam theory, and an earlier run"
     numbers:
-      - value: "-0.1602 mm"
-        says: 0 at the clamp to −0.1602 mm at the tip
+      - value: "-0.1601 mm"
+        says: 0 at the clamp to −0.1601 mm at the tip
         read: {file: steady_solid_probes.csv, column: "displacement[1] [m]", at: {"x [m]": 2.0}}
       - value: 1000 N/m
         says: "`reaction_force_y` is +1000 N/m on `clamped` (the support holds the load up) and −1000 N/m on `tip`"
@@ -1100,7 +1119,7 @@ runs:
     numbers:
       - value: 8 percent
         says: "gives a deflection about 8 % smaller"
-        read: {tip: "probe.steady.1.solid.displacement [axis, y, min]", quadratic: "-0.1602 mm"}
+        read: {tip: "probe.steady.1.solid.displacement [axis, y, min]", quadratic: "-0.1601 mm"}
         formula: 1 - tip/quadratic
   solid.cantilever_modes:
     model: examples/solid/cantilever_modes/model.yaml
@@ -1170,11 +1189,15 @@ runs:
     model: examples/solid/glockenspiel_bar/model.yaml
     set:
       L: 121.3 mm
-    origin: the formula of a beam
+    origin: an earlier run
     numbers:
-      - value: 1760 Hz
-        says: "--set 'L=121.3 mm'` gives the A of the next octave, 1760 Hz"
+      - value: 1756 Hz
+        says: "Omphys gives 1756 Hz, 0.2 % less"
         read: "mode.notes.1.solid.frequency [7]"
+      - value: 0.2 percent
+        says: "Omphys gives 1756 Hz, 0.2 % less"
+        read: {f: "mode.notes.1.solid.frequency [7]", scaled: 1760 Hz}
+        formula: 1 - f/scaled
   solid.rubber_pad:
     model: examples/solid/rubber_pad/model.yaml
     origin: an earlier run
@@ -1265,19 +1288,19 @@ runs:
         formula: "-a - b"
   species.reactive_channel:
     model: examples/species/reactive_channel/model.yaml
-    origin: closed form
+    origin: "an earlier run, beside the closed form"
     numbers:
-      - value: 0.36861 mol/m^3
-        says: "| `c` at the outlet | 0.36861 mol/m³ | `probes`, last point |"
+      - value: 0.36862 mol/m^3
+        says: "| `c` at the outlet | 0.36861 mol/m³ | 0.36862 mol/m³ | `probes`, last point |"
         read: {file: steady_species_probes.csv, column: "concentration [mol/m**3]", at: {index: 10}}
       - value: "3.6861e-5 mol/(m*s)"
-        says: "| `molar_flow`, outlet | +3.6861e-5 mol/(m·s) |"
+        says: "| `molar_flow`, outlet | +3.6861e-5 mol/(m·s) | +3.6861e-5 mol/(m·s) |"
         read: "boundary.steady.1.species.molar_flow [outlet]"
       - value: "-1.00100e-4 mol/(m*s)"
-        says: "| `molar_flow`, inlet | -1.00100e-4 mol/(m·s) |"
+        says: "| `molar_flow`, inlet | -1.00100e-4 mol/(m·s) | -1.00100e-4 mol/(m·s) |"
         read: "boundary.steady.1.species.molar_flow [inlet]"
       - value: "6.324e-5 mol/(m*s)"
-        says: "| consumed by the reaction | 6.324e-5 mol/(m·s) |"
+        says: "| consumed by the reaction | 6.324e-5 mol/(m·s) | 6.324e-5 mol/(m·s) |"
         read:
           i: "boundary.steady.1.species.molar_flow [inlet]"
           o: "boundary.steady.1.species.molar_flow [outlet]"

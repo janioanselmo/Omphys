@@ -28,7 +28,7 @@ and a short README explaining what it shows.
 | [`electric/busbar`](electric/busbar/README.md) | Stationary electric currents in a copper busbar with 10 mV between its ends: the boundary `current` against Ohm's law (R = L/(σA)). |
 | [`electric/busbar_joint`](electric/busbar_joint/README.md) | Two copper bars from a STEP file joined with an electrical contact resistance: the potential jumps at the joint; current and `contact_power` against resistances in series. |
 | [`electric/capacitor_fringing`](electric/capacitor_fringing/README.md) | Electrostatics of two metal discs in air (axisymmetric): the fringing field adds 41 % to the parallel-plate capacitance; capacitance matrix and the force between the discs. |
-| [`solid/bracket_with_hole`](solid/bracket_with_hole/README.md) | A steel bracket pulled beside its hole: the stress is 3.35 times that of the plain bar, against Heywood's fit. |
+| [`solid/bracket_with_hole`](solid/bracket_with_hole/README.md) | A steel bracket pulled beside its hole: the stress is 3.36 times that of the plain bar, against 3.35 by Heywood's fit. |
 | [`solid/cantilever`](solid/cantilever/README.md) | Linear elastic steel cantilever in plane stress (P2): tip deflection against Euler-Bernoulli, reaction force at the clamp, von Mises stress. |
 | [`solid/cantilever_modes`](solid/cantilever_modes/README.md) | Natural frequencies of a 3D steel cantilever (P2, `eigenfrequency` step): the first bending pairs against Euler-Bernoulli, mode shapes as an XDMF series indexed by mode number. |
 | [`solid/tuning_fork`](solid/tuning_fork/README.md) | A steel tuning fork, from shapes: its note, 441 Hz, and the modes of its stem, against a bar held at the bottom of the bow. |

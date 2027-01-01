@@ -26,9 +26,11 @@ that is enough.
 
 | | Published, converged | Omphys, this model | Difference |
 | --- | --- | --- | --- |
-| Strouhal number, D f/U: the rhythm | 0.302 | 0.289 | −4 % |
+| Strouhal number, D f/U: the rhythm | 0.302 | 0.288 | −5 % |
 | Drag, largest coefficient | 3.227 | 3.17 | −2 % |
 | Lift, largest coefficient | 0.987 | 0.80 | −19 % |
+
+Those of Omphys are means over the last three periods, when the swing has grown.
 
 **This model is made to be seen, not to be exact**: its cells (10 mm at the post) and its steps (20 ms) are large, so
 that it ends in minutes. The lift is what suffers most. With smaller ones Omphys reaches the published values within
