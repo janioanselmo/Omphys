@@ -264,6 +264,19 @@ physics:
   current dissipates.
 - **Stationary steps** solve the conduction problem (the steady state).
 
+## Metal inside an insulator
+
+A piece of metal that touches no electrode takes its potential from the small currents of the
+insulator around it. With a contrast of conductivities above about 1e10 the round-off of the matrix
+loses them, so Omphys measures the level of such a region after the solution and, in a linear
+problem, corrects it; a note of the run says by how much. A problem solved with Newton's method, and
+a coupled group, is checked only: a note says by how much the level is off, and the run stops if
+that is 1 % of the range or more. The same holds for temperatures, concentrations and permittivities
+([ADR 0089](../adr/0089-level-of-a-region-in-far-weaker-surroundings.md)).
+
+Where the run stops, give the metal a lower conductivity. A value 1e5 times that of the insulator
+makes its potential uniform to about 1e-6 of the applied voltage.
+
 ## Verification
 
 The tests are in `modules/electric/tests/integration/`; all of them also run
