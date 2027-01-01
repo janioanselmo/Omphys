@@ -90,14 +90,14 @@ All notable changes to this project are documented here. The format follows
   sources alone act on a connected part of the domain, a piece left loose by a gap included. It has no single solution, and
   the run used to end with a meaningless value such as 1e14 K. The message names the region and what to give (ADR 0086).
 - **Behaviour change: linear buckling under a `pressure`** (ADR 0081, #754). In a `buckling` step of `linear_elastic` the
-  pressure now turns with the surface, as that of a fluid, unless the model says otherwise. Versions 1.1.0 to 1.6.1 kept its
+  pressure now turns with the surface, as that of a fluid, unless the model says otherwise. Versions 1.1.0 to 1.6.2 kept its
   direction, which is on the unsafe side for a wall under a fluid: a long thin pipe pressed from outside got 4 E'I/R³ instead
   of 3 E'I/R³, a third too much load. The validation and the run note it. A pressure on a surface with a free edge, or one
   that varies, now stops the buckling step with advice. To get the earlier factors: `options: {pressure_direction: fixed}`;
   for a force on a free end, `traction`.
 - **Behaviour change: natural frequencies under a `pressure`** (ADR 0081). In an `eigenfrequency` step with
   `prestress: previous` of `linear_elastic` the pressure now turns with the surface too, as in a `buckling` step. Versions up
-  to 1.6.1 kept its direction: the first frequency of a long thin pipe pressed from outside reached zero at 4 E'I/R³ instead
+  to 1.6.2 kept its direction: the first frequency of a long thin pipe pressed from outside reached zero at 4 E'I/R³ instead
   of 3 E'I/R³. The validation and the run note it. A pressure on a surface with a free edge, or one that varies, now stops the
   step with advice. To get the earlier frequencies: `options: {pressure_direction: fixed}`. Nothing changes without a
   `pressure`, without `prestress: previous` or for a hyperelastic solid.
@@ -179,6 +179,28 @@ All notable changes to this project are documented here. The format follows
   `2d_axisymmetric`, for heat and a species carried by a solved flow in both, and for `heat_transfer` in 3D. With adaptive
   time steps, the errors of `bioheat`, its thermal damage and `reactions` follow the tolerance as the theory says. No result
   of the program changes.
+
+## [1.6.2] - 2026-12-31
+
+Only security corrections; results do not change. Who opens models from other people should update.
+
+### Security
+
+- A model from somebody else could run a program when it was opened, previewed or run (0.1.0 to 1.6.1). Now:
+  - a `.msh` file that is not a mesh is refused, where Gmsh would read it as a script; a file of Gmsh options beside a mesh
+    (`part.msh.opt`) is not run;
+  - Python modules in the folder of the model are not loaded by the preview, the reports, the videos and the sweeps with
+    `--jobs`;
+  - files of options of PETSc, dolfinx and FFCx in the folder of the run are not read. Those in the home of the user, and the
+    variables such as `PETSC_OPTIONS`, count as before;
+  - `solver.options` of an eigenvalue step takes only options that start with `eps_`, `pep_` or `st_`, whose values are numbers
+    or words, and none that writes or loads a file (ADR 0051).
+
+### Fixed
+
+- A model file with odd content is refused with a message, and its line and column, where it ended in a Python error, an endless
+  wait or full memory: impossible dates, numbers too large, files that are not UTF-8, a list inside itself, very deep nesting,
+  aliases of aliases, units with a huge power and sweeps of a billion points.
 
 ## [1.6.1] - 2026-12-31
 
@@ -2293,7 +2315,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.6.2...HEAD
+[1.6.2]: https://github.com/janioanselmo/Omphys/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/janioanselmo/Omphys/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/janioanselmo/Omphys/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/janioanselmo/Omphys/compare/v1.4.0...v1.5.0
