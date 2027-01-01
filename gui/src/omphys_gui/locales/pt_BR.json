@@ -1986,5 +1986,9 @@
   "at {0} (on {1})": "em {0} (em {1})",
   "at {0}": "em {0}",
   "in the part shown": "na parte mostrada",
-  "in the whole geometry": "na geometria inteira"
+  "in the whole geometry": "na geometria inteira",
+  "There is no disk space to keep the previous run.": "Sem espaço em disco para guardar a rodada anterior.",
+  "The previous run cannot be kept: this one is written over its results.": "Não dá para guardar a rodada anterior: esta é gravada por cima dos resultados dela.",
+  "Another program is using the results of the run before: the new ones are in {0} until it lets them go.": "Outro programa está usando os resultados da rodada anterior: os novos ficam em {0} até ele soltar os antigos.",
+  "The results of the last run are in their place now.": "Os resultados da última rodada agora estão no lugar deles."
 }

@@ -121,6 +121,7 @@ from omphys_gui.model.outline import OutlineNode, find, outline, words_of
 from omphys_gui.model.outline_edit import OUTLINE
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
 from omphys_gui.model.run import EngineSettings, runner_config, sweep_plan
+from omphys_gui.model.run_folders import NotKept
 from omphys_gui.model.run_model_file import model_of
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.search import Entry, everything
@@ -175,6 +176,7 @@ from omphys_gui.qt.panels import (
 from omphys_gui.qt.ready_bar import OfferBar
 from omphys_gui.qt.report import ReportMaker
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
+from omphys_gui.qt.run_folders import ENDING_S, RunKeeper
 from omphys_gui.qt.saved_views import SavedViews
 from omphys_gui.qt.search import SearchDialog
 from omphys_gui.qt.side import SidePanel
@@ -422,6 +424,10 @@ class MainWindow(QMainWindow):
         self.middle.addWidget(self.view)
         self.middle.addWidget(self.results_pages)
         self.mesh_check = MeshCheck(self)
+        self._runs = RunKeeper(self)
+        self._runs.placed.connect(self._run_placed)
+        self._runs.recovered.connect(self._runs_recovered)
+        self._ended: RunOutcome | None = None
         self.saved_views = SavedViews(
             self.results_view,
             lambda: self._document,
@@ -998,6 +1004,8 @@ class MainWindow(QMainWindow):
                 ).format(", ".join(map(str, rows)))
             )
         _remember(Path(path))
+        if document.path is not None and not self.running:
+            self._runs.recover(document.path.parent, str(document.value(("name",))))
         return True
 
     def save(self) -> bool:
@@ -3008,14 +3016,28 @@ class MainWindow(QMainWindow):
         jobs, processes = 1, self.engine_settings.processes
         if sweep:
             jobs, processes = sweep_plan(self.engine_settings, result.points)
-        arguments = model_arguments(path, sweep=sweep, jobs=jobs)
+        output = None if sweep else self._folder_for_the_run(path)
+        arguments = model_arguments(path, sweep=sweep, jobs=jobs, output=output)
         panel = self.sweep_panel if sweep else None
         if not self._start(arguments, path.parent, jobs, processes, panel):
+            self._runs.end(well=False)
             return False
         if sweep:
             self._show_sweep_tab(on=True)
             self._to_the_results(self.sweep_panel)
         return True
+
+    def _folder_for_the_run(self, path: Path) -> str | None:
+        """Return a folder of its own for a run, so that it spoils no results if it fails."""
+        model = str(self._document.value(("name",)))
+        folder = self._runs.begin(path.parent, model, self._document.text)
+        if self._runs.not_kept is NotKept.NO_ROOM:
+            self.log.write(self.tr("There is no disk space to keep the previous run."))
+        elif self._runs.not_kept is not None:
+            self.log.write(
+                self.tr("The previous run cannot be kept: this one is written over its results.")
+            )
+        return folder
 
     def _ready_to_run(self) -> ValidationResult | None:
         """Return the check of a model that can run now; ``None`` (the user is told) if not."""
@@ -3288,6 +3310,36 @@ class MainWindow(QMainWindow):
         self._show_run_state()
 
     def _run_finished(self, outcome: RunOutcome) -> None:
+        cancelled = self._runner.cancelled or outcome.process.cancelled
+        if self._runs.end(well=outcome.ok and not cancelled):
+            self._ended = outcome  # its results are taking their place
+        else:
+            self._run_in_place(outcome)
+
+    def _run_placed(self, folder: Path) -> None:
+        """Go on with a run that ended well, now that its results are in their place."""
+        outcome, self._ended = self._ended, None
+        if outcome is None:
+            return
+        if not self._runs.in_its_place(folder):
+            self.log.write(
+                self.tr(
+                    "Another program is using the results of the run before: the new ones are in "
+                    "{0} until it lets them go."
+                ).format(folder)
+            )
+        manifest = str(folder / MANIFEST_FILE)
+        self._run_in_place(replace(outcome, manifest=manifest, output_dir=str(folder)))
+
+    def _runs_recovered(self) -> None:
+        """Say that the latest results took their place, and show them there if they were seen."""
+        self.log.write(self.tr("The results of the last run are in their place now."))
+        results = self.results_view.results
+        if results is not None and not results.folder.exists():
+            latest = self._document.base_folder / "results" / results.model
+            self._show_results(latest / MANIFEST_FILE)
+
+    def _run_in_place(self, outcome: RunOutcome) -> None:
         self.last_outcome = outcome
         cancelled = self._runner.cancelled or outcome.process.cancelled
         self._run_broke = self._run_document is self._document and not outcome.ok and not cancelled
@@ -3564,6 +3616,7 @@ class MainWindow(QMainWindow):
         pages.setFocusPolicy(Qt.FocusPolicy.TabFocus if several else Qt.FocusPolicy.NoFocus)
 
     def _run_failed(self, message: str) -> None:
+        self._runs.end(well=False)
         self._run_broke = self._run_document is self._document
         self._run_ended()
         self.run_label.setText(self.tr("failed"))
@@ -3598,6 +3651,9 @@ class MainWindow(QMainWindow):
             self._previewer.shutdown()
             self.meshing.shutdown()
             self.mesh_check.shutdown()
+            if self._run_active:
+                self._runner.wait(ENDING_S)
+            self._runs.shutdown()
             self._reader.shutdown()
             self.study_panel.shutdown()
             self.view.close_view()
