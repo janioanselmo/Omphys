@@ -167,9 +167,7 @@ def test_a_linear_solver_that_leaves_a_small_row_unsolved_warns(
     for solver in ("direct", "fieldsplit"):
         step = STATIONARY.replace("HOW", MONOLITHIC).replace("SOLVER", solver)
         [found[solver]] = solve(f"with_{solver}", _model(physics, 80.0, 1.0, power, step))
-    from mpi4py import MPI
-
     assert abs(found["fieldsplit"] - found["direct"]) > 1e-3
     said = [str(w.message) for w in recwarn if "the equations of some physics" in str(w.message)]
-    assert len(said) == (1 if MPI.COMM_WORLD.rank == 0 else 0)
+    assert len(said) == 1  # on every process, as the other warnings of 1.6
     assert all("physics a, heat (monolithic)" in message for message in said)
