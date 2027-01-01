@@ -234,6 +234,27 @@ group (correction).
   steps (the test is on the matrix that is solved; now an error if it is not finite) and the
   pressure of a flow (its test reads no property).
 
+**2027-01-01.** The start of the mixed form with inertia moved a stiff part held by a soft one (correction; ticket
+`MIXED_INERTIA_START`).
+
+- *Defect.* The start of 2026-12-27 corrects `u₀` by what its pressure leaves of the constraint (`p₀/K` in a compressible
+  material, where the step is longer than the pressure waves). The correction was the smallest one weighed by the mass alone,
+  so it strained the stiff part. The forces of that strain, in proportion to the stiffness, entered the next of the three rounds and
+  gave a larger correction. Measured in a block 1e4 times stiffer than the arm that holds it, ν = 0.3, for a motion of 1.5e-3 m:
+  `u₀` of 1e-12, 5e-9 and 2e-5 m after one, two and three rounds, the same with steps of 0.05 and 5 s. So the error grew with
+  the square of the contrast: 2e-4 % of the motion at 1e2, 1.6 % at 1e4, and at 1e9 the result was 1e6 times the right one. No
+  message. One material was right at any stiffness, and so was a block held by an arm at ν = 0.5.
+- *Decision.* The correction of `u₀` weighs `M + τ² A` in the place of `M`: to strain a stiff part costs its stiffness. It is the
+  matrix of a step, so the correction is what a step would do. The equations of `a₀` and `p₀`, and the filter of `v₀`, stay. It
+  takes one more factorisation, in the start only.
+- *Rejected.* To leave the volume as given where ν is under 0.45, which starts a compressible body exactly as the displacement form
+  does: with the decision above it changes the result by 1e-8, and it needs a limit. One round only: it
+  hides the growth, and a displacement interpolated by the user is corrected less.
+- *Measured* against the displacement form, largest difference over the run, relative to the largest displacement (40 steps of
+  0.05 s; 10 of 5 s): contrast 1e2, 1e4 and 1e9 with ν = 0.3, 6e-5 and 2e-4; one material of 100 kPa, 3e-4; ν of 0.47, 0.49
+  and 0.4999, up to 2e-3, 3e-3 and 6e-3, which the elements explain: it does not change with the contrast. With an initial velocity
+  that strains the block, contrast 1 to 1e9, 3e-4. The body starts moved by 2e-8 of the motion at most.
+
 ## References
 
 - C. Taylor, P. Hood, "A numerical solution of the Navier-Stokes equations using
