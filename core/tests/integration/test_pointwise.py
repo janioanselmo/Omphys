@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from omphys.infrastructure.fenicsx.expressions import TableLike, _functions, interpolate_table
-from omphys.infrastructure.fenicsx.pointwise import NotReadError, PointValues, lattice
+from omphys.infrastructure.fenicsx.pointwise import NotReadError, PointValues, lattice, span
 
 pytestmark = pytest.mark.integration
 
@@ -88,11 +88,25 @@ def test_the_values_are_those_of_the_compiled_expression(dimension: int, degree:
     nothing = 0 * fem.Constant(domain, 0.0) * u
     for name, expression in _expressions(domain, u, flux, parts).items():
         compiled = fem.Expression(expression + nothing, points).eval(domain, cells)
-        [(some, values)] = PointValues(expression, domain, points)(cells)
-        assert np.array_equal(some, cells)
-        np.testing.assert_allclose(
-            values, compiled.reshape(values.shape), rtol=1e-10, atol=1e-10, err_msg=name
-        )
+        for some, values in PointValues(expression, domain, points)(cells):
+            assert np.array_equal(some, cells)
+            np.testing.assert_allclose(
+                values, compiled.reshape(values.shape), rtol=1e-10, atol=1e-10, err_msg=name
+            )
+
+
+def test_a_field_moved_as_a_whole() -> None:
+    domain = _mesh(2)
+    flux = fem.Function(fem.functionspace(domain, ("P", 2, (2,))))
+    flux.interpolate(lambda x: np.array([x[0], 3 * x[1]]))
+    points = lattice(domain, 2)
+    cells = np.arange(domain.topology.index_map(2).size_local, dtype=np.int32)
+    values = PointValues(flux[1] ** 2 + ufl.div(flux), domain, points)
+    up = flux, np.array([5.0, 0.5])
+    plain = PointValues(flux[1], domain, points)(cells)
+    for (_, before), (_, moved) in zip(plain, values(cells, up), strict=True):
+        np.testing.assert_allclose(moved, (before + 0.5) ** 2 + 4, atol=1e-10)
+    assert span(flux) == pytest.approx([1.2, 3.9])
 
 
 def test_what_it_does_not_know_is_refused() -> None:

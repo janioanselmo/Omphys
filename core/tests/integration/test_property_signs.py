@@ -199,10 +199,10 @@ def test_a_property_of_a_coupled_group_is_told_once(
     folder: Path, strategy: str, regions: Any
 ) -> None:
     """Also where the electric physics has a mesh of its own, a part of that of the heat."""
-    [found] = _warnings(folder, _joule(strategy, regions, "360 K"))
+    [found] = _warnings(folder, _joule(strategy, regions, "400 K"))
     assert (found.physics, found.property) == ("v", "electrical_conductivity")
     assert found.regions == ("b",)
-    assert found.lowest == pytest.approx(-0.2, rel=1e-3)
+    assert found.lowest == pytest.approx(-1, rel=1e-3)
     assert dict(found.point)["x"] == pytest.approx(2)
 
 

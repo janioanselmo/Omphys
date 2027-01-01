@@ -9,8 +9,9 @@ solution, where the conductivity is negative, and nothing tells.
 cell, for every state that the monitor of the tables sees
 (:class:`~omphys.infrastructure.fenicsx.table_range.TableRangeMonitor`), and keeps the lowest
 value and where and when it was. A steep field ripples from node to node in a run that is right,
-so a property that reads a field is told where a whole cell is below its bound, or a node is far
-below it (:func:`below`). The bound is that of the module that declares the property, so one that
+so a property that is below its bound is worked out again with the fields that it reads a little
+higher and lower, and told only if it is still below (:data:`CELL_RIPPLE`,
+:data:`NODE_RIPPLE`). The bound is that of the module that declares the property, so one that
 may be negative (a Seebeck coefficient, a thermal expansion, a coefficient of ``pde``)
 has none and is never looked at. Of an anisotropic property each principal value is looked at:
 its tensor is positive definite if they are all positive. Nothing is compiled
@@ -34,35 +35,35 @@ from omphys.domain.shared import si_symbol
 from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx.components import components_over
 from omphys.infrastructure.fenicsx.context import FenicsxContext
-from omphys.infrastructure.fenicsx.pointwise import NotReadError, PointValues, lattice
+from omphys.infrastructure.fenicsx.pointwise import NotReadError, PointValues, lattice, span
 
-__all__ = ["MARGIN", "RIPPLE", "PropertyDeparture", "PropertySigns", "below"]
+__all__ = ["CELL_RIPPLE", "MARGIN", "NODE_RIPPLE", "PropertyDeparture", "PropertySigns", "below"]
 
 MARGIN = 1e-3
 """Part of the largest distance to the bound, over a region, that a value may be below it: the
 round-off and the tolerance of the solver."""
 
 
-RIPPLE = 0.5
-"""Part of the largest distance that one node may be below the bound in a cell that is not below it
-as a whole. Ahead of a front, a right run has nodes some 0.2 below; a wrong one, 0.9 (ADR 0090)."""
+CELL_RIPPLE = 0.1
+"""Part of the range of a field by which a right run may have a whole cell beyond the values that
+the field should have: up to 0.073 ahead of a front (ADR 0090)."""
+
+NODE_RIPPLE = 0.42
+"""The same for one node of a cell: up to 0.37 in a right run, and from 0.47 in a wrong one that
+jumps from node to node (ADR 0090)."""
 
 
-def below(lowest: float, whole: float, largest: float) -> bool:
-    """Whether a property is below its bound, and not by round-off or by a ripple of its field.
+def below(lowest: float, largest: float) -> bool:
+    """Whether a property is below its bound, and not by round-off.
 
     Parameters
     ----------
     lowest : float
         Its least value less the bound, over a region.
-    whole : float
-        The least, over the cells, of the largest value in each less the bound: it is negative
-        if a whole cell is below. The same as ``lowest`` for a property that reads no field,
-        which has no ripple.
     largest : float
         Its largest distance to the bound there, on either side.
     """
-    return lowest < 0 and (whole < -MARGIN * largest or lowest < -RIPPLE * largest)
+    return lowest < 0 and lowest < -MARGIN * largest
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +149,7 @@ class PropertySigns:
         self._variable = variable
         self._watched: list[_Value] | None = None
         self._own: Any = None
+        self._fields: list[Any] = []
 
     def observe(self, state: Any = None) -> None:
         """Evaluate the properties with the present fields; ``state`` is the physics' own."""
@@ -168,9 +170,9 @@ class PropertySigns:
                 if not any(function is other for other in fresh):
                     function.x.scatter_forward()
                     fresh.append(function)
+        comm = self._context.mesh.comm
         parts = [(v, part) for v in pending for part in v.parts]
-        # The lowest value, that of a whole cell and, with a minus, the largest distance.
-        ends = np.zeros((3, len(parts)))
+        ends = np.zeros((2, len(parts)))  # the lowest and, with a minus, the largest distance
         places: list[tuple[int, int] | None] = []
         for column, (value, part) in enumerate(parts):
             places.append(None)
@@ -180,23 +182,18 @@ class PropertySigns:
                 known = above[above < np.inf]
                 if not len(known):
                     continue
-                ends[2, column] = min(ends[2, column], -np.abs(known).max())
-                if Dependence.FIELD in value.expression.depends_on():
-                    highest = np.where(np.isfinite(found), above, -np.inf).max(axis=1)
-                    ends[1, column] = min(ends[1, column], highest[np.isfinite(highest)].min())
+                ends[1, column] = min(ends[1, column], -np.abs(known).max())
                 cell, node = divmod(int(np.argmin(above)), above.shape[1])
                 if above[cell, node] < ends[0, column]:
                     ends[0, column] = above[cell, node]
                     places[-1] = int(cells[cell]), node
-            if Dependence.FIELD not in value.expression.depends_on():
-                ends[1, column] = ends[0, column]
         own = ends[0].copy()
-        self._context.mesh.comm.Allreduce(MPI.IN_PLACE, ends, op=MPI.MIN)
+        comm.Allreduce(MPI.IN_PLACE, ends, op=MPI.MIN)
         now = float(self._context.time.value)
-        for (_, part), mine, place, (low, whole, size) in zip(
+        for (value, part), mine, place, (low, size) in zip(
             parts, own, places, ends.T, strict=True
         ):
-            if not below(low, whole, -size):
+            if not below(low, -size) or self._is_ripple(value, part, -size):
                 continue
             if not part.found:
                 part.found, part.since = True, now
@@ -205,6 +202,36 @@ class PropertySigns:
                 part.place = place if mine == low else None
         for value in pending:
             value.done = not value.expression.depends_on() - {Dependence.SPACE}
+
+    def _is_ripple(self, value: _Value, part: _Part, largest: float) -> bool:
+        """Whether a ripple of the fields it reads may be all that puts a property below."""
+        import numpy as np
+        from mpi4py import MPI
+
+        assert value.values is not None
+        spans = [
+            (function, span(function))
+            for function in value.values.functions
+            if any(function is other for other in self._fields)
+        ]
+        if not spans:
+            return False
+        for ripple, whole in ((CELL_RIPPLE, True), (NODE_RIPPLE, False)):
+            tries = [(f, sign * ripple * size) for f, size in spans for sign in (1, -1)]
+            lowest = np.zeros(1)
+            groups = [value.values(part.cells), *(value.values(part.cells, t) for t in tries)]
+            for some in zip(*groups, strict=True):
+                found = np.array([values for _, values in some]) - value.bound
+                best = np.where(np.isfinite(found), found, -np.inf).max(axis=0)
+                best[~np.isfinite(found[0])] = np.nan  # it has no value there
+                seen = best[~np.isnan(best).all(axis=1)]
+                if len(seen):
+                    least = np.nanmax(seen, axis=1) if whole else np.nanmin(seen, axis=1)
+                    lowest[0] = min(lowest[0], least.min())
+            self._context.mesh.comm.Allreduce(MPI.IN_PLACE, lowest, op=MPI.MIN)
+            if below(float(lowest[0]), largest):
+                return False
+        return True
 
     def departures(self) -> list[PropertyDeparture]:
         """Return the properties that went below their bound, on all processes."""
@@ -316,7 +343,9 @@ class PropertySigns:
 
     def _readable(self, state: Any) -> list[_Value]:
         """Return the expressions to follow; those that cannot be read here are left out."""
+        import ufl
         from dolfinx import fem
+        from ufl.algorithms import extract_coefficients
 
         values = self._values()
         if not values:
@@ -331,6 +360,11 @@ class PropertySigns:
             fields = components_over(
                 context.fields, {self._variable: self._own}, context.coordinates
             )
+        self._fields = [
+            function
+            for value in {**context.fields, **fields}.values()
+            for function in extract_coefficients(ufl.as_ufl(value))
+        ]
         kept = []
         for value in values:
             try:

@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterator, Mapping
 from functools import cached_property, lru_cache
 from typing import Any
 
-__all__ = ["CHUNK", "NotReadError", "PointValues", "lattice"]
+__all__ = ["CHUNK", "NotReadError", "PointValues", "lattice", "span"]
 
 CHUNK = 2000
 """Cells taken at once: the memory is that of the values of every operation on them."""
@@ -93,14 +93,25 @@ class PointValues:
             elif kind not in operations and not isinstance(e, _known()):
                 raise NotReadError(f"{kind.__name__}")
 
-    def __call__(self, cells: Any) -> Iterator[tuple[Any, Any]]:
-        """Yield some of the cells and the values there, an array by cell and point."""
+    def __call__(
+        self, cells: Any, moved: tuple[Any, Any] | None = None
+    ) -> Iterator[tuple[Any, Any]]:
+        """Yield some of the cells and the values there, an array by cell and point.
+
+        Parameters
+        ----------
+        cells : array of int
+            Cells of the mesh.
+        moved : tuple of function and array, optional
+            One of :attr:`functions` and what to add to each of its components, as if it were
+            that much higher everywhere: its gradient is the same.
+        """
         import numpy as np
 
         for start in range(0, len(cells), CHUNK):
             some = cells[start : start + CHUNK]
             with np.errstate(all="ignore"):
-                found = _Evaluation(self, some).of(self._expression, (), {})
+                found = _Evaluation(self, some, moved).of(self._expression, (), {})
             yield some, np.broadcast_to(found, (len(some), len(self._points)))
 
     def position(self, cell: int, point: int) -> Any:
@@ -110,6 +121,21 @@ class PointValues:
         x = _Geometry(self._mesh, np.array([cell]), self._points[[point]]).x[0, 0]
         x[np.abs(x) < 1e-12 * np.abs(x).max()] = 0.0  # round-off of a sum that is zero
         return x
+
+
+def span(function: Any) -> Any:
+    """Return the range of each component of a Lagrange function, its nodal values; collective."""
+    import numpy as np
+    from mpi4py import MPI
+
+    dofs = function.function_space.dofmap
+    own = function.x.array[: dofs.index_map.size_local * dofs.index_map_bs]
+    nodal = own.reshape(-1, dofs.index_map_bs)
+    ends = np.full((2, dofs.index_map_bs), -np.inf)
+    if len(nodal):
+        ends[:] = -nodal.min(axis=0), nodal.max(axis=0)
+    function.function_space.mesh.comm.Allreduce(MPI.IN_PLACE, ends, op=MPI.MAX)
+    return ends.sum(axis=0)
 
 
 class _Geometry:
@@ -140,9 +166,10 @@ class _Geometry:
 class _Evaluation:
     """The values of an expression and its parts on one group of cells."""
 
-    def __init__(self, whole: PointValues, cells: Any) -> None:
+    def __init__(self, whole: PointValues, cells: Any, moved: tuple[Any, Any] | None) -> None:
         self._whole = whole
         self._cells = cells
+        self._moved = moved
         self._geometry = _Geometry(whole._mesh, cells, whole._points)
         self._done: dict[Any, Any] = {}
 
@@ -217,6 +244,8 @@ class _Evaluation:
                 if order == 0
                 else np.einsum("jpn,cnk->cpkj", basis[1:], nodal)
             )
+            if order == 0 and self._moved is not None and self._moved[0] is function:
+                self._done[key] = self._done[key] + self._moved[1]
         return self._done[key]
 
 
