@@ -18,7 +18,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_battery-${{ version }}.tar.gz
-  sha256: 6e74eddc3aaede4c469905fe23a85333f6d05ee0b923e386b3fd1d321f6fc1fa
+  sha256: c99302244740c2541919f842e61d633b5ee4ddcd4eb450b8705db1fd840aedc6
 
 build:
   noarch: python
