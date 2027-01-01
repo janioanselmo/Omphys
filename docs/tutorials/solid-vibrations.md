@@ -11,7 +11,7 @@ Read [A steel cantilever](solid-cantilever.md) first: it explains the solid
 mechanics blocks of the model file. The theory is in
 [Solid mechanics: natural frequencies](../theory/solid-mechanics.md#natural-frequencies-and-mode-shapes)
 and [elastodynamics](../theory/solid-mechanics.md#elastodynamics); the step
-keys are in the [model file reference](../reference/model-file.md#eigenvalue-steps).
+keys are in the [model file reference](../reference/model-studies.md#eigenvalue-steps).
 
 ## What you need
 
@@ -96,7 +96,7 @@ solid: natural frequencies (study modes, step 1): <f1>, <f2>, ..., <f6> Hz
 
 and writes them to `manifest.json` under `modes`, each with its eigenvalue
 $\omega^2$ (1/s²), relative residual, and participation factors and effective
-masses ([reference](../reference/model-file.md#participation-factors-and-effective-modal-mass)).
+masses ([reference](../reference/model-studies.md#participation-factors-and-effective-modal-mass)).
 
 ### 3. Compare with beam theory
 

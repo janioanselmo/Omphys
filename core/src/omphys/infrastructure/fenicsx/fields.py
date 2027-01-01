@@ -112,7 +112,7 @@ from omphys.infrastructure.fenicsx.reaction import Reactions
 from omphys.infrastructure.fenicsx.region_series import RegionSeries
 from omphys.infrastructure.fenicsx.regular import pin_newton
 from omphys.infrastructure.fenicsx.saddle import SaddleSolver, SchurForms, linear_options
-from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
+from omphys.infrastructure.fenicsx.table_range import Departure, TableRangeMonitor
 
 if TYPE_CHECKING:
     from omphys.infrastructure.fenicsx.fields_transient import FieldStepper
@@ -291,7 +291,7 @@ class FieldResult:
     summary: FieldSummary
     dofs: int
     sampler: ProbeOutput | None
-    departures: list[TableDeparture]
+    departures: list[Departure]
     derived: DerivedOutput = field(default_factory=DerivedOutput)
     statistics: NewtonStatistics = field(default_factory=NewtonStatistics)
     quantities: list[Any] = field(default_factory=list)

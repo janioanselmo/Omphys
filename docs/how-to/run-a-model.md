@@ -104,7 +104,7 @@ collection that lists, per instant, a `.pvtu` file with one `.vtu` piece per
 MPI process, holding the same P1 field as the XDMF file at the same instants.
 Open the `.pvd` in ParaView or in FreeCAD's FEM workbench, which cannot read
 XDMF (ADR 0021). The files are ASCII: prefer XDMF alone for large transient
-runs. See [Output](../reference/model-file.md#output).
+runs. See [Output](../reference/model-results.md#output).
 
 ### No field files (`formats: []`)
 
@@ -180,7 +180,7 @@ gradients and the stiffness matrix are badly conditioned, which costs accuracy
 and solver iterations. `omphys run` then prints (and sends as a `warning`
 progress event) `poor mesh: n of N cell(s) with SICN below 0.1`, with the worst
 cell's region and position. It is a warning, not an error: the run goes on.
-Set [`mesh.optimize: true`](../reference/model-file.md#mesh-optimisation) (3D), refine
+Set [`mesh.optimize: true`](../reference/model-mesh.md#mesh-optimisation) (3D), refine
 there (`mesh.refinements`, or `mesh.max_size` everywhere), or repair the geometry (sliver faces and very
 short edges of a CAD file are the usual cause). For comparison, Gmsh meshes of clean
 geometries give a minimum SICN of about 0.3 in 3D (`examples/thermal/steel_wall`:
@@ -252,8 +252,8 @@ run, with the values of its parameters and without its `views`), mesh size, unkn
 the range of each field (at the final time, given as `time` in s, for a
 transient step), the boundary quantities and the files written. When a
 solved field leaves a material table or the `valid_for` range of a material
-property, it also lists `warnings`, and `omphys run` prints them; the run
-still succeeds (see [material tables](../reference/model-file.md#values-that-vary-expressions-and-tables)).
+property, or a property given by an expression falls below its least value, it also lists
+`warnings`, and `omphys run` prints them; the run still succeeds (see [material tables](../reference/model-materials.md#values-that-vary-expressions-and-tables)).
 
 ### Boundary quantities
 
@@ -263,7 +263,7 @@ name, boundary, unit, value and, for a transient step, the `time` in s the
 value refers to) and printed by `omphys run`. Values are summed over all MPI
 processes. With `output.boundary_series: true` a transient step also gives
 them at every output instant, in `<stem>_boundaries.csv` (see
-[Output](../reference/model-file.md#output)). On an interface between regions (ADR 0020) there are two entries,
+[Output](../reference/model-results.md#output)). On an interface between regions (ADR 0020) there are two entries,
 one per side, each with `from` (the region the heat leaves) and `to`; with a
 `surface_heat_source` on the interface the two add up to minus the heat
 deposited there; with a `thermal_contact` they are opposite, `∫ (T_from - T_to)/R_c`
@@ -272,7 +272,7 @@ deposited there; with a `thermal_contact` they are opposite, `∫ (T_from - T_to
 interface, `k` the larger conductivity): below it the matrix is too
 ill-conditioned for the direct solver (MUMPS) to keep the temperatures exact,
 and the contact is perfect anyway, so leave the condition out (see "Small
-`R_c`" in the [model file reference](../reference/model-file.md)).
+`R_c`" in the [model file reference](../reference/model-physics.md#contact-resistance)).
 
 Heat reports `heat_flow`, the heat crossing the boundary,
 ∫ -k ∇T·n ds with the outward normal n:
@@ -366,7 +366,7 @@ meshes (closed shells as solids, 3D; see
 [Mesh an STL geometry](mesh-an-stl-file.md)), a FreeCAD document (3D; see
 [Use a FreeCAD document](use-a-freecad-document.md)) or a
 mesh file (Gmsh `.msh`, Abaqus `.inp`, Nastran `.bdf` and `.nas`, VTK `.vtk` and `.vtu`, XDMF `.xdmf`; see `geometry.source` in the
-[model file reference](../reference/model-file.md)),
+[model file reference](../reference/model-geometry.md#geometry-source)),
 with material properties constant or tabulated in the fields (a thermal
 conductivity in temperature, an electrical conductivity in temperature, a
 diffusivity in concentration; solved with Newton's method when a physics reads
@@ -387,7 +387,7 @@ and needs much smaller steps for the same accuracy.
 
 `mesh.adaptive` refines one mesh for a whole transient step of heat transfer, but it does not
 look at the error of the time steps; see
-[Adaptive refinement](../reference/model-file.md#adaptive-refinement).
+[Adaptive refinement](../reference/model-mesh.md#adaptive-refinement).
 
 ### Let Omphys choose the time step
 
@@ -412,7 +412,7 @@ and failed steps and the smallest and largest step (`time_step_min_s`,
 `time_step_max_s`). If a Newton step fails, the step is retried smaller; if
 the step falls below `min_step` (1e-10 of the span if you leave it out), the run
 stops and says at which time and why. All
-keys are in the [model file reference](../reference/model-file.md#time-stepping).
+keys are in the [model file reference](../reference/model-studies.md#time-stepping).
 
 ### Follow a pulse, or a table in time
 
@@ -453,7 +453,7 @@ Newton's method (PETSc SNES with line search), in stationary and transient
 steps. `solver.relative_tolerance`, `solver.absolute_tolerance` and
 `solver.max_iterations` of a step control it (no absolute tolerance by
 default: the tests are relative, see the
-[solver settings](../reference/model-file.md#solver-settings)); `manifest.json` records the
+[solver settings](../reference/model-studies.md#solver-settings)); `manifest.json` records the
 total number of Newton iterations. Newton starts from the previous step's
 result, else from `initial`, else from a value the physics chooses (for heat,
 the highest temperature in the boundary conditions, taking an expression in
@@ -467,7 +467,7 @@ line search, `solver: {line_search: basic}`.
 ### Values that vary in space, time or temperature
 
 Natural conditions and sources accept expressions and tables (see
-[Values that vary](../reference/model-file.md#values-that-vary-expressions-and-tables)).
+[Values that vary](../reference/model-materials.md#values-that-vary-expressions-and-tables)).
 The example `examples/thermal/heated_plate` heats a plate from below with a heat
 flux that varies along it:
 

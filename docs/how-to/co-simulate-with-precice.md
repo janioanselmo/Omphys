@@ -4,7 +4,7 @@ Solve a transient step of a model together with another program, a fluid solver 
 own code for example: the two exchange temperatures and heat flows, or displacements and
 forces, on a shared boundary, and [preCICE](https://precice.org) carries the data between
 them (ADR 0053). Every key of the block is in the
-[model file reference](../reference/model-file.md).
+[model file reference](../reference/model-couplings.md#co-simulation-with-another-program).
 
 Two examples run as they are:
 

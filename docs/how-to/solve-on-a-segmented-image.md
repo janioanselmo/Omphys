@@ -3,7 +3,7 @@
 A tomography, a micrograph or a medical scan becomes a model in four steps: segment it (give each pixel
 the number of its material), turn the segmentation into a mesh with regions, name the sides by place,
 and run. Omphys does not segment or mesh images: it reads the mesh that another program made
-([mesh files of other programs](../reference/model-file.md#mesh-file-of-another-program)).
+([mesh files of other programs](../reference/model-geometry.md#mesh-file-of-another-program)).
 
 There are two ways to make the mesh:
 
@@ -64,7 +64,7 @@ geometry:
 ```
 
 When a pixel is not 1 um (or 1 mm, 1 nm), multiply the points before writing the file, as `compare.py`
-of the case does. Joints between phases are [interfaces](../reference/model-file.md#interfaces-between-regions),
+of the case does. Joints between phases are [interfaces](../reference/model-physics.md#interfaces-between-regions),
 found on the mesh: `interfaces: {joint: {between: [matrix, inclusions]}}`.
 
 ### 4. Solve, and judge the result
@@ -73,7 +73,7 @@ The rest of the model is that of any geometry. The
 [case](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/microstructure_conductivity/model.yaml)
 finds the effective conductivity of a periodic cell: a mean gradient plus a periodic fluctuation,
 written as a [`pde` physics](../reference/pde.md) with `conservative_source` and
-[periodic conditions](../reference/model-file.md#periodic-conditions). For four published images and
+[periodic conditions](../reference/model-physics.md#periodic-conditions). For four published images and
 four contrasts it is within 0.31 % of the tensors computed by others.
 
 Two errors add up, and refining the mesh reduces only the first:

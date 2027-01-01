@@ -18,6 +18,7 @@ from omphys.application.ports.simulation import (
     FieldSummary,
     MeshedGeometry,
     ProbeSummary,
+    PropertyWarning,
     RangeWarning,
     RegionQuantity,
     SimulationError,
@@ -181,6 +182,36 @@ def test_cli_run_prints_the_tables_left_and_succeeds(
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     [entry] = manifest["warnings"]
     assert entry["kind"] == "extrapolated"
+
+
+def test_range_lines_say_where_and_when_a_property_is_below_its_least_value() -> None:
+    from omphys.interfaces.cli.main import _range_lines
+
+    what = ("thermal_conductivity", ("a", "b"), "W/(m*K)", 0.0, -1.18322, (("x", 0.0),))
+    advice = (
+        "; there the equations may have several solutions or none, and the result may not be the "
+        "one sought; check the expression over the values that its fields take, and the initial "
+        "values"
+    )
+    below = "falls to -1.18322 W/(m*K) in"
+    least = "below its least value, 0 W/(m*K)"
+    for warning, said in (
+        (
+            PropertyWarning("s", 1, "heat", "m", *what),
+            f"heat.thermal_conductivity {below} material m (regions a, b) at x = 0 m, {least}",
+        ),
+        (
+            PropertyWarning("s", 1, "heat", "", *what, 5.0, 2.0, "diffusion"),
+            f"heat.thermal_conductivity {below} source diffusion (regions a, b) at x = 0 m and "
+            f"t = 5 s, {least}; it is below since t = 2 s",
+        ),
+        (
+            PropertyWarning("s", 1, "heat", "m", *what, 5.0, 5.0),
+            f"heat.thermal_conductivity {below} material m (regions a, b) at x = 0 m and "
+            f"t = 5 s, {least}",
+        ),
+    ):
+        assert _range_lines([warning]) == [said + advice]
 
 
 def test_range_lines_name_valid_for_and_the_step_when_there_are_several() -> None:

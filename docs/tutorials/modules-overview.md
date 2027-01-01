@@ -34,7 +34,7 @@ Common to the physics modules:
   Electromagnetic waves use Nédélec elements.
 - Values of conditions and sources as constants with a unit, expressions or
   tables in space and time; see
-  [Values that vary](../reference/model-file.md#values-that-vary-expressions-and-tables).
+  [Values that vary](../reference/model-materials.md#values-that-vary-expressions-and-tables).
 - A physics may apply to part of the regions
   ([how-to](../how-to/solve-a-physics-on-part-of-the-regions.md)).
 - Every boundary of a physics reports a consistent ("reaction") quantity in
@@ -239,7 +239,7 @@ a constant current or one in a table of time, in `2d_axisymmetric` and `3d`.
 
 Example: `examples/multiphysics/battery_discharge`. How-to:
 [Heat a model with a battery cell](../how-to/heat-a-model-with-a-battery-cell.md). Every key:
-[Battery cell](../reference/model-file.md#battery-cell). Reasons and limits:
+[Battery cell](../reference/model-couplings.md#battery-cell). Reasons and limits:
 [ADR 0065](../adr/0065-battery-cells-with-pybamm.md).
 
 ## Co-simulation (`omphys-cosim`)

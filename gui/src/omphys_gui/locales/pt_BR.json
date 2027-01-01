@@ -1209,6 +1209,8 @@
   "stopped": "parado",
   "streamlines": "linhas de corrente",
   "About this report": "Sobre este relatório",
+  "The {0} falls to {1} in {2}, and it may not be less than {3}: with such a value the equations may have another solution, and this one may be wrong.": "A propriedade {0} cai a {1} em {2}, e não pode ser menor que {3}: com um valor assim, as equações podem ter outra solução, e esta pode estar errada.",
+  "The lowest value is at {0} s.": "O menor valor é em {0} s.",
   "Beyond it the last value of the table was used.": "Além dela foi usado o último valor da tabela.",
   "Calculated with Omphys {0} on {1}.": "Calculado com o Omphys {0} em {1}.",
   "Checks": "Verificações",
