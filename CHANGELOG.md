@@ -72,6 +72,10 @@ All notable changes to this project are documented here. The format follows
 - `omphys run` warns before the mesh is made when its sizes ask for more than about 1,000,000 cells, with the number and what
   to check; the run goes on. The same warning is in the `--progress jsonl` stream, and `omphys.interfaces.api.run` takes
   `on_warning`.
+- GUI: the line under the picture of the results says in words how high and how low the field is, and where: the
+  coordinates, and the name of the boundary where the model tells it (an interval, a rectangle or a box). In a transient
+  run it also says when, over all the steps saved; a large run is read for that only with *Same colours at all steps*.
+  With a section it speaks of the part shown, and a mode shape has no values.
 
 ### Changed
 
@@ -159,11 +163,22 @@ All notable changes to this project are documented here. The format follows
 - `omphys validate` refuses a probe outside a geometry described in the model file, a line probe with more than 1 000 000
   points, an empty `reference` and `true` where a whole number goes. It warns of a `mesh.max_size` or a time step far too
   small for the model, and of a pattern of `sweep.results` that matches no result.
+- GUI: an update stopped at the instant it starts to remove a version could leave the uninstaller held, without running, and
+  that version on the computer until Windows restarted, with a wait of 10 minutes at the next start.
+- `omphys validate` warns of a parameter set of a battery cell that PyBaMM does not have, with the closest name; only the run
+  found it.
 - Problems of the model file: a wrong name in `regions` or `boundaries` has its own place, a key that is not text (`null:`,
   `1:`) has a plain message, and a location has only keys of the file.
 - GUI: a model file with a number or a date that cannot be read, thousands of digits or of brackets, or a comment that the
   forms cannot keep opens with the problem, its line and its column, and its text as it was; before, it ended in an error or
   held the window for seconds. A file that is not UTF-8 says the line where it stops being so.
+
+### Tests
+
+- More of the physics is verified outside 2D: manufactured solutions for `bioheat` and the coupling `reactions` in 3D and
+  `2d_axisymmetric`, for heat and a species carried by a solved flow in both, and for `heat_transfer` in 3D. With adaptive
+  time steps, the errors of `bioheat`, its thermal damage and `reactions` follow the tolerance as the theory says. No result
+  of the program changes.
 
 ## [1.6.1] - 2026-12-31
 

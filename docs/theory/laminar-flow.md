@@ -531,6 +531,10 @@ channels and the pipe is conserved to $10^{-8}$ or better.
   6·10⁻⁵ with 10 cells on the radius (6·10⁻⁴ with 5), and the wall temperature to 3·10⁻⁵;
 - a manufactured field on Kovasznay flow, cells of 0.1 and 0.05 m: $L^2$ rates 1.93 (P1) and
   2.99 (P2) for the temperature, 1.93 and 3.26 for the concentration;
+- the same on a potential flow, the gradient of a harmonic function, which solves the
+  Navier-Stokes equations with Bernoulli's pressure: in 3D (cells of 1/4 and 1/6 m) 1.89 and
+  2.94, axisymmetric (1/12 and 1/24 m) 1.98 and 3.10 for the temperature, 3.11 for the
+  concentration in P2. The pressure, the only one that the inertia changes there: 2.15 and 1.95;
 - the balances of the table above, and a uniform concentration that stays uniform with SUPG on;
 - a slab heated on one side and cooled by the flow on the other (flow on one region,
   temperature on both): equal to the one with the given velocity to $10^{-9}$.
