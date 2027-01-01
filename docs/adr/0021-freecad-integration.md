@@ -518,8 +518,8 @@ there, open to the author's review:
   still finds the container, before the client is ended.
 
 **The branch of the add-on (2027-01-01).** Decision (Jânio, 2027-01-01): the add-on follows a branch
-that moves only with a published final version, and no longer `main`, whose add-on during the candidates of 2.0 would
-ask for an engine that the user does not have.
+that moves only with a published final version, and no longer `main`: during the candidates of 2.0, `main` would give the add-on of a
+candidate to who has the engine of 1.x.
 
 - The branch is `stable`, and `package.xml` names it; `release.py check` refuses another. It started at v1.6.3.
 - The author moves it by hand, as the last step of [a release](../how-to/make-a-release.md#releasing), to the commit
