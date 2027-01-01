@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A flow with inertia whose mesh is too coarse for it gets a note, with the share of the volume, the region, a place and what
+  to do; and one when fluid comes back in through an outlet, where the equations may have more than one solution
+  (ADR 0086, addendum, #826).
+- Every example is solved weekly and the numbers of its README are checked (`scripts/example_numbers.py`,
+  `benchmarks/example_numbers.yaml`, #817).
 - Release candidates (`2.0.0rc1`): built, signed and published as pre-releases, and offered to nobody; who has one is offered
   the final version (#825). When it opens, it does not offer to remove the final version installed beside it; *Help → Remove
   older versions...* still does.
@@ -100,6 +105,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The READMEs of nine examples give the number of the run, beside the closed form or the published value where there is one.
+- The two solutions behind a step at Re 400 come from an outlet that cuts the eddies, not from the mesh: the page of the
+  theory of the flow said otherwise (#826).
 - The FreeCAD add-on follows the branch `stable`, the last final version, instead of `main` (#828).
 - A material value given at one temperature warns only when the field goes more than 10 K from it (#829).
 - Docs: the reference of the model file, one page of 35 000 words, is now an entry page with a table of every key and seven
@@ -161,6 +169,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- An eigenvalue, buckling or damped step whose solver fails always gives the error of that failure. Now and then, mostly under
+  MPI, a body without supports gave instead a raw PETSc error 58, from freeing the solver (ADR 0051, #830).
 - Updating: an uninstaller of the old version that stands still is given up after 1 minute instead of 10, and tried again at
   the next start; one that never ran no longer holds the folder until Windows restarts (#825).
 - `formulation: mixed` with `dynamics: dynamic`: a stiff part held by a soft compressible one started the motion from a wrong

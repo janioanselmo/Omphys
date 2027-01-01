@@ -351,8 +351,8 @@ Two more checks need the mesh or the result, so the run makes them (ADR 0086):
   may be turned on later, by the time or by an event. For the others, a transient step is a way out
   too.
 - The notes of the run say when a result is out of its model: below absolute zero, out of the range
-  of its data, a Reynolds number above 2300 in an internal flow, large displacements or strains in
-  a linear solid, elements of degree 1 in a solid.
+  of its data, a Reynolds number above 2300 in an internal flow, a flow that its mesh does not
+  resolve, fluid that comes back in through an outlet, large displacements or strains in a linear solid, elements of degree 1 in a solid.
 
 ## Verification block (`omphys verify`)
 
