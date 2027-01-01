@@ -1,0 +1,40 @@
+{
+ "model": {
+  "path": "examples/thermal/copper_slab/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.0",
+  "key": "ba246e38acab39b3"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 4550,
+  "vertices": 1341
+ },
+ "run": {
+  "unknowns": 1341,
+  "time_steps": 120,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   3.2
+  ]
+ },
+ "numbers": {
+  "field.warm_up.1.heat.temperature [min]": [373.100155763, "K"],
+  "field.warm_up.1.heat.temperature [max]": [373.15, "K"],
+  "boundary.warm_up.1.heat.heat_flow [hot_face]": [-19.9875389408, "W"],
+  "boundary.warm_up.1.heat.heat_flow [cold_face]": [19.9875389408, "W"]
+ }
+}

@@ -1,0 +1,52 @@
+{
+ "model": {
+  "path": "benchmarks/validation/solid_open_reference/models/ring.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.0",
+  "key": "0e076deb85667048"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "warnings": [
+  "warning: ring.yaml:30: physics.solid.boundary_conditions: physics solid: study main, step 2: the pressure keeps its direction in the load factors of this step, as a dead load. The pressure of a fluid turns with the surface, and a wall pressed from outside may then buckle under a lower load: a long thin pipe, at three quarters of the factor given here (ADR 0051)"
+ ],
+ "mesh": {
+  "cells": 402,
+  "vertices": 283
+ },
+ "run": {
+  "unknowns": 3868,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   2.7
+  ]
+ },
+ "numbers": {
+  "field.main.1.solid.displacement [min]": [-1.10455781431e-05, "m"],
+  "field.main.1.solid.displacement [max]": [0.0, "m"],
+  "field.main.1.solid.von_mises_stress [min]": [21431115.9461, "Pa"],
+  "field.main.1.solid.von_mises_stress [max]": [23119603.836, "Pa"],
+  "boundary.main.1.solid.reaction_force_x [cut_x]": [102000.0, "N/m"],
+  "boundary.main.1.solid.reaction_force_x [cut_y]": [0.0, "N/m"],
+  "boundary.main.1.solid.reaction_force_x [outside]": [-102000.0, "N/m"],
+  "boundary.main.1.solid.reaction_force_y [cut_x]": [0.0, "N/m"],
+  "boundary.main.1.solid.reaction_force_y [cut_y]": [102000.0, "N/m"],
+  "boundary.main.1.solid.reaction_force_y [outside]": [-102000.0, "N/m"],
+  "mode.main.2.solid.eigenvalue [1]": [4.72144984843, "1"],
+  "mode.main.2.solid.load_factor [1]": [4.72144984843, "1"],
+  "mode.main.2.solid.eigenvalue [2]": [18.763601133, "1"],
+  "mode.main.2.solid.load_factor [2]": [18.763601133, "1"]
+ }
+}

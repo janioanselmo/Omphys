@@ -1,0 +1,59 @@
+{
+ "model": {
+  "path": "benchmarks/validation/solid_open_reference/models/membrane.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.0",
+  "key": "bb4051d347ba6ae5"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 383,
+  "vertices": 230
+ },
+ "run": {
+  "unknowns": 1684,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   2.6
+  ]
+ },
+ "numbers": {
+  "mode.main.1.solid.eigenvalue [1]": [78589.8780307, "1/s^2"],
+  "mode.main.1.solid.frequency [1]": [44.6173157652, "Hz"],
+  "mode.main.1.solid.effective_mass_x [1]": [3.05192024964e-10, "kg/m"],
+  "mode.main.1.solid.effective_mass_y [1]": [110495.247865, "kg/m"],
+  "mode.main.1.solid.eigenvalue [2]": [667329.087004, "1/s^2"],
+  "mode.main.1.solid.frequency [2]": [130.01401172, "Hz"],
+  "mode.main.1.solid.effective_mass_x [2]": [3.31914810663e-10, "kg/m"],
+  "mode.main.1.solid.effective_mass_y [2]": [61200.8808301, "kg/m"],
+  "mode.main.1.solid.eigenvalue [3]": [1044904.57803, "1/s^2"],
+  "mode.main.1.solid.frequency [3]": [162.689096623, "Hz"],
+  "mode.main.1.solid.effective_mass_x [3]": [167969.640811, "kg/m"],
+  "mode.main.1.solid.effective_mass_y [3]": [2.39666026676e-09, "kg/m"],
+  "mode.main.1.solid.eigenvalue [4]": [2389301.22761, "1/s^2"],
+  "mode.main.1.solid.frequency [4]": [246.011599554, "Hz"],
+  "mode.main.1.solid.effective_mass_x [4]": [1.06316966028e-08, "kg/m"],
+  "mode.main.1.solid.effective_mass_y [4]": [28160.2417782, "kg/m"],
+  "mode.main.1.solid.eigenvalue [5]": [5694934.42793, "1/s^2"],
+  "mode.main.1.solid.frequency [5]": [379.808338838, "Hz"],
+  "mode.main.1.solid.effective_mass_x [5]": [3.79797286423e-06, "kg/m"],
+  "mode.main.1.solid.effective_mass_y [5]": [12821.4539305, "kg/m"],
+  "mode.main.1.solid.eigenvalue [6]": [6048073.3679, "1/s^2"],
+  "mode.main.1.solid.frequency [6]": [391.407061891, "Hz"],
+  "mode.main.1.solid.effective_mass_x [6]": [29960.7127123, "kg/m"],
+  "mode.main.1.solid.effective_mass_y [6]": [1.6949710048e-06, "kg/m"]
+ }
+}

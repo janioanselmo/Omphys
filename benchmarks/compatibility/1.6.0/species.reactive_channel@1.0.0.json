@@ -1,0 +1,45 @@
+{
+ "model": {
+  "path": "examples/species/reactive_channel/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.0",
+  "key": "559486080ba8fdd9"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 2406,
+  "vertices": 1314
+ },
+ "run": {
+  "unknowns": 1314,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   5.5
+  ]
+ },
+ "numbers": {
+  "field.steady.1.species.concentration [min]": [0.368604572357, "mol/m**3"],
+  "field.steady.1.species.concentration [max]": [1.0, "mol/m**3"],
+  "boundary.steady.1.species.molar_flow [inlet]": [-0.000100100025005, "mol/(m*s)"],
+  "boundary.steady.1.species.molar_flow [outlet]": [3.68611744457e-05, "mol/(m*s)"],
+  "probe.steady.1.species.concentration [centre, min]": [0.368619241285, "mol/m**3"],
+  "probe.steady.1.species.concentration [centre, max]": [1.0, "mol/m**3"],
+  "history.steady_species.concentration [centre, min]": [0.368619241285, "mol/m**3"],
+  "history.steady_species.concentration [centre, max]": [1.0, "mol/m**3"],
+  "history.steady_species.concentration [centre, mean]": [0.63759984574, "mol/m**3"],
+  "history.steady_species.concentration.rows [centre]": [11.0, "1"]
+ }
+}
