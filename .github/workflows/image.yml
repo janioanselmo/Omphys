@@ -194,8 +194,8 @@ jobs:
             folders: modules/heat/tests
           - part: solid a to l
             folders: modules/solid/tests/integration/test_solid_[a-l]*.py
-          - part: solid, rest
-            folders: modules/solid/tests
+          - part: solid rest, chemistry
+            folders: modules/solid/tests modules/chemistry/tests
             without: modules/solid/tests/integration/test_solid_[a-l]*.py
           - part: multiphysics, electric
             folders: modules/multiphysics/tests modules/electric/tests
@@ -210,12 +210,15 @@ jobs:
             folders: modules/rf/tests modules/bio/tests
           - part: rest
             folders: ""
+            without: core/tests/integration/test_[a-f]*.py
+          - part: core a to f
+            folders: core/tests/integration/test_[a-f]*.py
     env:
       FOLDERS: ${{ matrix.folders }}
       # Files of these folders that another part runs.
       WITHOUT: ${{ matrix.without }}
       # The folders of the parts above: what `rest` leaves out.
-      ELSEWHERE: modules/heat/tests modules/solid/tests modules/bio/tests modules/multiphysics/tests modules/electric/tests modules/flow/tests modules/pde/tests modules/species/tests modules/rf/tests
+      ELSEWHERE: modules/heat/tests modules/solid/tests modules/bio/tests modules/multiphysics/tests modules/electric/tests modules/flow/tests modules/pde/tests modules/species/tests modules/rf/tests modules/chemistry/tests
       # Modules of the repository that the image does not hold, because no release has them yet
       # (`Private :: Do Not Upload`, not in PACKAGES of scripts/release.py): their tests are left
       # out below. scripts/tests/test_module_lists.py keeps this list equal to those modules.
