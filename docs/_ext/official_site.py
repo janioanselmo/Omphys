@@ -37,7 +37,7 @@ DOCUMENTATION = "documentation"
 LANGUAGES = {"en": "", "pt": "pt/"}
 """Language to the folder of its pages."""
 
-PUBLISHED = "1.6.1"
+PUBLISHED = "1.6.2"
 """The version that the page of downloads links to. Change it after the release is published, not
 with the number of the version: the site goes out at each merge, before the files exist."""
 
