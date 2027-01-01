@@ -138,16 +138,6 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- A region that only far weaker surroundings hold, such as a piece of metal inside an insulator that touches no electrode,
-  came out at a wrong level, without a word: 2.5 % off with a contrast of 1e12 in our 1D case, and a metal at 0 V for 0.67 V
-  with 1e17 (copper in PDMS or in glass is there). Currents, electrostatics, heat, species and `pde`, with the direct and the
-  iterative solver, since 1.0.0. A linear problem is now corrected, with a note that says by how much. With Newton's method
-  and in coupled groups the run leaves a note from 0.01 % of the range, and stops from 1 % in one solve (ADR 0089).
-- A monolithic group could leave one physics unsolved, without a word, when its equations are far smaller than its
-  prescribed values: electrostatics (any permittivity), species with the diffusivity of a liquid, currents in an insulator
-  (1e-8 S/m and below), next to heat. Fields were 0.4 to 4 % off in our cases, and 11 % in one. The equations of each physics
-  are now also judged without the prescribed values, and solved on where needed; a run warns if they do not get there. Since
-  0.1.0. Segregated groups, a physics on its own and the groups with a flow that we measured were right (ADR 0029).
 - A model file with odd content no longer ends `omphys validate` or `omphys migrate` in a Python
   error, an endless wait or full memory: impossible dates, numbers too large, files that are not
   UTF-8, control characters, a list inside itself, very deep nesting, aliases of aliases, units
@@ -213,6 +203,24 @@ All notable changes to this project are documented here. The format follows
   `2d_axisymmetric`, for heat and a species carried by a solved flow in both, and for `heat_transfer` in 3D. With adaptive
   time steps, the errors of `bioheat`, its thermal damage and `reactions` follow the tolerance as the theory says. No result
   of the program changes.
+
+## [1.6.3] - 2027-01-01
+
+Two corrections of results that were wrong without a word. Results that were right change by no more than about the tolerance
+of the solver. See whether your models are among these, and run them again.
+
+### Fixed
+
+- A monolithic group could leave one physics unsolved when its equations are far smaller than its prescribed values:
+  electrostatics (any permittivity), species with the diffusivity of a liquid, currents in an insulator (1e-8 S/m and below),
+  next to heat. Fields were 0.4 to 4 % off in our cases, and 11 % in one. The equations of each physics are now also judged
+  without the prescribed values, and solved on where needed; a run warns if they do not get there. Since 0.1.0. Segregated
+  groups, a physics on its own and the groups with a flow that we measured were right (ADR 0029).
+- A region that only far weaker surroundings hold, such as a piece of metal inside an insulator that touches no electrode,
+  came out at a wrong level: 2.5 % off with a contrast of 1e12 in our 1D case, and a metal at 0 V for 0.67 V with 1e17
+  (copper in PDMS or in glass is there). Currents, electrostatics, heat, species and `pde`, with the direct and the iterative
+  solver, since 1.0.0. A linear problem is now corrected, with a note that says by how much. With Newton's method and in
+  coupled groups the run leaves a note from 0.01 % of the range, and stops from 1 % in one solve (ADR 0089).
 
 ## [1.6.2] - 2026-12-31
 
@@ -2349,7 +2357,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.6.2...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.6.3...HEAD
+[1.6.3]: https://github.com/janioanselmo/Omphys/compare/v1.6.2...v1.6.3
 [1.6.2]: https://github.com/janioanselmo/Omphys/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/janioanselmo/Omphys/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/janioanselmo/Omphys/compare/v1.5.0...v1.6.0
