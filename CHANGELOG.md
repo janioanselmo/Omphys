@@ -82,6 +82,10 @@ All notable changes to this project are documented here. The format follows
   coordinates, and the name of the boundary where the model tells it (an interval, a rectangle or a box). In a transient
   run it also says when, over all the steps saved; a large run is read for that only with *Same colours at all steps*.
   With a section it speaks of the part shown, and a mode shape has no values.
+- `solver.picard_iterations` starts a stationary flow solved on its own with Picard iterations before Newton's method (none by
+  default). In the lid-driven cavity with 40 cells a side they take 24 iterations instead of 338 at Re 5000. If they do not
+  settle, or Newton's method does not converge from their result, the solve starts again without them and a note says so
+  (ADR 0033).
 
 ### Changed
 
