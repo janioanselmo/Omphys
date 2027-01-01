@@ -160,12 +160,31 @@ def test_signed_text_that_is_no_object_or_has_an_endless_number_is_refused() -> 
         ("1.5.0", "1.5.0+local", False),
         ("1.5.0", "1.5.0.post1", False),
         ("1.4.0", "1.5.0rc1", False),
+        ("2.0.0", "2.0.0rc1", True),
+        ("2.0.0", "2.0.0rc12", True),
+        ("2.0.0rc10", "2.0.0rc9", True),
+        ("2.0.0rc1", "1.7.0", True),
+        ("1.7.1", "2.0.0rc1", False),
+        ("2.0.0-rc1", "2.0.0rc1", False),
         ("1.5.0", "unknown", False),
         ("9" * 5000 + ".0.0", "1.4.0", False),
     ],
 )
 def test_versions_are_compared_as_numbers(offered: str, running: str, newer: bool) -> None:
     assert is_older(running, offered) is newer
+
+
+def test_a_candidate_is_known_by_its_number() -> None:
+    before = ("2.0.0rc1", "2.0.0-rc.1", "2.0.0b2", "2.0.0.dev3")
+    after = ("2.0.0", "2.0.0+local", "2.0.0.post1", "unknown")
+    assert [versions.is_before_release(version) for version in (*before, *after)] == (
+        [True] * 4 + [False] * 4
+    )
+
+
+def test_the_list_of_a_candidate_is_read_for_its_own_interface() -> None:
+    data = rs.list_of("2.0.0rc1")
+    assert notice.read(data, rs.signed(data), _source()).version == "2.0.0rc1"
 
 
 def test_the_check_of_the_day() -> None:

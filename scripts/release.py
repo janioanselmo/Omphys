@@ -11,13 +11,16 @@ Usage (from the repository root)::
     uv run python scripts/release.py check             # metadata and version consistency
     uv run python scripts/release.py check --tag v1.0.0  # ... and the tag matches the version
     uv run python scripts/release.py bump 0.2.0        # one version everywhere
+    uv run python scripts/release.py bump 2.0.0rc1     # ... or a candidate for it
+    uv run python scripts/release.py next-major        # 2.0.0 after any 1.x, and after 2.0.0rc1
     uv run python scripts/release.py build <out-dir>   # sdist and wheel of every package
 
 All packages share one version (lockstep): one tag releases them together, and each module
 requires the others from its own version on (``omphys>=1.1,<2`` in 1.1.0, ``omphys>=1.1.2,<2``
-in 1.1.2): it may use what they gained in that very release. The FreeCAD add-on is not
-on PyPI but follows the same version (``ADDON_VERSION_FILES``): its *Check Omphys engine*
-warns when its major.minor differs from the engine's. Standard library only, so CI runs it
+in 1.1.2): it may use what they gained in that very release. A candidate is written as PyPI writes
+it, ``2.0.0rc1``, in the packages, the tag (``v2.0.0rc1``) and the names of the files. The FreeCAD
+add-on is not on PyPI but follows the same version (``ADDON_VERSION_FILES``): its *Check Omphys
+engine* warns when its major.minor differs from the engine's. Standard library only, so CI runs it
 with ``uv run --no-project``.
 """
 
@@ -77,8 +80,10 @@ PRIVATE_CLASSIFIER = "Private :: Do Not Upload"
 REQUIRED_URLS = ("Homepage", "Documentation", "Source", "Issues", "Changelog")
 CITATION = ROOT / "CITATION.cff"
 
-RE_VERSION = re.compile(r"^\d+\.\d+\.\d+$")
-RE_TAG = re.compile(r"^v(\d+\.\d+\.\d+)$")
+# PEP 440 in its normal form, which the wheels have in their names: with "2.0.0-rc1" the tag and
+# the files would not have the same text. conda orders it well too.
+RE_VERSION = re.compile(r"\d+\.\d+\.\d+(rc[1-9]\d*)?")
+RE_TAG = re.compile(rf"v({RE_VERSION.pattern})")
 # A Markdown link or image whose target is a path, not a URL or an anchor: broken on PyPI.
 RE_RELATIVE_LINK = re.compile(r"\]\((?!https?://|#|mailto:)([^)\s]+)\)")
 RE_INTERNAL_DEP = re.compile(r"^(omphys(?:-[a-z]+)?)(.*)$")
@@ -124,15 +129,35 @@ def packages() -> list[Package]:
     return [load(folder) for folder in PACKAGES]
 
 
+def is_candidate(version: str) -> bool:
+    """Whether a version is a candidate for a release (``2.0.0rc1``)."""
+    return "rc" in version
+
+
+def final_version(version: str) -> str:
+    """Return the version without the number of a candidate: 2.0.0 for ``2.0.0rc1``."""
+    return version.partition("rc")[0]
+
+
+def next_major(version: str) -> str:
+    """Return the next version that may break compatibility, after a final one or a candidate."""
+    if is_candidate(version):
+        return final_version(version)
+    return f"{int(version.partition('.')[0]) + 1}.0.0"
+
+
 def compatible_range(version: str) -> str:
     """Return the range a package of ``version`` requires of the others.
 
     From its own version, the oldest one it was tested with, to the next release that may
     break compatibility (ADR 0016; in 0.x a minor release may): ``0.1.3`` gives
-    ``>=0.1.3,<0.2``, ``1.4.0`` gives ``>=1.4,<2``.
+    ``>=0.1.3,<0.2``, ``1.4.0`` gives ``>=1.4,<2``. A candidate is named whole, ``2.0.0rc1`` gives
+    ``>=2.0.0rc1,<3``: it comes before 2.0, and pip takes a candidate where one is named.
     """
-    major, minor, patch = (int(part) for part in version.split("."))
+    major, minor, patch = (int(part) for part in final_version(version).split("."))
     oldest = f"{major}.{minor}.{patch}" if patch else f"{major}.{minor}"
+    if is_candidate(version):
+        oldest = version
     return f">={oldest},<0.{minor + 1}" if major == 0 else f">={oldest},<{major + 1}"
 
 
@@ -143,6 +168,8 @@ def accepted_ranges(version: str, *, releasing: bool) -> tuple[str, ...]:
     with: ``bump`` writes the right one, and a tag without it is refused.
     """
     expected = compatible_range(version)
+    if is_candidate(version):
+        return (expected,)
     start = compatible_range(".".join((*version.split(".")[:2], "0")))
     return (expected,) if releasing else tuple(dict.fromkeys((expected, start)))
 
@@ -254,12 +281,12 @@ def check(tag: str | None = None) -> list[str]:
     found = packages()
     version = found[0].version
     problems: list[str] = []
-    if not RE_VERSION.match(version):
-        problems.append(f"core: version {version!r} is not X.Y.Z")
+    if not RE_VERSION.fullmatch(version):
+        problems.append(f"core: version {version!r} is not X.Y.Z or X.Y.ZrcN")
     if tag is not None:
-        match = RE_TAG.match(tag)
+        match = RE_TAG.fullmatch(tag)
         if match is None:
-            problems.append(f"tag {tag!r} is not vX.Y.Z")
+            problems.append(f"tag {tag!r} is not vX.Y.Z or vX.Y.ZrcN")
         elif match.group(1) != version:
             problems.append(f"tag {tag} does not match the packages' version {version}")
     for package in found:
@@ -292,8 +319,8 @@ def bump(version: str) -> list[Path]:
 
     The members that are not published keep their version and get the new ranges.
     """
-    if not RE_VERSION.match(version):
-        msg = f"version {version!r} is not X.Y.Z"
+    if not RE_VERSION.fullmatch(version):
+        msg = f"version {version!r} is not X.Y.Z or X.Y.ZrcN"
         raise ValueError(msg)
     names = "|".join(re.escape(load(folder).name) for folder in PACKAGES)
     pin = re.compile(rf'"({names})\s*[<>=!~][^"]*"')
@@ -368,8 +395,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list", help="folder and name of each published package")
+    commands.add_parser("next-major", help="the next version that may break compatibility")
     check_parser = commands.add_parser("check", help="metadata and version consistency")
-    check_parser.add_argument("--tag", help="release tag (vX.Y.Z) that must match the version")
+    check_parser.add_argument(
+        "--tag", help="release tag (vX.Y.Z or vX.Y.ZrcN) that must match the version"
+    )
     bump_parser = commands.add_parser("bump", help="write one version everywhere")
     bump_parser.add_argument("version")
     build_parser = commands.add_parser("build", help="sdist and wheel of every package")
@@ -379,6 +409,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "list":
         for package in packages():
             print(f"{package.folder}\t{package.name}")
+        return 0
+    if args.command == "next-major":
+        print(next_major(packages()[0].version))
         return 0
     if args.command == "check":
         problems = check(args.tag)

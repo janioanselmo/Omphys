@@ -359,6 +359,31 @@ def test_the_same_version_or_an_older_one_is_never_offered(
     assert window.told == "You have the latest version, Omphys 1.4.0."
 
 
+@pytest.mark.parametrize("running", ["1.7.0", "2.0.0rc1"])
+def test_a_candidate_is_offered_to_nobody(
+    opened: Open, server: rs.Server, qtbot: QtBot, running: str
+) -> None:
+    """Even if it were published by mistake as the latest version."""
+    server.serve(rs.list_of("2.0.0rc2"))
+    window = opened(running=running)
+    window.updates.check_now()
+    settle(qtbot, window)
+    assert window.told == f"You have the latest version, Omphys {running}."
+
+
+@pytest.mark.parametrize("running", ["1.7.0", "2.0.0rc1"])
+def test_the_next_major_version_is_offered(
+    opened: Open, server: rs.Server, qtbot: QtBot, running: str
+) -> None:
+    """To who tries its candidate too, whom no 1.x is offered to."""
+    server.serve(rs.list_of("2.0.0"))
+    window = opened(running=running)
+    window.updates.check_now()
+    settle(qtbot, window)
+    assert "2.0.0" in window.told.replace("2.0.0rc1", "")
+    assert "Later" in window.buttons
+
+
 def test_later_and_skip_this_version(
     qtbot: QtBot, opened: Open, server: rs.Server, today: list[datetime.date]
 ) -> None:

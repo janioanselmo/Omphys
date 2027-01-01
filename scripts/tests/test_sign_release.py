@@ -50,6 +50,7 @@ class FakeGitHub:
         self.releases = [TAG, "v1.4.0"]
         self.latest = "v1.4.0"
         self.draft = True
+        self.prerelease = "rc" in VERSION
         self.immutable = True
         self.conclusion = "success"
         self.in_main = True
@@ -100,6 +101,7 @@ class FakeGitHub:
                 for name, data in self.files.items()
             ]
             state = {"isDraft": self.draft, "isImmutable": self.immutable and not self.draft}
+            state["isPrerelease"] = self.prerelease
             return json.dumps({**state, "assets": listed, "url": "https://x"})
         if action == "download":
             name = options[options.index("--pattern") + 1]
@@ -114,6 +116,7 @@ class FakeGitHub:
         elif action == "edit":
             assert "--draft=false" in options
             self.draft = False
+            self.prerelease = "--prerelease=true" in options
             if "--latest=true" in options:
                 self.latest = TAG
         else:
@@ -134,6 +137,10 @@ class FakeGitHub:
 
 @pytest.fixture
 def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
+    return _github(monkeypatch)
+
+
+def _github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
     fake = FakeGitHub()
     monkeypatch.setattr(sign_release, "run", fake.run)
     monkeypatch.setattr(sign_release, "fetch", fake.fetch)
@@ -247,6 +254,32 @@ def test_a_correction_of_an_older_series_does_not_become_the_latest(
     assert _publish(keys["main"], tmp_path) == 0
     assert github.latest == "v1.10.0"
     assert not github.draft
+
+
+@pytest.mark.parametrize("marked", [True, False])
+def test_a_candidate_is_a_pre_release_and_never_the_latest(
+    keys: dict[str, Path],
+    answer: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    marked: bool,
+) -> None:
+    """Also if the draft was not marked as one, and with 2.0.0rc1 the highest number."""
+    monkeypatch.setattr(sys.modules[__name__], "VERSION", "2.0.0rc1")
+    monkeypatch.setattr(sys.modules[__name__], "TAG", "v2.0.0rc1")
+    answer[0] = "2.0.0rc1"
+    github = _github(monkeypatch)
+    github.prerelease = marked
+    assert _publish(keys["main"], tmp_path) == 0
+    assert not github.draft and github.prerelease
+    assert github.latest == "v1.4.0"
+    assert "no interface offers it" in capsys.readouterr().out
+    assert update_list.read_list(github.files[LIST_NAME])["version"] == "2.0.0rc1"
+    # What a mistake by hand on the page of the release would do.
+    github.prerelease = False
+    assert sign_release.main(["verify", "2.0.0rc1"]) == 1
+    assert "as a final version" in capsys.readouterr().err
 
 
 def _nothing_published(github: FakeGitHub, before: dict[str, bytes]) -> bool:

@@ -31,6 +31,7 @@ from omphys_gui.update.install import (
 )
 from omphys_gui.update.install_files import CancelledError, Report
 from omphys_gui.update.old_versions import UNINSTALLER, Answer, Interface
+from omphys_gui.update.uninstaller import Worker
 
 OLD, NEW = "1.4.0", "1.5.0"
 NEW_ENGINE = f"Omphys-{NEW}"
@@ -51,6 +52,13 @@ class Window:
     def terminate(self) -> None:
         self.ended = True
         self.code = 1
+
+
+class Still:
+    """An uninstaller that does nothing."""
+
+    def work(self) -> int:
+        return 0
 
 
 class World:
@@ -82,6 +90,7 @@ class World:
         self.wsl_lists = True
         self.answers = True
         self.is_installing = False
+        self.uninstaller_stalls = False
         self.cancel_during = ""
         self.cancel = Event()
         self.windows: list[Window] = []
@@ -217,16 +226,19 @@ class World:
             assert install_record.say_it_works(self.place.updates, folder)
         return window
 
-    def uninstall(self, uninstaller: Path) -> None:
+    def uninstall(self, uninstaller: Path) -> Worker | None:
         """In the order of the real one: list, shortcut, files."""
         folder = uninstaller.parent
         self.calls.append(f"uninstall {folder.name}")
+        if self.uninstaller_stalls:
+            return Still()
         for entry in self.registry.iterdir():
             if entry.read_text(encoding="utf-8") == str(folder):
                 entry.unlink()
         self._give_shortcut(folder)
         shutil.rmtree(folder / "conda-meta")
         shutil.rmtree(folder)
+        return None
 
     def discard(self, folder: Path) -> None:
         self.calls.append(f"discard {folder.name}")

@@ -32,7 +32,7 @@ on:
   workflow_call:
     inputs:
       version:
-        description: "Release tag (vX.Y.Z) or version"
+        description: "Release tag (vX.Y.Z, vX.Y.ZrcN) or version"
         type: string
         required: true
       release:
@@ -109,14 +109,14 @@ jobs:
             echo "| Omphys-GUI-$VERSION-Windows-x86_64.exe | $(( bytes / 1000000 )) MB |"
           } | tee -a "$GITHUB_STEP_SUMMARY"
       # The same program with the next number, in its packages too: what it says of itself is what
-      # an update compares.
+      # an update compares. It is the next major version (2.0.0 after any 1.x), the widest jump: the
+      # packages must accept each other, and nothing of the old one may stop it.
       - name: Build the next version
         id: next
         if: env.RELEASE != 'true'
         shell: bash
         run: |
-          now=$(uv run --no-project python -c "import tomllib; print(tomllib.load(open('gui/pyproject.toml', 'rb'))['project']['version'])")
-          next="${now%.*}.$(( ${now##*.} + 1 ))"
+          next=$(uv run --no-project python scripts/release.py next-major | tr -d '\r')
           echo "next=$next" >> "$GITHUB_OUTPUT"
           uv run --no-project python scripts/release.py bump "$next"
           uv run --no-project python scripts/release.py build dist-next
@@ -317,6 +317,11 @@ jobs:
           $installer = (Resolve-Path "next\Omphys-GUI-$env:NEXT-Windows-x86_64.exe").Path
           Install-Gui $installer $next
           Assert-Shortcuts $next
+          $PSNativeCommandUseErrorActionPreference = $true
+          & "$next\python.exe" -m pip check
+          $modules = & "$next\Scripts\omphys.exe" modules
+          $modules
+          if ($modules -match '^\s*ERR') { throw 'a module does not accept the next major version' }
           Uninstall-Gui $next
           Show-Shortcuts 'after uninstalling the later version'
           Assert-Shortcuts $env:PREFIX_DIR
@@ -530,10 +535,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # From a version that users have, with its own window and button (version=SHA-256); the
+          # others start from the version of this checkout. Put the last published one here.
           - group: all goes well
-            tests: all_goes_well
+            tests: candidate_is_not_offered all_goes_well
+            from: 1.6.3=6aa269ab681916df58cef99caf34efd8bc38d3460dec0332657427d2a4c5f0cc
           - group: refused
-            tests: another_key another_file engine_that_does_not_solve
+            tests: another_key candidate_is_not_offered another_file engine_that_does_not_solve
           - group: killed while it installs
             tests: killed_in_the_download killed_while_the_engine_installs killed_while_the_interface_installs
           - group: killed before the new window
@@ -545,6 +553,7 @@ jobs:
     env:
       OLD_ENGINE: "1.4.0"
       TESTS: ${{ matrix.tests }}
+      FROM: ${{ matrix.from }}
       NEXT: ${{ needs.build.outputs.next }}
       VERSION: ${{ needs.build.outputs.version }}
     defaults:
@@ -572,6 +581,18 @@ jobs:
             Start-Sleep $wait
             try { wsl.exe --update; break } catch { if ($wait -eq 90) { throw } }
           }
+      - name: The version to update from
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $old = "assets\Omphys-GUI-$env:VERSION-Windows-x86_64.exe"
+          if ($env:FROM) {
+            $number, $sha = $env:FROM -split '='
+            $old = 'published.exe'
+            curl.exe --fail --location --silent --show-error --retry 3 --output $old "https://github.com/janioanselmo/Omphys/releases/download/v$number/Omphys-GUI-$number-Windows-x86_64.exe"
+            if ((Get-FileHash $old -Algorithm SHA256).Hash -ne $sha) { throw "the SHA-256 of $number is not the published one" }
+          }
+          "OLD=$old" >> $env:GITHUB_ENV
+          "from $old to $env:NEXT"
       - name: Update
         timeout-minutes: 25 # it takes 4 to 11; a step that hangs must leave its log
         env:
@@ -579,7 +600,7 @@ jobs:
         run: |
           uv run --no-project --with cryptography==51.0.1 --with psutil==7.2.2 `
             python installer\windows\tests\smoke_versions.py (-split $env:TESTS) `
-            --old "assets\Omphys-GUI-$env:VERSION-Windows-x86_64.exe" `
+            --old $env:OLD `
             --new "next\Omphys-GUI-$env:NEXT-Windows-x86_64.exe" --next $env:NEXT `
             --engine "engine\Omphys-$env:OLD_ENGINE.wsl" --script engine\Install-Omphys.ps1
           exit $LASTEXITCODE

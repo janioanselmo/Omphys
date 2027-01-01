@@ -46,6 +46,7 @@ from omphys_gui.update.install_files import (
 )
 from omphys_gui.update.install_record import Phase, Record, RecordError, same_folder
 from omphys_gui.update.old_versions import Answer, Engine, Interface, Kept, Removal
+from omphys_gui.update.uninstaller import Worker
 from omphys_gui.update.versions import is_older
 
 OPEN_TIMEOUT = 300.0
@@ -155,8 +156,8 @@ class Outside(Protocol):
     def open_interface(self, folder: Path) -> Opened:
         """Open the window of the new interface."""
 
-    def uninstall(self, uninstaller: Path) -> None:
-        """Start the uninstaller of an interface."""
+    def uninstall(self, uninstaller: Path) -> Worker | None:
+        """Start the uninstaller of an interface, and return what tells whether it works."""
 
     def discard(self, folder: Path) -> None:
         """Delete an interface that has no uninstaller, or half of one, and its shortcuts."""
@@ -817,10 +818,10 @@ class _Work:
         if not has_uninstaller:
             return Removal(part, Kept.CANNOT_LOOK, f"no {old.UNINSTALLER}")
 
-        def uninstall(program: Path) -> None:
+        def uninstall(program: Path) -> Worker | None:
             if str(folder) not in self.record.uninstalling:
                 self.write(uninstalling=(*self.record.uninstalling, str(folder)))
-            self.outside.uninstall(program)
+            return self.outside.uninstall(program)
 
         return old.remove_interface(
             part, self.place.documents, uninstall=uninstall, stop=self.outside.closing

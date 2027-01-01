@@ -57,6 +57,8 @@ def make(
     )
     monkeypatch.delenv(updates.OFF_VARIABLE, raising=False)
 
+    monkeypatch.setattr(old_versions, "__version__", "1.4.0")
+
     def made(opened_before: int = 1) -> MainWindow:
         updates.QSettings().setValue(updates.OPENED_KEY, opened_before)
         window = MainWindow(
