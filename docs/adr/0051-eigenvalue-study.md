@@ -604,6 +604,13 @@ A linear `pde` with `mass` and `prestress: previous` always stopped, but only af
 when a term of the stiffness reads time or a state or global variable. The modes are then those at the end of the step before; a coefficient of time
 with damping, refused until now, is taken too.
 
+**2027-01-01, the error of a solve that fails** (correction; ticket `EIGEN_DESTROY_ERROR`). The solver was freed before its failure
+became the error of the run, and PETSc may refuse: a solve that stops between two vectors leaves the matrix of SLEPc's small
+dense problem (`DS`) in use. Every process then gave "error 58" in place of the real one. Seen with the buckling of a body without supports, the
+inner product of which is its singular stiffness: a zero of it has the sign of the round-off, so the solve stops at the
+first vector (freed without error) or at a later one. Now the first failure is always the one raised; the small problem is left in
+memory, and anything else that cannot be freed goes as a note to that failure. After a good solve an error of freeing is raised, as before.
+
 ## Alternatives considered
 
 - **A new generic study replacing ADR 0028's steps** (`{type: eigenvalue, kind: ...}`):
