@@ -196,15 +196,15 @@ a model that has degree 1, or says none, the line above the view says to change 
 
 *Refinements* is a table of the zones with smaller cells: regions, boundaries or a box, the size there, and the length
 over which the cells grow. A zone with a `distance` is shown as YAML. More:
-[Automatic levels](../reference/model-file.md#mesh-level) and
-[Mesh size](../reference/model-file.md#mesh-size).
+[Automatic levels](../reference/model-mesh.md#mesh-level) and
+[Mesh size](../reference/model-mesh.md#mesh-size).
 
 (guide-study)=
 ### Step 5: Study
 
 Say what kind of answer you want. *Stationary* is the final state, when nothing changes any more.
 *Transient* follows the changes in time, and asks for the end and the time step. *Eigenvalue* gives
-natural frequencies and buckling loads. More: [Time stepping](../reference/model-file.md#time-stepping).
+natural frequencies and buckling loads. More: [Time stepping](../reference/model-studies.md#time-stepping).
 
 (guide-results)=
 ### Step 6: Results
@@ -680,7 +680,7 @@ it away. Typing the place needs no picture and no mouse, and reaches the inside 
 
 - **The value is interpolated in the element**, between the values that the files hold at the mesh vertices; it is
   not read from the colour. For a field solved with degree 2 or more that is not the whole solution between
-  the vertices, and the text says so: a [probe](../reference/model-file.md#probes) of the model is more exact. The same holds
+  the vertices, and the text says so: a [probe](../reference/model-results.md#probes) of the model is more exact. The same holds
   for the von Mises stress: near a place where it is zero, in a coarse mesh, the two may be far apart.
 - **The place is that of the geometry as built**, also on the deformed shape. On a clip or a slice it is that of the cut;
   with *Streamlines* or *Equal values* in a solid, that of the line or surface under the mouse.
@@ -738,7 +738,7 @@ one chosen, or the first, is drawn again with the new results.
   the run has no result at the time of a view, the closest is shown and the time is said.
 - If the results no longer have the field, the probe or the table, the view says so and stays in the list.
 
-The views are part of the model file ([`views`](../reference/model-file.md#views)): save the model to
+The views are part of the model file ([`views`](../reference/model-results.md#views)): save the model to
 keep them. Omphys 1.5.0 and older do not open a model that has them.
 
 (guide-mesh-check)=

@@ -10,8 +10,8 @@ The model is `examples/thermal/radiant_oven/model.yaml` in the repository. The
 condition used is `surface_to_surface` of heat transfer (ADR 0022); the step-by-step
 guide for your own models is
 [Model radiation between surfaces](../how-to/model-radiation-between-surfaces.md), and
-every key is in the [model-file reference](../reference/model-file.md)
-(*Surface-to-surface radiation*).
+every key is in the model-file reference
+([Surface-to-surface radiation](../reference/model-physics.md#surface-to-surface-radiation)).
 
 ## What you need
 

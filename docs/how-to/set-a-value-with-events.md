@@ -108,4 +108,4 @@ exists and that `value` has the variable's dimension.
   inertia, and events triggered by a condition (only given instants).
 
 The full description is in the
-[model file reference](../reference/model-file.md#global-variables-and-events).
+[model file reference](../reference/model-couplings.md#global-variables-and-events).

@@ -42,7 +42,7 @@ co_simulation:
 
 A time window is a step of the study. The cells have no electrical connection. `2d_axisymmetric`
 or `3d` with the whole cell in the model, and `scheme: backward_euler` (the default). Every key and
-result: [reference](https://janioanselmo.github.io/Omphys/reference/model-file.html#battery-cell). Step by step:
+result: [reference](https://janioanselmo.github.io/Omphys/reference/model-couplings.html#battery-cell). Step by step:
 [Heat a model with a battery cell](https://janioanselmo.github.io/Omphys/how-to/heat-a-model-with-a-battery-cell.html).
 Equations and verification: [Battery cells](https://janioanselmo.github.io/Omphys/theory/battery-cells.html). A whole model:
 [`examples/multiphysics/battery_discharge`](https://github.com/janioanselmo/Omphys/tree/main/examples/multiphysics/battery_discharge).
