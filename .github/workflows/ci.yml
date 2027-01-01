@@ -116,7 +116,8 @@ jobs:
   # The same tests as in one job, in parts that run at the same time (one job took 37 min). A part
   # runs its folders in series and with MPI; the part `rest` runs every folder no other part names,
   # so a new module is tested without a change here. A part may leave some files of its folders
-  # (`without`) to another, which names them by the same patterns;
+  # (`without`) to another, which names them by the same patterns (a new file of core/tests runs
+  # in `core a to f` or in `rest`, by its name);
   # scripts/tests/test_module_lists.py checks that every file runs in one part. The check that
   # protects main is `integration-result`, below.
   integration:
@@ -131,8 +132,8 @@ jobs:
             folders: modules/heat/tests
           - part: solid a to l
             folders: modules/solid/tests/integration/test_solid_[a-l]*.py
-          - part: solid, rest
-            folders: modules/solid/tests
+          - part: solid rest, chemistry
+            folders: modules/solid/tests modules/chemistry/tests
             without: modules/solid/tests/integration/test_solid_[a-l]*.py
           - part: multiphysics, electric
             folders: modules/multiphysics/tests modules/electric/tests
@@ -147,12 +148,15 @@ jobs:
             folders: modules/rf/tests modules/bio/tests
           - part: rest
             folders: ""
+            without: core/tests/integration/test_[a-f]*.py
+          - part: core a to f
+            folders: core/tests/integration/test_[a-f]*.py
     env:
       FOLDERS: ${{ matrix.folders }}
       # Files of these folders that another part runs.
       WITHOUT: ${{ matrix.without }}
       # The folders of the parts above: what `rest` leaves out.
-      ELSEWHERE: modules/heat/tests modules/solid/tests modules/bio/tests modules/multiphysics/tests modules/electric/tests modules/flow/tests modules/pde/tests modules/species/tests modules/rf/tests
+      ELSEWHERE: modules/heat/tests modules/solid/tests modules/bio/tests modules/multiphysics/tests modules/electric/tests modules/flow/tests modules/pde/tests modules/species/tests modules/rf/tests modules/chemistry/tests
       # MPICH (conda-forge) talks through UCX, which tried the RDMA card (Azure MANA) some
       # runners have and failed with "Address not valid" in MPI_Init: the job died now and then
       # with code 143 within a second (08/12/2026). Shared memory and TCP only.
@@ -172,11 +176,27 @@ jobs:
           cache-environment: true
       - run: pip install -e "./core[uq]" -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species -e ./modules/flow -e ./modules/pde -e ./modules/multiphysics -e ./modules/bio -e ./modules/cosim -e ./modules/chemistry -e ./modules/battery -e ./modules/rf
       - name: Cantera, for the reactor that a simulation of omphys-chemistry is compared with
-        if: matrix.part == 'rest'
+        if: contains(matrix.folders, 'modules/chemistry/tests')
         # The versions of uv.lock. --no-deps: NumPy comes from conda, and pip must not replace it.
         run: |
           pip install --no-deps cantera==3.2.0 ruamel.yaml==0.19.1
           python -c "import cantera, dolfinx; print(cantera.__version__, dolfinx.__version__)"
+      # The weak forms that FFCx compiled in an earlier run. FFCx names each file by the form, its
+      # version and the compiler flags, so a form that changed is compiled again whatever the key;
+      # the key only says when to store a new cache. The part is its position in the matrix (a
+      # key holds no commas): add a part at the end, so that the others keep their caches.
+      - name: Restore the compiled forms
+        id: forms
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/fenics
+          key: forms-ubuntu-24.04-${{ strategy.job-index }}-${{ hashFiles('environment.yml', 'conda-lock.yml') }}-${{ hashFiles('core/src/omphys/infrastructure/fenicsx/**', 'modules/*/src/*/infrastructure/fenicsx/**') }}
+          restore-keys: forms-ubuntu-24.04-${{ strategy.job-index }}-${{ hashFiles('environment.yml', 'conda-lock.yml') }}-
+      - name: Mark the restored forms as not read
+        run: |
+          mkdir -p ~/.cache/fenics
+          find ~/.cache/fenics -type f -exec touch -a -d 2000-01-01 {} +
+          echo "$(find ~/.cache/fenics -name '*.c.cached' | wc -l) forms, $(du -sh ~/.cache/fenics | cut -f1)"
       - name: Integration tests
         run: |
           ignored=()
@@ -224,6 +244,28 @@ jobs:
             fi
           done
           exit "$status"
+      # Only complete forms (a `.c` without its `.c.cached` makes FFCx wait and fail with
+      # TimeoutError) that this run compiled or read, so that the cache does not grow. Stored on
+      # main only, which every pull request reads: one of a pull request serves no other. A job
+      # that failed or was cancelled does not get here.
+      - name: Choose the compiled forms to store
+        if: github.ref == 'refs/heads/main' && steps.forms.outputs.cache-hit != 'true'
+        run: |
+          cd ~/.cache/fenics
+          echo "before: $(find . -name '*.c.cached' | wc -l) forms, $(du -sh . | cut -f1)"
+          echo "not read: $(find . -name '*.so' ! -newerat 2001-01-01 | wc -l)"
+          find . -name '*.so' ! -newerat 2001-01-01 -delete
+          for c in *.c; do
+            if [ ! -e "$c.cached" ] || ! compgen -G "${c%.c}.*.so" > /dev/null; then rm -f "${c%.c}".*; fi
+          done
+          find . -name '*.o' -delete
+          echo "stored: $(find . -name '*.c.cached' | wc -l) forms, $(du -sh . | cut -f1)"
+      - name: Store the compiled forms
+        if: github.ref == 'refs/heads/main' && steps.forms.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/fenics
+          key: ${{ steps.forms.outputs.cache-primary-key }}
       - name: The GUI against the engine (Qt offscreen)
         if: matrix.part == 'rest'
         # Versions of uv.lock, so a new release of Qt does not break the job. --no-deps: what they

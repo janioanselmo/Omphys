@@ -328,7 +328,7 @@ prescribed velocities, and an `initial` pressure is not used (a note says so). I
 a backward Euler step of 10⁻⁴ of the first step. In a closed domain the level of the
 pressure (zero mean, or `pressure_point`) holds at every instant.
 
-**`adaptive`** steps ([time stepping](../reference/model-file.md#time-stepping)) control the
+**`adaptive`** steps ([time stepping](../reference/model-studies.md#time-stepping)) control the
 velocity with the same settings as other physics. The error of a step is found from its
 distance to the extrapolation of the steps before, without extra solves; only the first
 step is solved three times. `bdf2` steps grow by at most 2 at a time.
@@ -340,7 +340,7 @@ Not yet with events, state variables or co-simulation of the flow itself.
 
 ## Periodic flow
 
-Two sides tied by a [periodic constraint](../reference/model-file.md#periodic-conditions) have the
+Two sides tied by a [periodic constraint](../reference/model-physics.md#periodic-conditions) have the
 same velocity and the same pressure: the flow repeats itself from cell to cell. A pressure that
 falls along the flow does not repeat itself, but its gradient does. Write it as
 $P = p - \mathbf{G} \cdot \mathbf{x}$, with $-\mathbf{G}$ the mean gradient: $p$ is periodic, and
@@ -398,7 +398,7 @@ with `_pressure`), probes and summaries. On each boundary the manifest gives
 - `force_x`, `force_y`, ..., the force the fluid exerts on the boundary,
   $-\int \boldsymbol{\sigma} \mathbf{n} \, ds$ (N; N/m in `2d`), from the residual of the
   discrete equations: drag and lift. In a transient step they are those of its end;
-  [`output.boundary_series: true`](../reference/model-file.md) gives them at every output
+  [`output.boundary_series: true`](../reference/model-results.md#output) gives them at every output
   instant, in `<study>_step<n>_<label>_boundaries.csv`.
 
 At an edge or corner shared by two boundaries with a given velocity (a wall next to an

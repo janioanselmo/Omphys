@@ -112,6 +112,11 @@ class FieldView:
         self._shown.x.array[:] = state.x.array[self._map]
         return self._shown
 
+    @property
+    def dofs(self) -> Any:
+        """Local unknowns of a mixed solution that are the field's, as its own space has them."""
+        return self._map
+
     def put(self, field: Any, state: Any) -> None:
         """Copy a function of the collapsed space into the primary part of ``state``."""
         if not self.mixed:
@@ -208,11 +213,14 @@ class MixedSteps:
     Where the step resolves the pressure waves, :math:`p_0` is that of the constraint, to
     :math:`O(\Delta t^2)`; where it does not, up to :math:`C = 0`, it is the pressure that
     keeps the acceleration compatible, without waves that no step follows. What is left of the
-    constraint corrects :math:`u_0`, with the same matrix, and the acceleration is found again
-    (:data:`ROUNDS`): a displacement interpolated by the user is compatible only up to the
-    mesh. The initial velocity loses the part :math:`B v_0` that the step cannot follow as
-    waves: a factor :math:`(1 + (h / c \Delta t)^2)^{-1}` of it, for the speed :math:`c` of
-    the pressure waves and a cell :math:`h`, to the power :data:`FILTERS`.
+    constraint corrects :math:`u_0`, with :math:`M + \tau^2 A` in the place of :math:`M`, and the
+    acceleration is found again (:data:`ROUNDS`): a displacement interpolated by the user is
+    compatible only up to the mesh. Without :math:`A` the correction would strain a stiff part next
+    to a soft one, and the forces of that strain grow with its stiffness.
+
+    The initial velocity loses the part :math:`B v_0` that the step cannot follow as waves:
+    a factor :math:`(1 + (h / c \Delta t)^2)^{-1}` of it, for the speed :math:`c` of the pressure
+    waves and a cell :math:`h`, to the power :data:`FILTERS`.
     Values in equilibrium are left as they are. A nonlinear constraint adds its second rate at
     :math:`v_0` to the second equation; that of what a coupling writes is not known, so the
     first steps damp the pressure it gives. The acceleration of prescribed values that
@@ -280,8 +288,12 @@ class MixedSteps:
 
     def clear(self, *functions: Any) -> None:
         """Take the auxiliary part out of rates, which only the field has."""
-        for function in functions:
-            function.x.array[self.auxiliary] = 0.0
+        self.clear_arrays(*(function.x.array for function in functions))
+
+    def clear_arrays(self, *rates: Any) -> None:
+        """Do as :meth:`clear` with the local values of some rates."""
+        for values in rates:
+            values[self.auxiliary] = 0.0
 
     def conditions(self, bcs: Sequence[Any]) -> list[Any]:
         """Return the Dirichlet conditions of the field, which do the work of reactions."""
@@ -393,7 +405,9 @@ class MixedSteps:
         coupling = self._part(self.constraint(tangent), 1, field=True)  # B
         pressing = self._part(tangent, 1, field=False)  # B^T and C
         matrix = mass + self.field_rows(pressing) + scale * self.constraint(pressing) + coupling
+        stiff = matrix + 1 / scale * self.field_rows(self._part(tangent, 1, field=True))
         saddle = _Saddle(self.space, fem.form(matrix, entity_maps=maps), bcs, options, prefix)
+        correcting = None
         moving = fem.Function(self.space)
         try:
             comm = self.space.mesh.comm
@@ -415,22 +429,27 @@ class MixedSteps:
             self.clear(pulled)
             every = fem.form(rest - ufl.action(matrix, pulled), entity_maps=maps)
             left = fem.form(self.constraint(load), entity_maps=maps)
+            correcting = _Saddle(
+                self.space, fem.form(stiff, entity_maps=maps), bcs, options, prefix
+            )
             for _ in range(ROUNDS):
                 unknown.x.array[self.auxiliary] = 0.0
                 acceleration.x.array[:] = saddle.solve(every)
                 unknown.x.array[self.auxiliary] = acceleration.x.array[self.auxiliary]
-                found = saddle.solve(left)
+                found = correcting.solve(left)
                 found[self.auxiliary] *= inverse
                 unknown.x.array[:] += found
             acceleration.x.array[:] += pulled.x.array
             self.clear(acceleration)
         finally:
             saddle.close()
+            if correcting is not None:
+                correcting.close()
         self.settle(unknown)
 
 
 class _Saddle:
-    """The matrix of :meth:`MixedSteps.start`, factorised once, zero at the prescribed values."""
+    """A matrix of :meth:`MixedSteps.start`, factorised once, zero at the prescribed values."""
 
     def __init__(
         self, space: Any, matrix: Any, bcs: Sequence[Any], options: Mapping[str, Any], prefix: str

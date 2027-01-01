@@ -44,7 +44,7 @@ from omphys.infrastructure.fenicsx.coupled import (
 )
 from omphys.infrastructure.fenicsx.coupling import RolePart
 from omphys.infrastructure.fenicsx.level_support import Block
-from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
+from omphys.infrastructure.fenicsx.nonlinear import NO_ROUND_OFF, NewtonSolver
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput
 from omphys.infrastructure.fenicsx.state import state_variables_of
@@ -369,6 +369,18 @@ class BrokenMember(_Member):
         try:
             assign(self.solutions, problem.x)
             return round_off_norms(problem, problem.x, [problem.x.getLocalSize()])[0]
+        finally:
+            self._restrict()
+
+    def is_round_off(self, norm: float) -> bool:
+        """Whether ``norm`` may be round-off of the residual (:meth:`_Member.is_round_off`)."""
+        from dolfinx.fem.petsc import assign
+
+        assert self.newton is not None
+        self._restrict()
+        try:
+            assign(self.solutions, self.newton.problem.x)
+            return not norm > NO_ROUND_OFF * self.newton.change_of_free_values()[0]
         finally:
             self._restrict()
 

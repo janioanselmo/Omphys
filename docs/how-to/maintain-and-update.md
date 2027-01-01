@@ -148,6 +148,44 @@ The command asks for the password of the key, and then:
 
 It stops at the first thing that is wrong, and says it. Up to the typed version it changes nothing on GitHub.
 
+### Publish a candidate
+
+A candidate for a version is `2.0.0rc1`, always written so: that is how PyPI writes it, and the tag (`v2.0.0rc1`), the
+installers and the WSL distribution (`Omphys-2.0.0rc1`) have the same text. `release.py` refuses `2.0.0-rc1`. The steps are
+those of a release, `sign_release.py publish 2.0.0rc1` included. What is different:
+
+| Where | What keeps it from who did not ask |
+| --- | --- |
+| GitHub | The draft is made, and published, as a **pre-release**, which GitHub never gives as the latest version. `sign_release.py verify` checks it |
+| The interface | It looks only at the latest version. And it offers no candidate, even one published there by mistake; a version up to 1.6.3 cannot read its list |
+| PyPI | `pip install omphys` takes the last final version. To try the candidate: `pip install omphys==2.0.0rc1`, or `--pre` |
+| GHCR | The image gets its number and not `latest` |
+| The page of downloads | `PUBLISHED` stays at the final version |
+| conda-forge | **Nothing does:** do not send a candidate there. For conda `2.0.0rc1` satisfies `<2`, so an older package would take it |
+
+Who has the candidate is offered 2.0.0 when it is out, by the button too: it comes after every `2.0.0rcN`. The next
+candidate is installed by hand.
+
+A candidate goes beside the final version, and does not offer by itself to remove it, neither the interface nor the
+engine; *Help → Remove older versions...* still does, and 2.0.0 offers it again. Who runs `Install-Omphys.ps1` of a
+candidate by hand adds `-KeepOld`: without it, the script asks, and then removes the older engines. The shortcut
+*Omphys* opens the version installed last, and goes back to the final version when the candidate is removed.
+
+### What a new major version must still do
+
+In an update the **old** version runs the new one, and what it runs was already published:
+
+- the packages of 1.x refuse any 2.0, candidates included, so an update takes all of them together: the installers do, and so
+  does `pip install --upgrade` with all the names. `bump` writes the new ranges, for the candidate too;
+- the new engine must take the small model of `Install-Omphys.ps1` of 1.x, in the schema of 1.x, solve it with
+  `omphys run model.yaml -o results` and write `results/manifest.json`; and `omphys engine-file write` must go on writing
+  `schema_version: 1`, with the options that the script gives;
+- the new interface must read `update-1.json`, answer in `opened.json`, and open with `python -m omphys_gui <model>`.
+
+`gui/tests/test_from_1_x.py` has these texts as they were published. The CI of the Windows installer goes from a
+published version (the line `from:` in `installer-windows.yml`, to change after each release) to the next **major** one.
+A module of somebody else that declares `core_compatibility=">=1.0,<2"` stops loading in 2.0, with a message that says it.
+
 ### If something fails
 
 | What failed | State | What to do |
@@ -200,7 +238,7 @@ list: its 64 bytes in base64 (88 characters) and one line feed. A public key is 
 | --- | --- |
 | `format` | the number `1` |
 | `program` | `"omphys"`; another program has its own name and its own keys |
-| `version` | `"X.Y.Z"`, numbers without leading zeros |
+| `version` | `"X.Y.Z"`, numbers without leading zeros; `"X.Y.ZrcN"` in the list of a candidate, which is never at that address |
 | `date` | day of the signature in UTC, `"YYYY-MM-DD"` |
 | `corrects_results` | `true` if earlier versions gave wrong results that this one does not, whichever version corrected them; or `false` |
 | `notes` | `https` address of the release notes |

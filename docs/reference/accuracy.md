@@ -95,6 +95,8 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 | Thick cylinder under pressure, stress at the bore | Exact (Lamé) | 1.1 % (degree 1), 0.021 % (degree 2); 0.79 % in 3D with flat facets | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_analytic.py) |
 | Plate with a hole, cells of 0.25 mm | Program (NGSolve) | reaction 1.8·10⁻⁵; largest stress 0.051 %, stress at the side of the hole 0.20 %. With 1 mm: 0.75 % and 1.5 % | By hand: [plate](https://github.com/janioanselmo/Omphys/blob/main/benchmarks/validation/plate_hole_reference/README.md) |
 | Steel block at the end of a slender arm of soft gel, contrast of stiffness up to 10¹² | The same with a contrast of 10⁴; exact (Euler–Bernoulli) | 4·10⁻⁷ of the displacement; 0.25 % | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_stiff_on_soft.py) |
+| The same block, `formulation: mixed`, Poisson's ratio of the gel 0.3 to 0.5; and the block in motion, steps of 0.1 s and 10 s | The same with a contrast of 10⁴ | 9·10⁻⁷ of the displacement; in motion 3·10⁻⁶, contrast up to 10⁹ | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_stiff_on_soft.py) |
+| The block in motion, `formulation: mixed`, contrast 10² to 10⁹, steps of 0.05 s and 5 s | The displacement form | 2·10⁻⁴ of the displacement with Poisson's ratio 0.3; 6·10⁻³ with 0.4999 | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_stiff_on_soft.py) |
 | Frequencies of a beam, 3D, length 20 times the height | Exact (Euler–Bernoulli) | +0.11 % (first), −1.0 % (second, where that theory leaves out the shear) | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_modes.py) |
 | Rubber stretched 1.5 times | Exact | limit 10⁻⁸ | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_incompressible.py) |
 | Buckling of a square plate, side 50 times the thickness | Exact (thin plate) | −2.8 %; −5.5 % at 25 times; −0.06 % extrapolated to a thin plate | [test](https://github.com/janioanselmo/Omphys/blob/main/modules/solid/tests/integration/test_solid_plate_buckling.py) |
@@ -118,8 +120,9 @@ These numbers are of these cases, not of yours, and certify no design or treatme
   quarters of the load found. The validation and the run warn. The default is now `follows_surface`, which gives the right one.
 - *Refused:* `follows_surface`, also as the default, with a pressure that varies, or on a surface with a free edge.
 - *Weak:* thin 3D parts: the critical load and the frequencies converge slowly with cells larger than the thickness (above).
-- *Weak:* steel at the end of a slender arm of gel, with `formulation: mixed` or `dynamics: dynamic`: off by up to 1 %
-  at a contrast of 10⁷ and 11 % at 10⁹, with no warning. Give the steel 10⁴ times the modulus of the gel.
+- *Weak:* steel at the end of a slender arm of gel, in a coupled group and with `formulation: mixed` or `dynamics: dynamic`: off by
+  1 % and more from a contrast of 10⁷, with no warning. Give the steel 10⁴ times the modulus of the gel. Solved on its own it is
+  right (above).
 - *Not verified:* against an experiment; what happens past the critical load.
 
 ## Species (`omphys-species`)
@@ -190,7 +193,7 @@ At Ra 10³ the 0.09 % of the cube does not fall with the mesh: NGSolve gives the
   velocity that is far off, [not of every one](../theory/laminar-flow.md#is-the-mesh-fine-enough). Curved walls that let the fluid slip need
   `mesh.geometric_order: 2`: with straight cells the velocity there was 4 to 12 % low.
 - *Weak:* large 3D models. The default solver is direct: the cube with 82 392 unknowns took 1.5 GB and 6 minutes. The
-  [iterative solver](model-file.md#iterative-solver-of-a-flow) takes less memory (273 666 unknowns in 1.7 GB and 45 minutes), for low and
+  [iterative solver](model-studies.md#iterative-solver-of-a-flow) takes less memory (273 666 unknowns in 1.7 GB and 45 minutes), for low and
   moderate Reynolds and Rayleigh numbers.
 - *Weak:* the pressure at one point of a wall and a small force beside a large one, such as this lift, need much finer cells than the drag.
 - *Not verified:* against an experiment; unsteady flow past an obstacle in 3D.
@@ -319,7 +322,7 @@ ends 4 to 6 % too soon. No value was adjusted to the discharges.
 ## Two things that hold for every module
 
 - **Periodic sides whose meshes do not match** lose accuracy with elements of degree 2: an order of about 1.5 instead of 3, where a flux crosses
-  them ([periodic constraints](model-file.md#periodic-conditions)). Mesh the two sides alike.
+  them ([periodic constraints](model-physics.md#periodic-conditions)). Mesh the two sides alike.
 - **Results of older versions.** Errors that changed results were found and corrected; each is under *Fixed* in the
   [changelog](https://github.com/janioanselmo/Omphys/blob/main/CHANGELOG.md). The latest are of 1.5.0: radiation between surfaces with an obstacle in the way (0.1.0 to 1.4.0), and the pressure of a held
   incompressible solid (1.3.0 to 1.4.0). Use the latest version, and run old models again.

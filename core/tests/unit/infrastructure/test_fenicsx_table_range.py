@@ -73,6 +73,62 @@ def test_constant_property_has_only_its_validity_range() -> None:
     ]
 
 
+def _constant(low: str, high: str, variable: str = "temperature") -> Property:
+    valid = ValidityRange(Identifier(variable), Quantity.parse(low), Quantity.parse(high))
+    value = ConstantModel(Quantity.parse("1000 kg/m^3"))
+    return Property(Identifier("density"), value, Identifier("ref"), (valid,))
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "warns"),
+    [
+        (290.0, 310.0, False),  # the limits themselves
+        (289.9, 300.0, True),
+        (300.0, 310.1, True),
+        (305.0, 306.0, False),  # never at the temperature of the value
+        (320.0, 330.0, True),
+    ],
+)
+def test_a_value_given_at_one_temperature_holds_within_10_k(
+    low: float, high: float, warns: bool
+) -> None:
+    found = departures(_constant("300 K", "300 K"), "temperature", "K", low, high)
+    assert found == ([(OUTSIDE_VALID_FOR, (300.0, 300.0))] if warns else [])
+
+
+def test_the_slack_is_only_for_one_temperature() -> None:
+    """Not for a range, however narrow, a table, or a value given at one pressure."""
+    for upper in ("301 K", "400 K"):
+        prop = _constant("300 K", upper)
+        assert departures(prop, "temperature", "K", 299.0, 300.5) != []
+    assert departures(_k(), "temperature", "K", 299.0, 500.0) != []
+    at_one_pressure = _constant("101325 Pa", "101325 Pa", "pressure")
+    assert departures(at_one_pressure, "pressure", "kg/m/s**2", 101320.0, 101325.0) != []
+
+
+@pytest.mark.parametrize(("highest", "warns"), [(310.0, False), (310.1, True)])
+def test_the_slack_holds_for_the_coefficient_of_a_coupling(
+    monkeypatch: pytest.MonkeyPatch, highest: float, warns: bool
+) -> None:
+    """The constant coefficient of ``thermal_expansion`` has its range in a table of its own."""
+    space: Any = SimpleNamespace(mesh=SimpleNamespace(comm=None))
+    table: Any = SimpleNamespace(name="alpha", constant=True, limits=(300.0, 300.0))
+    watch = table_range._CouplingWatch(
+        "expansion",
+        table,
+        ("bar",),
+        "heat",
+        "temperature",
+        "K",
+        SimpleNamespace(function_space=space),
+    )
+    monkeypatch.setattr(table_range, "_over_processes", lambda comm, of: [(295.0, highest)])
+    nothing: Any = None
+    monitor = CouplingTableMonitor(nothing, [])
+    monitor._watches.append(watch)
+    assert [left.kind for _, left in monitor.departures()] == [OUTSIDE_VALID_FOR] * warns
+
+
 def test_other_fields_and_units_are_not_compared() -> None:
     prop = _k(variable="pressure")
     assert not watched(prop, "temperature")

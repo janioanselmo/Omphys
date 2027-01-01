@@ -147,7 +147,12 @@ and the run stops from 1 % of the largest displacement
 
 - Where the run stops, give the stiff part a lower modulus: $10^4$ times that of what holds it is already rigid.
 - The stress *inside* the stiff part may be round-off where it is far below the largest one. Read it around the part.
-- `formulation: mixed` and `dynamics: dynamic` are not checked. Use the lower modulus there too.
+- `formulation: mixed` is measured by its displacement, and the pressure is corrected with it. The pressure inside the
+  stiff part may be round-off, as the stress.
+- With `dynamics: dynamic` each step starts from the last one, so what is lost adds up: the same block, loaded at once,
+  was off by 4 % after 100 steps of 0.1 s at $10^7$, and by a third at $10^9$. Omphys follows the error
+  over the steps and corrects the displacement, the velocity and the acceleration together.
+- A solid in a coupled group with one of these two is not checked. Use the lower modulus there.
 
 ### A stiffness that follows the temperature
 
@@ -498,7 +503,9 @@ $\mathbf{C}$ the mass matrix of the pressure over $K$, zero at $\nu = 0.5$. The 
 found with the initial acceleration, and an initial displacement or velocity whose volume does
 not fit the constraint (interpolated on the mesh, for instance) is corrected first. Both use
 $\tau^2 = \beta \Delta t^2$ to weigh the two cases: pressure waves that the step resolves, where
-the values given stay, and those it does not, up to incompressible.
+the values given stay, and those it does not, up to incompressible. The
+correction of the displacement is weighed by the mass and by the stiffness, so that a stiff part
+held by a soft one is not strained by it (ADR 0037, note of 2027-01-01).
 
 Displacement and pressure are of second order for any $\nu$ up to 0.5
 (`test_solid_mixed_dynamics.py`). The energies count $p^2 / (2 K)$ and balance as above.

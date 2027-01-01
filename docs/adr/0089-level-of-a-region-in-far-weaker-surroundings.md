@@ -116,8 +116,7 @@ iterative solver takes many solves: 2 to 14 times the run.
 
 **Left.** The stress *inside* the stiff part is a difference of nearly equal displacements, which a double does not
 hold: near 1e9 it may be round-off, and the note says so. The mixed form (`formulation: mixed`) and a solid with
-inertia are not measured, and are wrong in silence: the arm of 10 times by 0.1 % at 1e7 and 11 % at 1e9 in the mixed
-form, and with inertia by up to 1 % and 9 % with steps of 10 s (1e-5 with steps of 1 ms, where the mass holds the block). Of
+inertia were not measured (covered by the addendum below). Of
 the other cases named above, a flow with regions of different viscosity is right to 3e-5 up to 1e9, and to 2.5e-3 at 1e12.
 Radiation between surfaces is right for copper down to 4 K, and the waves of a guide with a piece of metal in it do not move
 by more than 1e-6 from 6e7 to 1e12 S/m: in both nothing is lost with real materials.
@@ -125,3 +124,55 @@ by more than 1e-6 from 6e7 to 1e12 S/m: in both nothing is lost with real materi
 **Alternatives.** To look for the parts, as for a scalar field, and correct their rigid motions: the search finds the
 parts but cannot tell that the arm is slender, which is what matters, without a solve. Plain iterative refinement
 diverges where more than half of the motion was lost.
+
+## Addendum (2027-01-01): the mixed form, and a solid with inertia
+
+Ticket `RIGID_MIXED_AND_DYNAMIC`. The two cases left above, with the arm 10 times longer than thick and no sign of an error:
+
+| Contrast | 2e5 | 1e7 | 1e9 | 1e12 |
+| --- | --- | --- | --- | --- |
+| Mixed, stationary | 4e-5 | 1e-3 | 16 % | 90 % |
+| With inertia, 50 steps of 1 ms | 1e-6 | 3e-6 | 1e-4 | 18 % |
+| 300 steps of 10 ms | 1e-5 | 0.8 % | | |
+| 100 steps of 0.1 s | 3e-4 | 4.3 % | 34 % | diverges |
+| 1500 steps of 20 ms, no numerical dissipation | 1e-3 | 16 % | 2.4 times | lost |
+| 10 steps of 10 s | 5e-5 | 1.4 % | 1.1 % | lost |
+
+With inertia the loss *adds up*: each step loses a little, and the next starts from there. At 1e7 what the 100 steps of 0.1 s
+lost one by one comes to less than a tenth of the error they end with, so a limit on each step would say nothing.
+
+**Decision.**
+
+1. **Mixed form.** What is lost is the motion of the stiff body, so the contrast is read in the rows of the displacement alone (those
+   of the pressure have another unit, and a diagonal that is zero in an incompressible material), and the error is
+   that of the displacement, with the limits above. The correction takes both unknowns. In GMRES each counts relative to its own
+   largest value. Newton's method is measured only, as before.
+2. **Inertia.** The error since the start is followed: the residual of each step is assembled as if the step had started from the
+   displacement, velocity and acceleration without their errors, and one solve gives the error of the displacement at its end.
+   Those of the velocity and the acceleration follow by Newmark's formulas. Up to 1e-6 of the largest displacement so far nothing is
+   touched. Above it the three fields lose their errors together, and the step is refined as a stationary one. What decays is not counted.
+3. The note says how much was taken out over the steps, from 1e-4 in all. It is less than the error there would have been.
+4. Newton's method with inertia is measured in the same way: a note from 1e-4, and the run stops from 1e-2. Here what added up counts
+   too, since it is measured and what decays is not in it.
+
+| With it, against a contrast of 1e4 | Error, up to a contrast of 1e9 | At 1e12 |
+| --- | --- | --- |
+| Mixed, Poisson's ratio 0.3 to 0.5: displacement; stress and pressure of the arm | 9e-7; 7e-7 | 9e-6; 8e-6 |
+| With inertia: displacement, 100 steps of 0.1 s and 10 of 10 s | 3e-6 | 3e-6 |
+| 1500 steps of 20 ms, no numerical dissipation | 1e-5 | |
+
+Some of it is the contrast of 1e4 itself. The error followed without taking it out was that of the run: 2.75e-3 against 2.75e-3 of the
+displacement at 1e6 after 100 steps, 1.63e-4 against 1.60e-4 of the velocity, 1.38e-2 against 1.38e-2 of the acceleration.
+
+**Cost.** Stationary: as above. With inertia the matrix is factorised once, so one more solve and one more residual are
+as much as the step itself: the steps took about twice as long where they are measured (2D, 2000 to 20 000 unknowns), and the run,
+with its files, up to twice. Where they are corrected, 4 to 7 times, and the run 1.4 to 2.4 times. Only with a contrast of 1e3 or more.
+
+**Left.**
+
+- A solid in a **coupled group** with the mixed form or inertia is not measured.
+- The mixed form with inertia, a compressible arm and steps much longer than the waves of the block started wrong, for a reason that
+  was not round-off. Corrected on the same day (ADR 0037, note of 2027-01-01).
+- Newton's method with a tolerance much looser than the default: the measure uses the Jacobian of the last iteration, and says less
+  than the error there is. With the default tolerance a Saint Venant-Kirchhoff block with inertia was right to 1e-6 up to 1e7
+  and did not converge at 1e9.

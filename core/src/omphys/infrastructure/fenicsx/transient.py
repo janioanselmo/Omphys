@@ -62,6 +62,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import fields, replace
+from functools import partial
 from itertools import pairwise
 from types import TracebackType
 from typing import TYPE_CHECKING, Any
@@ -102,6 +103,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     restore,
     snapshot,
 )
+from omphys.infrastructure.fenicsx.refinement import RefinedMotion, refined_motion
 from omphys.infrastructure.fenicsx.state_elimination import StateElimination
 from omphys.infrastructure.fenicsx.user_state import ImplicitStates
 
@@ -828,9 +830,10 @@ def integrate(
     startup = STARTUP_STEPS if theta != 1 else 0
     marcher: Any = stepper
     watched = None
-    if level is None and not nonlocal_terms and not (elimination and elimination.solves):
+    primary = None if isinstance(forms, BlockForms) else forms.primary
+    if not nonlocal_terms and not (elimination and elimination.solves):
         watched = _floating_steps(
-            stepper, context, petsc_options, constraint, parents, quasi_static
+            stepper, context, petsc_options, constraint, parents, quasi_static, primary
         )
     if watched is not None:
         marcher = watched
@@ -905,10 +908,11 @@ def _floating_steps(
     constraint: Any,
     parents: Sequence[Any],
     quasi_static: bool,
+    primary: int | None = None,
 ) -> FloatingSteps | None:
-    """Return the stepper with the levels that round-off spoils corrected, or checked.
+    """Return the stepper with what round-off spoils corrected, or checked.
 
-    ``None`` for a field that is not scalar.
+    ``None`` for a field that is not measured (:func:`~.floating_parts.floating_parts`).
     """
     linear = isinstance(stepper, ThetaStepper)
     solved = stepper.state if isinstance(stepper, ThetaStepper) else stepper.unknown
@@ -921,6 +925,7 @@ def _floating_steps(
         parents,
         correct=linear,
         adds_up=not quasi_static,
+        primary=primary,
     )
     if found is None:
         return None
@@ -1470,6 +1475,20 @@ def at_the_end(new: Any, old: Any, alpha_m: float, alpha_f: float) -> Any:
     return new + (alpha_f - alpha_m) * (new - old)
 
 
+def newmark_rates(
+    u: Any, start: Sequence[Any], dt: float, beta: float, gamma: float
+) -> tuple[Any, Any]:
+    """Return the velocity and the acceleration at the end of a step ``dt`` (s), by Newmark.
+
+    ``u`` is the displacement there and ``start`` the displacement, velocity and acceleration the
+    step started from, as arrays.
+    """
+    u0, v0, a0 = start
+    c0, c1, c2 = 1 / (beta * dt**2), 1 / (beta * dt), 1 / (2 * beta) - 1
+    a = c0 * (u - u0) - c1 * v0 - c2 * a0
+    return v0 + dt * ((1 - gamma) * a0 + gamma * a), a
+
+
 def viscous_form(
     formulation: Any, context: FenicsxContext, setup: PhysicsSetup, space: Any
 ) -> Any | None:
@@ -1774,6 +1793,8 @@ class GeneralizedAlphaStepper:
         self.vector = self.system.create_vector()
         self.solution = self.system.create_vector()
         self.operator: _Operator | None = None
+        self.refined: RefinedMotion | None = None
+        """Takes out what the round-off of the matrix does to the steps, if set."""
 
     def __enter__(self) -> GeneralizedAlphaStepper:
         """Return the stepper."""
@@ -1869,6 +1890,26 @@ class GeneralizedAlphaStepper:
         self.operator = _Operator(dt, 0.0, matrix, self._ksp(matrix))
         return self.operator.solver, dt
 
+    def _show(self, dt: float, u0: Any, v0: Any, a0: Any) -> None:
+        """Write the displacement, velocity and acceleration a step starts from in its forms."""
+        a_m, a_f, beta, gamma = self.alpha_m, self.alpha_f, self.beta, self.gamma
+        c0, c1, c2 = 1 / (beta * dt**2), 1 / (beta * dt), 1 / (2 * beta) - 1
+        g0, g1, g2 = gamma / (beta * dt), 1 - gamma / beta, dt * (1 - gamma / (2 * beta))
+        on_damping = (1 - a_f) * (g0 * u0 - g1 * v0 - g2 * a0) - a_f * v0
+        self.on_mass.x.array[:] = (
+            (1 - a_m) * (c0 * u0 + c1 * v0 + c2 * a0) - a_m * a0 + self.damping_mass * on_damping
+        )
+        self.on_stiffness.x.array[:] = self.damping_stiffness * on_damping - a_f * u0
+        if self.on_viscous is not None:
+            self.on_viscous.x.array[:] = on_damping
+
+    def _rates(self, dt: float, u: Any, *start: Any) -> tuple[Any, Any]:
+        """Return :func:`newmark_rates`, zero in the auxiliary unknown of a mixed form."""
+        v, a = newmark_rates(u, start, dt, self.beta, self.gamma)
+        if self.mixed is not None:
+            self.mixed.clear_arrays(v, a)
+        return v, a
+
     def advance(self, new_time: float, dt: float) -> Any:
         r"""Solve for the state at ``new_time`` (s), one step ``dt`` (s) after the current one.
 
@@ -1883,20 +1924,12 @@ class GeneralizedAlphaStepper:
         SimulationError
             If the linear solver does not converge.
         """
-        a_m, a_f, beta, gamma = self.alpha_m, self.alpha_f, self.beta, self.gamma
+        a_m, a_f = self.alpha_m, self.alpha_f
         solver, dt = self._solver_for(dt)
         u0 = self.state.x.array.copy()
         v0 = self.velocity.x.array.copy()
         a0 = self.acceleration.x.array.copy()
-        c0, c1, c2 = 1 / (beta * dt**2), 1 / (beta * dt), 1 / (2 * beta) - 1
-        g0, g1, g2 = gamma / (beta * dt), 1 - gamma / beta, dt * (1 - gamma / (2 * beta))
-        on_damping = (1 - a_f) * (g0 * u0 - g1 * v0 - g2 * a0) - a_f * v0
-        self.on_mass.x.array[:] = (
-            (1 - a_m) * (c0 * u0 + c1 * v0 + c2 * a0) - a_m * a0 + self.damping_mass * on_damping
-        )
-        self.on_stiffness.x.array[:] = self.damping_stiffness * on_damping - a_f * u0
-        if self.on_viscous is not None:
-            self.on_viscous.x.array[:] = on_damping
+        self._show(dt, u0, v0, a0)
         self.time.value = new_time
         if self.update is not None:  # Dirichlet data at the new time level
             self.update()
@@ -1908,14 +1941,20 @@ class GeneralizedAlphaStepper:
         self.system.assemble_vector(self.vector, self.rhs, self.lhs)
         self._solve(solver, new_time)
         self.system.assign(self.solution, self.state)
+        if self.refined is not None:
+            assert self.operator is not None
+            u0, v0, a0 = self.refined.follow(
+                self.operator.matrix,
+                solver,
+                (u0, v0, a0),
+                partial(self._show, dt),
+                partial(self._rates, dt),
+            )
         if self.mixed is not None:
             self.mixed.settle(self.state)
-        u = self.state.x.array
-        a = self.acceleration.x.array
-        a[:] = c0 * (u - u0) - c1 * v0 - c2 * a0
+        u, v, a = self.state.x.array, self.velocity.x.array, self.acceleration.x.array
+        v[:], a[:] = newmark_rates(u, (u0, v0, a0), dt, self.beta, self.gamma)
         self.end_acceleration.x.array[:] = at_the_end(a, a0, a_m, a_f)
-        v = self.velocity.x.array
-        v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
         if self.mixed is not None:
             self.mixed.clear(self.acceleration, self.end_acceleration, self.velocity)
         self.increment.x.array[:] = u - u0
@@ -2166,6 +2205,8 @@ class NewtonAlphaStepper:
         """UFL residual ``a(u) - L + N(u)`` at the state, without inertia."""
         self.balance = ufl.action(mass, self.end_acceleration) - start
         """The same with inertia and damping at the end of the step (co-simulation)."""
+        self.refined: RefinedMotion | None = None
+        """Measures what the round-off of the matrix does to the steps, if set."""
 
     def __enter__(self) -> NewtonAlphaStepper:
         """Return the stepper."""
@@ -2246,6 +2287,22 @@ class NewtonAlphaStepper:
             vector.destroy()
             solution.destroy()
 
+    def _show(self, dt: float, u0: Any, v0: Any, a0: Any) -> None:
+        """Write the displacement, velocity and acceleration a step starts from in its forms."""
+        a_m, a_f, beta, gamma = self.alpha_m, self.alpha_f, self.beta, self.gamma
+        c0, c1, c2 = 1 / (beta * dt**2), 1 / (beta * dt), 1 / (2 * beta) - 1
+        g0, g1, g2 = gamma / (beta * dt), 1 - gamma / beta, dt * (1 - gamma / (2 * beta))
+        self.on_mass.x.array[:] = (1 - a_m) * (-c0 * u0 - c1 * v0 - c2 * a0) + a_m * a0
+        self.on_damping.x.array[:] = (1 - a_f) * (-g0 * u0 + g1 * v0 + g2 * a0) + a_f * v0
+        self.previous.x.array[:] = u0
+
+    def _rates(self, dt: float, u: Any, *start: Any) -> tuple[Any, Any]:
+        """Return :func:`newmark_rates`, zero in the auxiliary unknown of a mixed form."""
+        v, a = newmark_rates(u, start, dt, self.beta, self.gamma)
+        if self.mixed is not None:
+            self.mixed.clear_arrays(v, a)
+        return v, a
+
     def advance(self, new_time: float, dt: float) -> Any:
         r"""Solve for the state at ``new_time`` (s), one step ``dt`` (s) after the current one.
 
@@ -2258,19 +2315,16 @@ class NewtonAlphaStepper:
         Raises
         ------
         SimulationError
-            If Newton's method does not converge.
+            If Newton's method does not converge, or the round-off of its matrix spoils the
+            solution.
         """
-        a_m, a_f, beta, gamma = self.alpha_m, self.alpha_f, self.beta, self.gamma
+        a_m, a_f = self.alpha_m, self.alpha_f
         u0 = self.state.x.array.copy()
         v0 = self.velocity.x.array.copy()
         a0 = self.acceleration.x.array.copy()
-        c0, c1, c2 = 1 / (beta * dt**2), 1 / (beta * dt), 1 / (2 * beta) - 1
-        g0, g1, g2 = gamma / (beta * dt), 1 - gamma / beta, dt * (1 - gamma / (2 * beta))
-        self.mass_weight.value = (1 - a_m) * c0
-        self.velocity_weight.value = (1 - a_f) * g0
-        self.on_mass.x.array[:] = (1 - a_m) * (-c0 * u0 - c1 * v0 - c2 * a0) + a_m * a0
-        self.on_damping.x.array[:] = (1 - a_f) * (-g0 * u0 + g1 * v0 + g2 * a0) + a_f * v0
-        self.previous.x.array[:] = u0
+        self.mass_weight.value = (1 - a_m) * (1 / (self.beta * dt**2))
+        self.velocity_weight.value = (1 - a_f) * (self.gamma / (self.beta * dt))
+        self._show(dt, u0, v0, a0)
         self.time.value = new_time
         if self.update is not None:  # Dirichlet data at the new time level
             self.update()
@@ -2287,6 +2341,13 @@ class NewtonAlphaStepper:
         self.newton.time = new_time
         try:
             self.newton.solve()
+            if self.refined is not None:
+                self.refined.follow(
+                    *newton_system(self.newton),
+                    (u0, v0, a0),
+                    partial(self._show, dt),
+                    partial(self._rates, dt),
+                )
         except SimulationError as error:
             self.state.x.array[:] = u0
             raise SimulationError(f"at t = {new_time:g} s: {error}", error.location) from error
@@ -2294,12 +2355,9 @@ class NewtonAlphaStepper:
             copy_field(self.state, self.unknown)
         if self.mixed is not None:
             self.mixed.settle(self.state)
-        u = self.state.x.array
-        a = self.acceleration.x.array
-        a[:] = c0 * (u - u0) - c1 * v0 - c2 * a0
+        u, v, a = self.state.x.array, self.velocity.x.array, self.acceleration.x.array
+        v[:], a[:] = newmark_rates(u, (u0, v0, a0), dt, self.beta, self.gamma)
         self.end_acceleration.x.array[:] = at_the_end(a, a0, a_m, a_f)
-        v = self.velocity.x.array
-        v[:] = v0 + dt * ((1 - gamma) * a0 + gamma * a)
         if self.mixed is not None:
             self.mixed.clear(self.acceleration, self.end_acceleration, self.velocity)
         self.increment.x.array[:] = u - u0
@@ -2464,6 +2522,17 @@ def integrate_second_order(
             viscous=viscous,
             mixed=mixed,
         )
+    solved = stepper.unknown if isinstance(stepper, NewtonAlphaStepper) else state
+    stepper.refined = refined_motion(
+        context,
+        stepper.step_residual,
+        solved,
+        state,
+        petsc_options,
+        constraint,
+        correct=nonlinear is None,
+        primary=forms.primary,
+    )
     with stepper, window or nullcontext():
         stepper.start(times[0])
         if observe is not None:
@@ -2639,16 +2708,22 @@ class _Motion:
         _restore_totals(self._stepper, totals)
 
 
-def _totals(stepper: SecondOrderStepper) -> tuple[float, float, float, float]:
-    """Return the running works (all, prescribed), dissipation and (Newton) internal work."""
+def _totals(stepper: SecondOrderStepper) -> tuple[float, float, float, float, Any]:
+    """Return the running works (all, prescribed), dissipation and (Newton) internal work.
+
+    And the error since the start that :attr:`~GeneralizedAlphaStepper.refined` follows.
+    """
     internal = getattr(stepper, "accumulated", 0.0)
-    return stepper.work, stepper.reactions.work, stepper.dissipated, internal
+    error = None if stepper.refined is None else stepper.refined.kept()
+    return stepper.work, stepper.reactions.work, stepper.dissipated, internal, error
 
 
 def _restore_totals(
-    stepper: SecondOrderStepper, totals: tuple[float, float, float, float]
+    stepper: SecondOrderStepper, totals: tuple[float, float, float, float, Any]
 ) -> None:
     """Put back the totals of :func:`_totals` after a rejected step."""
-    stepper.work, stepper.reactions.work, stepper.dissipated, internal = totals
+    stepper.work, stepper.reactions.work, stepper.dissipated, internal, error = totals
+    if stepper.refined is not None:
+        stepper.refined.give_back(error)
     if isinstance(stepper, NewtonAlphaStepper):
         stepper.accumulated = internal
