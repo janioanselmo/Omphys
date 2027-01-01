@@ -148,6 +148,7 @@ class EnginePanel(QWidget):
     ) -> None:
         super().__init__(parent)
         self._engine = engine
+        self._use_later = settings.use_engine_file  # of a file that an installer has yet to write
         self._working_dir = working_dir
         found = (
             self.tr("{0} engine, Omphys {1} ({2})").format(
@@ -219,7 +220,9 @@ class EnginePanel(QWidget):
     def settings(self) -> EngineSettings:
         """Return the settings as shown."""
         return EngineSettings(
-            use_engine_file=self.use_engine_file.isChecked(),
+            use_engine_file=self._use_later
+            if self._engine is None
+            else self.use_engine_file.isChecked(),
             mode=self.mode.currentText(),
             executable=self.executable.text().strip() or "omphys",
             wsl_distribution=self.wsl_distribution.text().strip(),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from statistics import median
 from typing import Any
 
 import pytest
@@ -431,7 +432,9 @@ def test_the_sheet_is_drawn_on_a_light_and_on_a_dark_paper(
 
     assert seen(1, 0).red() > 1.3 * seen(1, 0).green()  # the side in the way
     assert seen(4, 1).green() > 1.3 * seen(4, 1).red()  # another
-    assert math.isclose(seen(4.3, 2.5).lightnessF(), QColor(paper).lightnessF(), abs_tol=0.05)
+    beside = [seen(4.2 + i / 20, 2.2 + j / 20).lightnessF() for i in range(10) for j in range(10)]
+    # the most of it: a length is written there too, where the font of the system puts it
+    assert math.isclose(median(beside), QColor(paper).lightnessF(), abs_tol=0.05)
 
 
 @needs_gmsh

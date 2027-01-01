@@ -111,7 +111,11 @@ def test_ok_keeps_each_choice_and_cancel_none(
 def test_ok_without_a_change_writes_nothing(
     qtbot: QtBot, kept: QSettings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The question about the updates is still to be asked: it was not answered here."""
+    """The question about the updates is still to be asked: it was not answered here.
+
+    Nor is an engine that an installer writes later left out, as its box has nothing to tick yet.
+    """
+    monkeypatch.setattr(main_window.engine_file, "read", lambda: None)
     monkeypatch.setattr(
         PreferencesDialog, "exec", lambda _dialog: int(QDialog.DialogCode.Accepted)
     )
