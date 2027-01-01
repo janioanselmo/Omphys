@@ -83,3 +83,55 @@ Measured, against the direct solver at a tight tolerance: one relative error at 
 `relative_tolerance` from 1e-8 to 1e-15 (conjugate gradients, GMRES, field split); a nonlinear
 problem started on its solution stays there. Fields small only next to an absolute level, such as a
 warming of 1e-6 K at 300 K, are still bounded by `relative_tolerance` times that level.
+
+## Addendum: equations smaller than the prescribed values (2027-01-01)
+
+The check of each physics of a monolithic group passed equations that were not solved (ticket
+`MONOLITHIC_TINY_ROW`). Its scale, the residual at the zero field, has the rows of the prescribed
+values in it, `0 - g`, in volts or mol/m³. With 1 V across an insulator of 1e-12 S/m that scale is 1,
+and the equations, in amperes, are of 1e-8. Newton's method stopped by the rows of the heat after
+one iteration, with 8.9e-9 left in those of the potential: less than 1e-8 of the scale, and as large
+as the equations themselves. The potential was 0.7475 V for 0.625 V, and the run said "ok".
+
+It took a second physics with much larger rows, which decide when Newton's method stops, and a
+property that depends on it. Measured against the segregated group, in 2D with a cell of 0.5 mm:
+
+| Group, stationary, direct solver | Size of the property | Error of the field |
+| --- | --- | --- |
+| electrostatics and heat | relative permittivity 10 to 80 | 2.4 % (3.6 % in 3D) |
+| species and heat | diffusivity 1e-8 to 1e-10 m²/s | 2.4 % (3.6 % in 3D) |
+| electric currents and heat | 1e-9 S/m and below (1e-8 with elements of degree 2) | 0.4 % (1.4 % in 3D) |
+| two `pde` | 1e-9 m²/s; 1e-11 m²/s | 0.04 %; 3 % |
+
+A permittivity is always that small. In a transient step with a
+fixed step the error was 2e-5 to 4e-2, and up to 5e-8 with `adaptive`, whose steps are short. All releases with
+the monolithic strategy have it, from 0.1.0 to 1.6.2. A physics on its own starts from its prescribed
+values, so the residual at its start has none of them; the loop of a segregated group and a group with
+a flow also test the change of each field. None of these was wrong.
+
+**Decision.** The check stays as it was, and what it accepts is judged once more without the rows of the
+prescribed values. For each physics `i`, over its free values,
+
+- `‖Rᵢ‖ ≤ relative_tolerance · ‖Rᵢ − Jᵢᵢ uᵢ‖`: what is left of the equations against what drives them
+  (sources, prescribed values through the matrix, the other fields, the last instant), in their own unit;
+- or `‖Rᵢ‖` is round-off: `1e-13 ‖ Σⱼ |Jᵢⱼ| |uⱼ| ‖`, or 100 times its change when the fields change in
+  their last digit, which sees sources that cancel. A load below that drives nothing, and the first
+  check is enough.
+
+If not, Newton's method goes on with whole steps, while that helps, and until no field moves by
+more than 1e-8. If the equations do not get there and a field still moves by more than 1e-6, the run
+warns, with the physics and what to do, and goes on.
+
+Consequences:
+
+- It costs a residual and two products with the matrix per solve; a Jacobian too after a single
+  iteration, or where the last one is not enough; and a further iteration where one is needed.
+- A result that had not reached `relative_tolerance` in the equations of one physics may
+  change, by about that tolerance.
+- With `linear_solver: fieldsplit` the linear systems stop by the residual of all the rows, and the
+  smaller ones may stay unsolved. The run warns.
+
+Rejected: an error, because some of those runs are right to a few digits; a tighter tolerance for the
+whole, which only moves the limit (1e-12 did not help an electrostatic field in a transient step);
+scaling the rows before Newton's method, which changes its line search and so the iterates of every
+group.
