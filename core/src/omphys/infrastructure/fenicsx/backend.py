@@ -95,6 +95,7 @@ from omphys.infrastructure.fenicsx.fields import (
     refuse_several_fields,
     solve_fields,
 )
+from omphys.infrastructure.fenicsx.floating_parts import FloatingParts, floating_parts
 from omphys.infrastructure.fenicsx.free_level import free_constants_of, free_level
 from omphys.infrastructure.fenicsx.krylov import prepare_linear_solver
 from omphys.infrastructure.fenicsx.level_support import Block, require_level
@@ -103,6 +104,7 @@ from omphys.infrastructure.fenicsx.mixed import FieldView, carry
 from omphys.infrastructure.fenicsx.near_nullspace import NearNullspace, near_nullspace
 from omphys.infrastructure.fenicsx.nonlinear import (
     STATIONARY_ADVICE,
+    NewtonFailedError,
     NewtonSolver,
     NewtonStatistics,
     newton_options,
@@ -1257,7 +1259,7 @@ class FenicsxSolverBackend:
                 if isinstance(step, Stationary) and terms is None:
                     if level is not None:
                         level.balance()
-                    uh = _solve_linear(forms, options, prefix, periodic, nearly_null)
+                    uh = _solve_linear(forms, options, prefix, periodic, nearly_null, context)
                     if level is not None:
                         level.settle(uh)
                     residual = ufl.action(forms.a, uh) - forms.L
@@ -1293,6 +1295,11 @@ class FenicsxSolverBackend:
                     )
                     newton.advice = STATIONARY_ADVICE
                     newton.tells = True
+                    parts = None
+                    if not extra and forms.primary is None:
+                        parts = floating_parts(
+                            context, residual, [uh], options, constraint, correct=False
+                        )
                     outer = None
                     try:
                         if lagged:
@@ -1306,6 +1313,10 @@ class FenicsxSolverBackend:
                             )
                         else:
                             newton.solve()
+                        if parts is not None:
+                            parts.settle(newton.problem.solver.getJacobian()[1])
+                    except NewtonFailedError as error:
+                        raise _with_parts(error, parts, newton) from error
                     finally:
                         newton.close()  # the exact Jacobian's PETSc objects, on every process
                     if level is not None:
@@ -1921,7 +1932,14 @@ class FenicsxSolverBackend:
             try:
                 if not transient and nonlinear is None:
                     solutions = _solve_blocks(
-                        a, system.L, bcs, options, prefix, context.entity_maps
+                        a,
+                        system.L,
+                        bcs,
+                        options,
+                        prefix,
+                        context.entity_maps,
+                        context,
+                        broken.parent_cells,
                     )
                     residuals = [
                         r - load
@@ -1954,7 +1972,20 @@ class FenicsxSolverBackend:
                     )
                     newton.advice = STATIONARY_ADVICE
                     newton.tells = True
-                    newton.solve()
+                    parts = floating_parts(
+                        context,
+                        residuals,
+                        solutions,
+                        options,
+                        parents=broken.parent_cells,
+                        correct=False,
+                    )
+                    try:
+                        newton.solve()
+                    except NewtonFailedError as error:
+                        raise _with_parts(error, parts, newton) from error
+                    if parts is not None:
+                        parts.settle(newton.problem.solver.getJacobian()[1])
                     statistics = newton.statistics
                 else:
                     assert isinstance(step, Transient)
@@ -2016,6 +2047,7 @@ class FenicsxSolverBackend:
                         lambda _, state: monitor.observe(gather(state)),
                         solved=None if history is None else solved,
                         before=before,
+                        parents=broken.parent_cells,
                     )
                     instant = step.span.end.si_value
             except SimulationError as error:
@@ -2497,6 +2529,8 @@ def _solve_blocks(
     options: dict[str, Any],
     prefix: str,
     entity_maps: list[Any],
+    context: FenicsxContext | None = None,
+    parents: Sequence[Any] = (),
 ) -> list[Any]:
     """Solve the block system ``sum_j a[i][j](u_j, v_i) = L[i](v_i)`` as one PETSc matrix.
 
@@ -2524,6 +2558,14 @@ def _solve_blocks(
     if reason < 0:
         msg = f"linear solver did not converge (PETSc reason {reason})"
         raise SimulationError(msg)
+    if context is not None:
+        acted = block_action(a, list(solutions))
+        residual = [r - load for r, load in zip(acted, L, strict=True)]
+        parts = floating_parts(
+            context, residual, list(solutions), options, parents=parents, correct=False
+        )
+        if parts is not None:
+            parts.settle(problem.A, problem.solver)
     return list(solutions)
 
 
@@ -2656,19 +2698,33 @@ def _rigid_motions(formulation: Any, context: Any, setup: PhysicsSetup) -> Rigid
     return None if hook is None else hook(context, setup)
 
 
+def _with_parts(
+    error: SimulationError, parts: FloatingParts | None, newton: NewtonSolver
+) -> SimulationError:
+    """Return the error of Newton's method, with the region whose level round-off may spoil."""
+    matrix = newton.problem.solver.getJacobian()[1]
+    if parts is None or not parts.explain(matrix):
+        return error
+    return SimulationError(f"{error}; {parts.explain(matrix)}", error.location)
+
+
 def _solve_linear(
     forms: LinearForms,
     options: dict[str, Any],
     prefix: str,
     periodic: PeriodicSpace | None = None,
     nearly_null: NearNullspace | None = None,
+    context: FenicsxContext | None = None,
 ) -> Any:
     """Solve ``a(u, v) = L(v)``; return the solution, named after the field.
 
     With ``periodic`` (ADR 0052) the constrained system is solved and the
     solution, slaves set from their masters, is returned on the formulation's
-    own space. ``nearly_null`` is attached to the matrix, for multigrid.
+    own space. ``nearly_null`` is attached to the matrix, for multigrid. With ``context``, the
+    levels that round-off spoils are corrected (:mod:`.floating_parts`).
     """
+    import ufl
+
     if periodic is None:
         from dolfinx.fem.petsc import LinearProblem
 
@@ -2694,6 +2750,11 @@ def _solve_linear(
         periodic.complete(uh)
         uh = periodic.restore(uh)
     uh.name = forms.field_name
+    if context is not None and forms.primary is None:
+        residual = ufl.action(forms.a, uh) - forms.L
+        parts = floating_parts(context, residual, [uh], options, periodic, correct=False)
+        if parts is not None:
+            parts.settle(problem.A, problem.solver)
     return uh
 
 
