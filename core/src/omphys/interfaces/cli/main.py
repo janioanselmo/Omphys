@@ -18,6 +18,7 @@ from omphys.application.ports.simulation import (
     BoundaryQuantity,
     ModeSummary,
     ProbeSummary,
+    PropertyWarning,
     RangeWarning,
     RegionQuantity,
     SimulationError,
@@ -38,7 +39,7 @@ from omphys.application.use_cases.mesh_quality import (
     quality_summary,
     quality_warning,
 )
-from omphys.application.use_cases.run_model import range_left, range_warning_text
+from omphys.application.use_cases.run_model import warning_said, warning_text
 from omphys.domain.coupling import CouplingInterface
 from omphys.domain.physics import (
     ConfigurablePhysics,
@@ -868,11 +869,11 @@ def _coupling_lines(entries: Iterable[Mapping[str, Any]]) -> list[str]:
     return lines
 
 
-def _range_lines(warnings: Iterable[RangeWarning]) -> list[str]:
-    """Lines with each table or validity range a field left; the step when it matters."""
+def _range_lines(warnings: Iterable[RangeWarning | PropertyWarning]) -> list[str]:
+    """Lines with each range left and property below its bound; the step when it matters."""
     warnings = tuple(warnings)
     many = len({(w.study, w.step) for w in warnings}) > 1
-    return [range_warning_text(w) if many else range_left(w) for w in warnings]
+    return [warning_text(w) if many else warning_said(w) for w in warnings]
 
 
 def _probe_lines(probes: Iterable[ProbeSummary]) -> list[str]:

@@ -252,8 +252,8 @@ run, with the values of its parameters and without its `views`), mesh size, unkn
 the range of each field (at the final time, given as `time` in s, for a
 transient step), the boundary quantities and the files written. When a
 solved field leaves a material table or the `valid_for` range of a material
-property, it also lists `warnings`, and `omphys run` prints them; the run
-still succeeds (see [material tables](../reference/model-file.md#values-that-vary-expressions-and-tables)).
+property, or a property given by an expression falls below its least value, it also lists
+`warnings`, and `omphys run` prints them; the run still succeeds (see [material tables](../reference/model-file.md#values-that-vary-expressions-and-tables)).
 
 ### Boundary quantities
 

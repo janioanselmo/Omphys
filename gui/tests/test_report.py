@@ -341,6 +341,35 @@ def test_a_field_out_of_the_range_of_the_data_is_told_beside_it_and_in_the_check
     assert bad == [text] and not any("warned of no field" in line for line in good)
 
 
+def test_a_property_below_its_least_value_is_told_beside_the_fields_of_its_physics() -> None:
+    entry = {
+        "study": "s",
+        "step": 1,
+        "physics": "heat",
+        "material": "model/steel",
+        "property": "thermal_conductivity[2]",
+        "regions": ["wall"],
+        "unit": "W/(m*K)",
+        "kind": "below_minimum",
+        "least_allowed": 0.0,
+        "lowest": -1.25,
+        "at_m": {"x": 0.0},
+        "time_s": 5.0,
+        "since_s": 2.0,
+    }
+    field = replace(
+        open_results(DATA / "heated_plate").fields[0], study="s", step=1, physics="heat"
+    )
+    (text,) = field_warnings({"warnings": [entry]}, field)
+    assert text == (
+        "The thermal conductivity (2) falls to -1.25 W/(m·K) in wall, and it may not be less than "
+        "0 W/(m·K): with such a value the equations may have another solution, and this one may "
+        "be wrong. The lowest value is at 5 s."
+    )
+    good, _ = checks({"warnings": [entry]}, Private([]))
+    assert not any("warned of no field" in line for line in good)
+
+
 def test_a_property_known_at_one_value_only_is_told_so_in_the_language_of_the_window() -> None:
     entry = {**WARNING, "kind": "valid_for", "property": "youngs_modulus"}
     entry["range_of_table"] = [310.15, 310.15]

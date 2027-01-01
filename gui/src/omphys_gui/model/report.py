@@ -519,6 +519,9 @@ def field_warnings(
         )
         if not ours:
             continue
+        if entry.get("kind") == "below_minimum":
+            found.append(_property_words(entry))
+            continue
         unit = str(entry.get("unit") or "")
         place = str(entry.get("physics")), str(entry.get("field"))
         shown = units.of(*place, unit) if units is not None else SI
@@ -543,6 +546,27 @@ def field_warnings(
             text += " " + tr("Beyond it the last value of the table was used.")
         found.append(text)
     return tuple(dict.fromkeys(found))
+
+
+def _property_words(entry: Mapping[str, Any]) -> str:
+    """Say that a property given by an expression fell below the least value it may have."""
+    unit = unit_words(str(entry.get("unit") or ""))
+    name, _, part = str(entry.get("property")).partition("[")
+    title = _inside(property_title(name))
+    if part:  # one of the principal values
+        title += f" ({part.rstrip(']')})"
+    given = (entry.get(key) for key in ("lowest", "least_allowed"))
+    lowest, least = (
+        f"{number_words(value) if isinstance(value, int | float) else '?'} {unit}".rstrip()
+        for value in given
+    )
+    text = tr(
+        "The {0} falls to {1} in {2}, and it may not be less than {3}: with such a value the "
+        "equations may have another solution, and this one may be wrong."
+    ).format(title, lowest, ", ".join(map(str, entry.get("regions") or ())) or "-", least)
+    if isinstance(time := entry.get("time_s"), int | float):
+        text += " " + tr("The lowest value is at {0} s.").format(number_words(time))
+    return text
 
 
 def _inside(title: str) -> str:

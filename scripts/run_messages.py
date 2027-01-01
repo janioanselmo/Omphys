@@ -76,6 +76,7 @@ NOT_SAID = (
     "rays must be at least 1",
     "max_subdivision must be between",
     "method must be one of ",
+    "a function on a mesh that is not related",
     "heat of the wave given to the temperature",
     "heat of the walls given to the temperature",
 )
@@ -107,6 +108,11 @@ EXAMPLES = {
     "adaptive.py: ', '.join(names)": "physics a, step 3 of study b",
     "backend.py: need.via": "coupling c",
     "backend.py: self.note": KNOWN,
+    "run_model.py: lowest": "-1.5 W/(m*K)",
+    "run_model.py: bound": "0 W/(m*K)",
+    "run_model.py: ', '.join((f'{name} = {value:.4g} m' for name, value in warning.point))": (
+        "x = 1 m, y = 2 m"
+    ),
     "backend.py: VTX_SKIPPED": KNOWN,
     "backend.py: check()": KNOWN,
     "direct.py: method": "conjugate gradients",

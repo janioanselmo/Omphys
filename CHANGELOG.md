@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A run warns when a property given by an expression falls below the least value it may have, such as a conductivity
+  that becomes negative in the solution, where the equations may have another solution. The warning gives the
+  property, the regions, the lowest value, where it is and, in a transient step, when. It is in the terminal, in
+  `manifest.json` (`below_minimum`), in the report and in the window (ADR 0090, #815).
 - The text under the results tells by name where the highest and the lowest value are, on any geometry: "everywhere on
   hot_wall", "at x = 20 mm (in steel)". With VTK among the formats, a run writes the mesh nodes of each named boundary,
   interface and region to `<model>_names.npz`, with the entry `names` in `manifest.json`. Results of earlier versions open as
@@ -149,6 +153,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A solve in which Newton's method made no step is no longer accepted. After one that ended by its step, as at a
+  steady state, PETSc could accept the next one without an iteration, and the run went on with the field of the
+  previous instant, with a warning at most. An adaptive step is now retried smaller; otherwise the run tries the
+  continuation and, if that fails, stops and says at which time and what to do. Where a few very large equations hid
+  that the others were not solved, which gave no warning, the field is now solved (ADR 0029, #812).
+- A stiff solid that only something far softer holds, such as a steel block at the end of a slender arm of silicone or
+  gel, could come out at a wrong place, with wrong stresses in the arm and no sign of it: off by 1.4 % at a contrast
+  of stiffness of 1e7 and by more than its own motion at 1e9, for an arm 10 times longer than thick. Linear solutions
+  are now measured and corrected, with a note; a solid in a coupled group gets a note, and the run stops from 1 % on.
+  `formulation: mixed` and `dynamics: dynamic` are not checked yet (ADR 0089, #813).
 - A model file with odd content no longer ends `omphys validate` or `omphys migrate` in a Python
   error, an endless wait or full memory: impossible dates, numbers too large, files that are not
   UTF-8, control characters, a list inside itself, very deep nesting, aliases of aliases, units

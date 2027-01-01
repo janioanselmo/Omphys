@@ -119,6 +119,7 @@ from omphys.infrastructure.fenicsx.direct import set_up_eigensolver
 from omphys.infrastructure.fenicsx.free_level import fix_free_constant
 from omphys.infrastructure.fenicsx.mixed import FieldView
 from omphys.infrastructure.fenicsx.output import FieldOutput, mode_file
+from omphys.infrastructure.fenicsx.property_signs import PropertyDeparture, PropertySigns
 from omphys.infrastructure.fenicsx.transient import viscous_form
 
 TOLERANCE = DEFAULT_EIGEN_TOLERANCE
@@ -385,6 +386,9 @@ class ModeResult:
         The physics' periodic constraints, for the manifest's ``engine.constraints``.
     forms : LinearForms
         The forms of the physics: their space gives its finite elements to the manifest.
+    departures : list of PropertyDeparture
+        Properties below the least value they may have (ADR 0090). One that reads the solved
+        field is not looked at: a mode has no size.
     """
 
     forms: LinearForms
@@ -395,6 +399,7 @@ class ModeResult:
     notes: list[str] = field(default_factory=list)
     settings: dict[str, Any] = field(default_factory=dict)
     constraint: dict[str, Any] | None = None
+    departures: list[PropertyDeparture] = field(default_factory=list)
 
 
 def solve_modes(
@@ -877,6 +882,9 @@ def _described(
     for note in context.notes:
         if note not in result.notes:
             result.notes.append(note)
+    signs = PropertySigns(context, str(variable.name))
+    signs.observe()
+    result.departures.extend(signs.departures())
     space = context.model.geometry.space
     if space is Space.AXISYMMETRIC:
         result.notes.append(

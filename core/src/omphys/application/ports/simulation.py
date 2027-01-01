@@ -404,6 +404,63 @@ class RangeWarning:
         return f"coupling {self.coupling}" if self.coupling else f"material {self.material}"
 
 
+@dataclass(frozen=True, slots=True)
+class PropertyWarning:
+    """A property given by an expression went below the least value its physics takes (ADR 0090).
+
+    The run goes on, but its result may not be that of the problem: where a conductivity is
+    negative the equations may have several solutions, or none.
+
+    Parameters
+    ----------
+    study : str
+        Name of the study.
+    step : int
+        Number of the step in the study, from 1.
+    physics : str
+        Label of the physics setup.
+    material : str
+        Material that gives the property; empty if a source does.
+    property : str
+        Property name (e.g. ``thermal_conductivity``); ``thermal_conductivity[2]`` is the second
+        principal value of an anisotropic one.
+    regions : tuple of str
+        Regions where it went below.
+    unit : str
+        SI unit of ``bound`` and ``lowest``.
+    bound : float
+        The least value that the physics declares for the property.
+    lowest : float
+        The lowest value, over ``regions`` and the whole step.
+    point : tuple of (str, float)
+        Where ``lowest`` is: each coordinate by name, in m.
+    time : float or None
+        When, in s; ``None`` unless the step is transient.
+    since : float or None
+        The first instant at which the property was below, in s; ``None`` with ``time``.
+    source : str, optional
+        The source that gives the property in place of the material.
+    """
+
+    study: str
+    step: int
+    physics: str
+    material: str
+    property: str
+    regions: tuple[str, ...]
+    unit: str
+    bound: float
+    lowest: float
+    point: tuple[tuple[str, float], ...]
+    time: float | None = None
+    since: float | None = None
+    source: str = ""
+
+    def owner(self) -> str:
+        """Who gives the property, for messages: ``material steel``, ``source diffusion``."""
+        return f"source {self.source}" if self.source else f"material {self.material}"
+
+
 SENSITIVE = 1e-3
 """A mode whose estimated relative error passes this is flagged ``sensitive`` (ADR 0051)."""
 
@@ -613,7 +670,7 @@ class SolveResult:
         define them.
     probes : tuple of ProbeSummary, optional
         Each solved field on each probe of the model, at the last instant written.
-    warnings : tuple of RangeWarning, optional
+    warnings : tuple of RangeWarning or PropertyWarning, optional
         Material tables and validity ranges that the solved fields left.
     modes : tuple of ModeSummary, optional
         The modes of the eigenvalue steps (ADR 0028).
@@ -634,7 +691,7 @@ class SolveResult:
     info: Mapping[str, Any] = field(default_factory=dict)
     boundary_quantities: tuple[BoundaryQuantity, ...] = ()
     probes: tuple[ProbeSummary, ...] = ()
-    warnings: tuple[RangeWarning, ...] = ()
+    warnings: tuple[RangeWarning | PropertyWarning, ...] = ()
     modes: tuple[ModeSummary, ...] = ()
     region_quantities: tuple[RegionQuantity, ...] = ()
     boundary_series: tuple[BoundarySeries, ...] = ()
