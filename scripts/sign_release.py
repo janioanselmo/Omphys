@@ -191,7 +191,7 @@ def read_release(tag: str) -> dict[str, Any]:
     if count != 1:
         msg = f"{count} releases or drafts of {tag} on GitHub, there must be one"
         raise ListError(msg)
-    fields = "isDraft,isImmutable,assets,url"
+    fields = "isDraft,isPrerelease,isImmutable,assets,url"
     return dict(gh_json("release", "view", tag, "--repo", REPOSITORY, "--json", fields))
 
 
@@ -356,12 +356,12 @@ def upload_list(tag: str, folder: Path, data: bytes, signature: bytes) -> None:
 
 
 def numbers(version: str) -> tuple[int, ...]:
-    """Return a version as numbers, to compare."""
+    """Return a final version as numbers, to compare."""
     return tuple(int(part) for part in version.split("."))
 
 
 def latest_version() -> str:
-    """Return the version GitHub offers as the latest."""
+    """Return the version GitHub offers as the latest: never one that is a pre-release."""
     tag = str(gh_json("api", f"repos/{REPOSITORY}/releases/latest")["tag_name"])
     return tag.removeprefix("v")
 
@@ -379,12 +379,16 @@ def publish(version: str, key_path: Path, corrects_results: bool, folder: Path) 
     update_list.read_list(data)
     signature = update_list.write_signature(key.sign(data))
     signed_by(data, signature, keys)
-    latest = numbers(version) > numbers(latest_version())
+    candidate = release.is_candidate(version)
+    latest = not candidate and numbers(version) > numbers(latest_version())
     print(data.decode())
     print(f"Signed with the {name} key. Corrects results: {'yes' if corrects_results else 'no'}.")
-    print(
-        "Shown as the latest version." if latest else "NOT the latest: a newer one is published."
-    )
+    if candidate:
+        print("A candidate: a pre-release on GitHub, and no interface offers it.")
+    elif latest:
+        print("Shown as the latest version.")
+    else:
+        print("NOT the latest: a newer one is published.")
     print("Publishing cannot be undone: the files are closed, and Zenodo archives the version.")
     if input(f"To publish, type {version}: ").strip() != version:
         msg = "nothing was published"
@@ -400,8 +404,11 @@ def publish(version: str, key_path: Path, corrects_results: bool, folder: Path) 
     if not state["isDraft"] or assets(state) != digests:
         msg = "the draft changed while it was being checked: nothing was published"
         raise ListError(msg)
-    shown = f"--latest={'true' if latest else 'false'}"
-    run("gh", "release", "edit", tag, "--repo", REPOSITORY, "--draft=false", shown)
+    shown = (
+        f"--prerelease={'true' if candidate else 'false'}",
+        f"--latest={'true' if latest else 'false'}",
+    )
+    run("gh", "release", "edit", tag, "--repo", REPOSITORY, "--draft=false", *shown)
     print(f"Published: https://github.com/{REPOSITORY}/releases/tag/{tag}")
     try:
         verify(version, latest=latest)
@@ -417,6 +424,10 @@ def verify(version: str, *, latest: bool, wait: Callable[[float], None] = time.s
     state = read_release(tag)
     if state["isDraft"]:
         msg = f"{tag} is still a draft"
+        raise ListError(msg)
+    candidate = release.is_candidate(version)
+    if state["isPrerelease"] != candidate or (candidate and latest_version() == version):
+        msg = f"GitHub shows {tag} as {'a final version' if candidate else 'a pre-release'}"
         raise ListError(msg)
     places = [f"download/{tag}"] + (["latest/download"] if latest else [])
     for place in places:
@@ -463,7 +474,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     for name, text in helps.items():
         command = commands.add_parser(name, help=text)
-        command.add_argument("version", help="X.Y.Z")
+        command.add_argument("version", help="X.Y.Z or X.Y.ZrcN")
         if name != "verify":
             command.add_argument(
                 "--folder", type=Path, help="where to download the files (about 3 GB)"
@@ -487,7 +498,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             version = args.version.removeprefix("v")
             if update_list.RE_VERSION.fullmatch(version) is None:
-                msg = f"version {version!r} is not X.Y.Z"
+                msg = f"version {version!r} is not X.Y.Z or X.Y.ZrcN"
                 raise ListError(msg)
             if args.command == "verify":
                 verify(version, latest=version == latest_version())

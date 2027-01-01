@@ -6,6 +6,7 @@ import json
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -318,6 +319,23 @@ def test_an_old_part_that_stays_is_tried_at_the_next_start(
     assert outcome.result is Result.LATER
     assert [removal.kept for removal in outcome.removals] == [Kept.IN_USE, None]
     world.check("in use")
+    assert world.start(NEW).result is Result.DONE
+    assert world.state() == AFTER
+
+
+@pytest.mark.skipif(not COPIES_FROM_WSL, reason="copies out of an engine go to a drive")
+def test_an_uninstaller_that_stands_still_is_tried_again_at_the_next_start(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.install()
+    monkeypatch.setattr(old, "remove_interface", partial(old.remove_interface, quiet=0.0))
+    world.uninstaller_stalls = True
+    outcome = world.start(NEW)
+    assert outcome.result is Result.LATER
+    assert [removal.kept for removal in outcome.removals] == [Kept.STALLED, None]
+    assert (world.folder(OLD) / "meus casos" / "a.yaml").is_file()
+    world.check("still")
+    world.uninstaller_stalls = False
     assert world.start(NEW).result is Result.DONE
     assert world.state() == AFTER
 

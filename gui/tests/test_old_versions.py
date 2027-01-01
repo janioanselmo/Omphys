@@ -12,11 +12,13 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 from threading import Event, Timer
+from types import SimpleNamespace
 
 import pytest
 
 from omphys_gui.update import old_versions as old
-from omphys_gui.update.old_versions import Answer, Engine, Interface, Kept
+from omphys_gui.update import uninstaller
+from omphys_gui.update.old_versions import Answer, Engine, Interface, Kept, Removal
 
 windows = pytest.mark.skipif(sys.platform != "win32", reason="paths of Windows")
 
@@ -247,6 +249,20 @@ def program(tmp_path: Path) -> Interface:
     return Interface("1.4.0", folder)
 
 
+class _Worker:
+    """An uninstaller that used the processor for some looks, and then no more."""
+
+    def __init__(self, looks: int = 0) -> None:
+        self.looks = looks
+        self.used = 0
+
+    def work(self) -> int:
+        if self.looks:
+            self.looks -= 1
+            self.used += 1
+        return self.used
+
+
 def _gone(program: Path) -> None:
     """Stand for the uninstaller."""
     import shutil
@@ -335,6 +351,82 @@ def test_an_uninstaller_that_does_not_finish_is_told(program: Interface, tmp_pat
     assert done.kept is Kept.NOT_REMOVED
 
 
+def _remove(
+    program: Interface, folder: Path, worker: _Worker, quiet: float
+) -> tuple[Removal, float]:
+    start = time.monotonic()
+    done = old.remove_interface(program, folder, uninstall=lambda _: worker, quiet=quiet)
+    return done, time.monotonic() - start
+
+
+def test_an_uninstaller_that_stands_still_is_given_up_early(
+    program: Interface, tmp_path: Path
+) -> None:
+    (program.folder / "a.yaml").write_text("model", encoding="utf-8")
+    done, seconds = _remove(program, tmp_path / "d", _Worker(), 1.0)
+    assert done.kept is Kept.STALLED
+    assert 1.0 <= seconds < 20
+    assert (program.folder / "a.yaml").read_text(encoding="utf-8") == "model"
+    assert done.copies is not None
+    assert (done.copies / "a.yaml").read_text(encoding="utf-8") == "model"
+
+
+def test_an_uninstaller_that_works_is_waited_for(program: Interface, tmp_path: Path) -> None:
+    done, seconds = _remove(program, tmp_path, _Worker(looks=6), 1.0)
+    assert done.kept is Kept.STALLED
+    assert seconds >= 3.5  # six looks with work, and then the quiet time
+
+
+def test_files_that_go_are_work_too(
+    program: Interface, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Those of an uninstaller whose processor time is not known."""
+    left = iter([9, 8, 7, 7])
+    monkeypatch.setattr(uninstaller, "_count", lambda _: next(left))
+    done, seconds = _remove(program, tmp_path, _Worker(), 1.0)
+    assert done.kept is Kept.STALLED
+    assert seconds >= 3.0
+    assert next(left, None) is None
+
+
+@windows
+def test_the_work_of_an_uninstaller_is_of_all_that_it_starts(tmp_path: Path) -> None:
+    child = "sum(range(20_000_000))"
+    code = f"import subprocess, sys; subprocess.run([sys.executable, '-c', '{child}'])"
+    running = subprocess.Popen([sys.executable, "-c", code])
+    job = uninstaller._Job(int(running._handle))
+    running.wait()
+    assert job.work() > 1_000_000  # 0.1 s, in units of 100 ns
+
+
+@windows
+def test_a_process_that_never_ran_is_ended_and_its_folder_can_go(tmp_path: Path) -> None:
+    """What is left of a window that was killed as it started the uninstaller."""
+    import shutil
+
+    program = tmp_path / "omphys-gui-1.4.0" / old.UNINSTALLER
+    program.parent.mkdir()
+    shutil.copyfile(Path(os.environ["SYSTEMROOT"]) / "System32/PING.EXE", program)
+    other = tmp_path / old.UNINSTALLER
+    shutil.copyfile(program, other)
+    suspended = 0x4
+    command = ["-n", "60", "127.0.0.1"]
+    stuck = subprocess.Popen([program, *command], creationflags=suspended)
+    apart = subprocess.Popen([other, *command], creationflags=suspended)
+    working = subprocess.Popen([program, *command], stdout=subprocess.DEVNULL)
+    try:
+        time.sleep(1.0)
+        assert uninstaller.end_those_that_never_ran(program, age=3600) == 0
+        assert uninstaller.end_those_that_never_ran(program, age=0.5) == 1
+        assert stuck.wait(10) == 1
+        assert apart.poll() is None and working.poll() is None
+    finally:
+        for process in (stuck, apart, working):
+            process.kill()
+            process.wait()
+    shutil.rmtree(program.parent)
+
+
 @windows
 def test_a_program_that_is_running_stays(program: Interface, tmp_path: Path) -> None:
     import shutil
@@ -379,18 +471,20 @@ def test_an_uninstaller_is_started_without_the_shell_unless_it_needs_an_administ
 ) -> None:
     started, by_shell = [], []
 
-    def start(command: list[object], **_: object) -> None:
+    def start(command: list[object], **_: object) -> SimpleNamespace:
         started.append(command)
         if code is not None:
             raise OSError(22, "no", str(command[0]), code)
+        return SimpleNamespace(_handle=0)
 
-    monkeypatch.setattr(old.subprocess, "Popen", start)
-    monkeypatch.setattr(old.os, "startfile", lambda *a, **k: by_shell.append((a, k)))
+    monkeypatch.setattr(uninstaller.subprocess, "Popen", start)
+    monkeypatch.setattr(uninstaller.os, "startfile", lambda *a, **k: by_shell.append((a, k)))
     program = tmp_path / old.UNINSTALLER
     if asked is None:
         with pytest.raises(OSError, match="no"):
-            old.start_uninstaller(program)
+            uninstaller.start_uninstaller(program)
     else:
-        old.start_uninstaller(program)
+        worker = uninstaller.start_uninstaller(program)
+        assert (worker is None) is asked  # the person who is asked may take long to answer
     assert started == [[program, "/S"]]
     assert len(by_shell) == bool(asked)

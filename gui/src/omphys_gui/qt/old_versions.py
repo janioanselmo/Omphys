@@ -295,6 +295,7 @@ def outcome_text(result: Removal) -> str:
         Kept.CANNOT_LOOK: tr("kept, because it was not possible to look for your files"),
         Kept.COPY_FAILED: tr("kept, because your files could not be copied"),
         Kept.NOT_REMOVED: tr("kept, because Windows did not remove it"),
+        Kept.STALLED: tr("not removed yet, because its uninstaller stopped"),
     }[result.kept]
     text = f"{name_text(result.part)}: {said}"
     if result.kept is not None and result.detail:

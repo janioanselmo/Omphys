@@ -16,7 +16,8 @@ others from its own version on, up to the next release that may break compatibil
 `omphys>=1.1,<2` in 1.1.0 and `omphys>=1.1.2,<2` in 1.1.2 (in 0.x a minor release may break it),
 since it may use what they gained in that very release. Its manifest declares the same range as
 `core_compatibility`. `bump` writes the ranges; `check --tag`, the first step of the release
-workflow, refuses a tag whose ranges are older.
+workflow, refuses a tag whose ranges are older. A candidate, `2.0.0rc1`, goes the same way and is offered to nobody:
+[Publish a candidate](maintain-and-update.md#publish-a-candidate).
 
 | Folder | PyPI name |
 | --- | --- |
@@ -207,7 +208,8 @@ docker run --rm -v "$PWD":/src:ro -w /src omphys python -m pytest -m integration
    replacing its Omphys engine is fine (or with `-KeepOld`).
 7. Afterwards: put the version in `PUBLISHED` (`docs/_ext/official_site.py`), which the buttons of the
    [download page](https://janioanselmo.github.io/Omphys/download.html) use, by a pull request of its own: before
-   the release is out, they would lead to files that do not exist. The Zenodo DOI appears on the Zenodo record a few minutes later. Add its
+   the release is out, they would lead to files that do not exist (not for a candidate). In the same one, put the
+   version and the SHA-256 of its `.exe` in the line `from:` of `.github/workflows/installer-windows.yml`. The Zenodo DOI appears on the Zenodo record a few minutes later. Add its
    badge to the README and `doi:` to `CITATION.cff` (the concept DOI, which always points to
    the latest version), and check `pip install omphys-heat` in a clean environment and
    `docker run --rm ghcr.io/janioanselmo/omphys:X.Y.Z omphys modules`. Fill the conda-forge

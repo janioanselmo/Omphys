@@ -48,7 +48,9 @@ DISK_BLOCK = 4096  # of ext4, the file system of a WSL distribution
 
 RE_SHA256 = re.compile(r"[0-9a-f]{64}")
 RE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-RE_VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+# A candidate (X.Y.ZrcN) has a list too, for its own interface to install its engine. It is never
+# the latest release, where the other versions look; those of 1.x refuse such a list.
+RE_VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(rc[1-9][0-9]*)?")
 RE_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
@@ -166,7 +168,7 @@ def read_list(data: bytes, *, signed: bool = True) -> dict[str, Any]:
     version = content.get("version")
     _require(
         isinstance(version, str) and RE_VERSION.fullmatch(version) is not None,
-        f"version {version!r} is not X.Y.Z",
+        f"version {version!r} is not X.Y.Z or X.Y.ZrcN",
     )
     date, corrects = content.get("date"), content.get("corrects_results")
     if signed:
@@ -324,7 +326,9 @@ def assemble(folder: Path, out: Path, version: str) -> None:
     ``out`` gets the checksum file for people, ``Install-Omphys.ps1``, the list still to be signed,
     the checksums of every file (for the attestation) and the end of the release notes.
     """
-    _require(RE_VERSION.fullmatch(version) is not None, f"version {version!r} is not X.Y.Z")
+    _require(
+        RE_VERSION.fullmatch(version) is not None, f"version {version!r} is not X.Y.Z or X.Y.ZrcN"
+    )
     sums = sums_name(version)
     programs = installers(version)
     built = [name for name in release_files(version) if name != WINDOWS_SCRIPT]
@@ -371,7 +375,7 @@ def main(argv: list[str] | None = None) -> int:
     command = commands.add_parser("assemble", help="check the files and write their lists")
     command.add_argument("folder", type=Path)
     command.add_argument("out", type=Path)
-    command.add_argument("--version", required=True, help="X.Y.Z or the tag vX.Y.Z")
+    command.add_argument("--version", required=True, help="X.Y.Z, X.Y.ZrcN or the tag")
     args = parser.parse_args(argv)
     try:
         assemble(args.folder, args.out, args.version.removeprefix("v"))

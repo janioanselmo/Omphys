@@ -282,6 +282,30 @@ messages of `wsl.exe` where WSL never was. The procedure is in [how to maintain]
    second download, and *Cancel* deletes it.
 4. The engine goes to the disk of the user folder; another disk needs the command. *Suggestion:* yes for 1.6, and ask again after the first testers.
 
+### Addendum of 2027-01-01: candidates, the next major version, and a removal that stands still
+
+**Status of this addendum:** accepted with the plan of 2.0 (Jânio, 2026-12-31 and 2027-01-01: 1.7, then 2.0.0rc1, then 2.0.0).
+
+**A candidate is offered to nobody.** It is written `2.0.0rc1` everywhere (PEP 440), and is a pre-release on GitHub, so
+`releases/latest` never leads to it. It does have a signed list, at its own address, because its interface installs the engine from
+there. So the field `version` of format 1 also takes `X.Y.ZrcN`, and only there. The format keeps its number: a version up to 1.6.3 refuses
+such a list, which is what is wanted if one came to the latest address by mistake, and the later ones read it and offer nothing. Who has the candidate gets
+2.0.0 as any other update. *Not done:* a channel of candidates in the interface. It would need a second address and a setting, for some weeks a year.
+
+**The next major version.** The CI goes from a published version to the next major one, and not any more to the next correction: it is the
+widest jump, in the same time. What the old version asks of the new one cannot be corrected once it is published, so it is written down, and tested
+with the texts of 1.x ([the list](../how-to/maintain-and-update.md#what-a-new-major-version-must-still-do)).
+
+**A removal that stands still** was waited for 10 minutes. It happened twice in the CI of 2026-12-31. The list of processes of the second time showed why: Windows had made the
+uninstaller, and it never ran, because the window was killed as it started it. It had no processor time, and its file held the folder until a restart. Starting it
+without the shell made that rare, not impossible (six runs of the CI since then, none with it). Now:
+
+- **work is waited for, not time:** the processor time of the uninstaller and of all that it starts (a job of Windows, without limits), and the files left in the
+  folder. Without either for 60 s, it is given up, the bar says so, and the next start tries again. An uninstaller that works still has 10 minutes;
+- **a process that never ran is ended** before a new attempt: no processor time, a few thousand cycles, 5 s old, and the very file of that
+  folder. It did nothing, so nothing is lost; without this no later start could remove the folder;
+- **any other is left alone,** as before. Where Windows asks for an administrator, a person may take long to answer, and the 10 minutes stay.
+
 ## Alternatives considered
 
 Read in the official documentation and repositories on 2026-12-28.
