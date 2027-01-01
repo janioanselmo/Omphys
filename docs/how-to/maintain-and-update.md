@@ -85,6 +85,19 @@ The Security tab collects Dependabot alerts, CodeQL, zizmor and Scorecard result
 A Dependabot security update arrives as its own PR, without cooldown: merge it first.
 To check the workflows locally: `uvx zizmor .github`.
 
+Every Monday `.github/workflows/dependency-scan.yml` looks up the packages of `uv.lock` and `conda-lock.yml` in
+the [OSV](https://osv.dev) database, with [OSV-Scanner](https://google.github.io/osv-scanner/). It fails on a flaw of
+high or critical severity. Then, in this order:
+
+1. If a corrected version exists, take it: `uv lock --upgrade-package <name>`, or the monthly lock of the FEM stack.
+2. If not, see whether Omphys uses the part with the flaw, and whether conda-forge corrected it with a patch (the
+   scan sees the version, not the patches). Write an entry in `osv-scanner.toml` with the reason and a date, three
+   months ahead at most. After the date the job fails again.
+
+The log also lists the libraries that the scan does not cover. A new library in C or C++ that reads files goes into
+`LIBRARIES`, in `scripts/dependency_scan.py`. The Debian packages of the image are not in this scan: Dependabot
+renews the base image.
+
 ## Releasing
 
 [Make a release](make-a-release.md) has the version bump, the tag, the one-time setup on PyPI, GitHub and
