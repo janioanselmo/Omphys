@@ -60,6 +60,7 @@ def test_mechanical_constraints_make_a_solid_mechanics_model(fc: Any) -> None:
     assert result.model["physics"] == {
         "solid": {
             "type": "solid_mechanics",
+            "discretization": {"degree": 1},
             "boundary_conditions": [{"type": "fixed", "boundaries": ["ConstraintFixed"]}],
         }
     }
