@@ -133,7 +133,7 @@ class RefinedSolution(FloatingParts):
                 return
             where = self._moved(matrix, error)
             if self._correct:
-                off = self._refine(solved, error)
+                off = self._refine(solved, error, where)
         except _NotSolvedError:
             self._note((), "the linear solver gave up when the round-off was measured")
             return
@@ -166,7 +166,7 @@ class RefinedSolution(FloatingParts):
         """Return nothing: a solid that does not converge has more likely reasons."""
         return ""
 
-    def _refine(self, solved: Callable[[Any], Any], error: Any) -> float:
+    def _refine(self, solved: Callable[[Any], Any], error: Any, where: str) -> float:
         """Correct the solution until it stays; return the error there was, over its size."""
         import numpy as np
         from mpi4py import MPI
@@ -182,7 +182,7 @@ class RefinedSolution(FloatingParts):
             error = solved(-self._rows())
         else:
             if last > WRONG:
-                raise SimulationError(self._wrong("a stiff region", last))
+                raise SimulationError(self._wrong(where, last))
             if last > DOUBTFUL:
                 self._note(
                     (),
@@ -270,7 +270,7 @@ class RefinedSolution(FloatingParts):
             nodes = (strong.reshape(-1, size) > 0.5).any(axis=1)
             nodes &= np.abs(moved).reshape(-1, size).max(axis=1) >= limit
             names += self._regions(u, nodes[u.function_space.dofmap.list].all(axis=1))
-        return ", ".join(dict.fromkeys(names)) or "part of the mesh"
+        return ", ".join(dict.fromkeys(names)) or "'part of the mesh'"
 
     def _ends_of(self, matrix: Any, tied: Any) -> tuple[float, float]:
         """Return the largest and the smallest diagonal entry of the equations (collective)."""

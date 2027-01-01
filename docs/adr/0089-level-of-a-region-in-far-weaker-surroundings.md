@@ -117,6 +117,8 @@ hold: near 1e9 it may be round-off, and the note says so. The mixed form (`formu
 inertia are not measured, and are wrong in silence: the arm of 10 times by 0.1 % at 1e7 and 11 % at 1e9 in the mixed
 form, and with inertia by up to 1 % and 9 % with steps of 10 s (1e-5 with steps of 1 ms, where the mass holds the block). Of
 the other cases named above, a flow with regions of different viscosity is right to 3e-5 up to 1e9, and to 2.5e-3 at 1e12.
+Radiation between surfaces is right for copper down to 4 K, and the waves of a guide with a piece of metal in it do not move
+by more than 1e-6 from 6e7 to 1e12 S/m: in both nothing is lost with real materials.
 
 **Alternatives.** To look for the parts, as for a scalar field, and correct their rigid motions: the search finds the
 parts but cannot tell that the arm is slender, which is what matters, without a solve. Plain iterative refinement
