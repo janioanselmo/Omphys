@@ -230,8 +230,8 @@ class ModelDocument:
                 )
             ) from error
         if self._older and self.path is not None and target == self.path:
-            backup = target.with_name(f"{target.name}.bak")
-            if not backup.exists():
+            backup = self.backup
+            if backup is not None and not backup.exists():
                 write_whole(backup, self._older)
         write_whole(target, content)
         self._older = b""
@@ -239,23 +239,37 @@ class ModelDocument:
         self._saved_text = self._text
         return target
 
-    def update(self) -> tuple[str, ...]:
+    @property
+    def backup(self) -> Path | None:
+        """Where saving keeps the file of an earlier version as it was; ``None`` without one.
+
+        ``<name>.bak``, or ``<name>.2.bak`` and so on when another text has that name.
+        """
+        if not self._older or self.path is None:
+            return None
+        place, number = self.path.with_name(f"{self.path.name}.bak"), 1
+        while place.exists() and not (place.is_file() and place.read_bytes() == self._older):
+            number += 1
+            place = self.path.with_name(f"{self.path.name}.{number}.bak")
+        return place
+
+    def update(self) -> tuple[str, ...] | None:
         """Bring a model of an earlier version of Omphys to the present format (ADR 0091).
 
         The results stay the same. Its file changes only when the model is saved, and is then
-        kept as ``<name>.bak``, unless there is one.
+        kept at :attr:`backup`.
 
         Returns
         -------
-        tuple of str
-            What was written in another way, in English; empty for a model of this version, or
-            one that cannot be brought, which its check then tells.
+        tuple of str or None
+            What was written in another way, in English, perhaps nothing but the version; ``None``
+            for a model of this version, or one that cannot be brought, which its check then tells.
         """
         from omphys.interfaces.api import migrate_text
 
         report = migrate_text(self._text)
         if not report.ok or not report.needed:
-            return ()
+            return None
         if self.path is not None:
             self._older = self._saved_text.encode("utf-8")
         self.set_text(report.after)

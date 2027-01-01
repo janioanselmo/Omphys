@@ -276,9 +276,14 @@ CORE_CHAIN = MigrationChain(
         Migrator(
             CORE_SCOPE,
             1,
-            "an angle needs its unit; one without it was read in radians",
+            "an angle needs its unit; one without it was read in radians "
+            "(in degrees in feature_angle)",
             write_angle_units,
             examples=(
+                (
+                    {"geometry": {"source": {"cad": "a.stl", "feature_angle": 40}}},
+                    {"geometry": {"source": {"cad": "a.stl", "feature_angle": "40 deg"}}},
+                ),
                 (
                     {"materials": {"ply": {"orientation": {"angle": 45}}}},
                     {"materials": {"ply": {"orientation": {"angle": "45 rad"}}}},

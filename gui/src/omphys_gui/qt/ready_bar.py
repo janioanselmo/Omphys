@@ -58,4 +58,5 @@ class OfferBar(QFrame):
     def _draw_icon(self) -> None:
         side = self.fontMetrics().height()
         self.button.setIconSize(QSize(side, side))
-        self.button.setIcon(icon(self._drawing))
+        if self._drawing:
+            self.button.setIcon(icon(self._drawing))

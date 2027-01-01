@@ -501,8 +501,14 @@ def _angle(value: QuantityText | ExpressionDoc, path: Location) -> Quantity | Ex
     return expression if folded is None else Quantity.dimensionless(folded)
 
 
-def _constant_angle(value: QuantityText | ExpressionDoc) -> Quantity:
-    """Read an angle that is the same everywhere, as that of a rotation."""
+def constant_angle(value: QuantityText | ExpressionDoc) -> Quantity:
+    """Read an angle that is the same everywhere, as that of a rotation.
+
+    Raises
+    ------
+    SettingsError
+        If it has no unit, or is an expression of the coordinates (ADR 0091).
+    """
     angle = _angle(value, ("angle",))
     if isinstance(angle, Expression):
         msg = f"the angle must be a constant, such as '30 deg', got {angle}"
@@ -1608,7 +1614,7 @@ class _Converter:
             transform = self.attempt(
                 (*where, "rotation"),
                 lambda: Rotation(
-                    _constant_angle(rotation.angle),
+                    constant_angle(rotation.angle),
                     tuple(_constraint_length(v) for v in rotation.center),
                     None if rotation.axis is None else tuple(rotation.axis),
                 ),

@@ -145,7 +145,7 @@ def _present(model: Mapping[str, Any]) -> Mapping[str, Any]:
     if not model:
         return model
     document = ModelDocument(json.dumps(model))
-    return _plain(document) if document.update() else model
+    return _plain(document) if document.update() is not None else model
 
 
 def _plain(document: ModelDocument) -> Mapping[str, Any]:

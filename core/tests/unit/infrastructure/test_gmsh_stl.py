@@ -120,8 +120,12 @@ def test_several_files_and_the_feature_angle(tmp_path: Path, stl: Path) -> None:
     parsed = parse_stl_source(_model(tmp_path), source, tmp_path)
     assert parsed.paths == (stl, other)
     assert parsed.feature_angle == pytest.approx(math.radians(30))
-    parsed = parse_stl_source(_model(tmp_path), {**SOURCE, "feature_angle": 20}, tmp_path)
+    parsed = parse_stl_source(_model(tmp_path), {**SOURCE, "feature_angle": "pi/9"}, tmp_path)
     assert parsed.feature_angle == pytest.approx(math.radians(20))
+    calculated = {**SOURCE, "feature_angle": {"expression": "20*(pi/180)"}}
+    assert parse_stl_source(_model(tmp_path), calculated, tmp_path).feature_angle == math.radians(
+        20
+    )
 
 
 @pytest.mark.parametrize(
@@ -133,6 +137,8 @@ def test_several_files_and_the_feature_angle(tmp_path: Path, stl: Path) -> None:
         ({"cad": []}, "geometry.source.cad"),
         ({"feature_angle": "200 deg"}, "between 0 and 180 deg"),
         ({"feature_angle": "3 m"}, "feature_angle"),
+        ({"feature_angle": 40}, "feature_angle: 40 has no unit"),
+        ({"feature_angle": {"expression": "x"}}, "must be a constant"),
         ({"regions": {"shell": "Shell"}}, "names undeclared regions: shell"),
         ({"boundaries": {"side": {"plane": {"x": "0 m"}}}}, "names undeclared boundaries: side"),
         ({"boundaries": {"hot": {"line": {"x": "0 m"}}}}, "line selects edges of 2d models"),

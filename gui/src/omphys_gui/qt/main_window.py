@@ -346,6 +346,7 @@ class MainWindow(QMainWindow):
         self._checked: tuple[Finding, ...] = ()
         self._graphics_logged = False
         self._ready = ""
+        self._format = ""
         """What to say of a model that came complete, until it runs."""
         self._holding = False
         self._held: list[QWidget | QAction] = []
@@ -485,6 +486,11 @@ class MainWindow(QMainWindow):
             updating=self.updating,
             busy=lambda: self.engine_setup.working,
         )
+        self.format_bar = OfferBar(
+            self.tr("Model updated"), self.tr("Close"), self.tr("Close this message"), "", self
+        )
+        """What was done to a model of an earlier version, until it is saved or this is closed."""
+        self.format_bar.requested.connect(lambda: self._say_format(""))
         self.ready_bar = OfferBar(
             self.tr("The model is ready"),
             self.tr("Run model"),
@@ -509,6 +515,7 @@ class MainWindow(QMainWindow):
         over.setContentsMargins(0, 0, 0, 0)
         over.setSpacing(0)
         over.addWidget(self.update_bar)
+        over.addWidget(self.format_bar)
         over.addWidget(self.ready_bar)
         over.addWidget(self.model_bar)
         over.addWidget(self.run_band)
@@ -886,6 +893,7 @@ class MainWindow(QMainWindow):
             item.severity not in (Severity.ERROR, Severity.MISSING) for item in self._findings
         )
         self.ready_bar.say(self._ready if ready else "")
+        self.format_bar.say("" if self.at_start else self._format)
         results, text = self.results_view.results, ""
         if self._its_model is not None and results is not None:
             text = self.tr("These are the results of {0}, and its model is not open.")
@@ -923,6 +931,7 @@ class MainWindow(QMainWindow):
             part.hide()
         self.footer.hide()
         self.ready_bar.hide()
+        self.format_bar.hide()
         self.model_bar.hide()
         self.statusBar().clearMessage()
         self._pages.setCurrentWidget(page)
@@ -1042,6 +1051,7 @@ class MainWindow(QMainWindow):
         except (OSError, DocumentError) as error:
             self.report_error(self.tr("Cannot save {0}: {1}").format(path, error))
             return False
+        self._say_format("")
         self.log.write(self.tr("Saved {0}").format(written))
         _remember(written)
         self._update_title()
@@ -1072,19 +1082,25 @@ class MainWindow(QMainWindow):
     def _update_format(self, document: ModelDocument) -> None:
         """Bring a model of an earlier version to the present format, and say so."""
         notes = document.update()
-        if not notes:
+        if notes is None:
+            self._format = ""
             return
         said = self.tr(
             "This model is of an earlier version of Omphys. It is now in the present format, "
             "with the same results, and is not saved yet."
         )
-        if document.path is not None:
-            said += " " + self.tr("Saving keeps the file as it was in {0}.").format(
-                f"{document.path.name}.bak"
-            )
+        if (backup := document.backup) is not None:
+            said += " " + self.tr("Saving keeps the file as it was in {0}.").format(backup.name)
+        said += " " + self.tr("Omphys 1.x does not open the saved file.")
+        self._format = said
         self.log.write(said)
         for note in notes:
             self.log.write(f"  {in_language(note)}")
+
+    def _say_format(self, text: str) -> None:
+        """Say over the model that it was updated, or no longer."""
+        self._format = text
+        self.format_bar.say(text)
 
     # ------------------------------------------------------------------ dialogs
     def ask_open_path(self) -> Path | None:

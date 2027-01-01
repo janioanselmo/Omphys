@@ -261,16 +261,27 @@ def test_a_model_of_an_earlier_version_is_brought_to_the_present(tmp_path: Path)
     document.save()
     backup = tmp_path / "slab.yaml.bak"
     assert backup.read_text(encoding="utf-8") == OLD
-    assert ModelDocument.open(file).update() == ()
-    file.write_text(OLD.replace("slab ", "other "), encoding="utf-8", newline="")
+    assert ModelDocument.open(file).update() is None
+    other = OLD.replace("slab ", "other ")
+    file.write_text(other, encoding="utf-8", newline="")
     again = ModelDocument.open(file)
     assert again.update()
+    assert again.backup == tmp_path / "slab.yaml.2.bak"
     again.save()
+    assert again.backup is None
     assert backup.read_text(encoding="utf-8") == OLD  # the first one stays
+    assert (tmp_path / "slab.yaml.2.bak").read_text(encoding="utf-8") == other
+
+
+def test_a_model_with_nothing_but_its_version_to_change_is_updated() -> None:
+    document = ModelDocument(COMMENTED.replace("schema_version: 2", "schema_version: 1"))
+    assert document.update() is not None
+    assert document.text == COMMENTED
+    assert document.backup is None  # it has no file
 
 
 @pytest.mark.parametrize("text", ["a: [", "name: x\n", "schema_version: 9\n", NEW_MODEL])
 def test_what_cannot_or_need_not_be_brought_stays(text: str) -> None:
     document = ModelDocument(text)
-    assert document.update() == ()
+    assert document.update() is None
     assert document.text == text

@@ -404,33 +404,3 @@ def test_an_angle_is_swept_in_any_unit() -> None:
     assert values == pytest.approx([math.radians(10), 0.5, math.radians(15)])
     data["sweep"] = {"parameters": {"b": [10, 20]}}
     assert resolve_parameters(data).problems  # degrees or radians?
-
-
-@pytest.mark.parametrize(
-    ("text", "kept"),
-    [
-        ("$(40[deg])", f"{math.radians(40)!r} rad"),
-        ("$(2*a)", f"{math.radians(60)!r} rad"),
-        ("$(2*20)", 40),
-        ("$n", 40),
-        ("$(180/pi*atan2(1, 1))", 45),
-        ("$(pi/4)", None),
-        ("$(atan2(1, 1))", None),
-        ("$quarter", None),
-    ],
-)
-def test_radians_do_not_pass_for_degrees(text: str, kept: object) -> None:
-    data = {
-        "parameters": {"a": "30 deg", "n": 40, "quarter": "$(pi/4)"},
-        "geometry": {"source": {"feature_angle": text}},
-    }
-    found = resolve_parameters(data)
-    if kept is None:
-        (problem,) = found.problems
-        assert "in radians" in problem.message
-        assert problem.location == ("geometry", "source", "feature_angle")
-    else:
-        value = found.data["geometry"]["source"]["feature_angle"]
-        assert not found.problems and value == (
-            pytest.approx(kept) if isinstance(kept, int) else kept
-        )

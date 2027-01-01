@@ -225,8 +225,25 @@ def test_a_model_of_an_earlier_version_says_that_it_was_updated(
     said = window.log.toPlainText()
     assert "is of an earlier version of Omphys" in said
     assert "beam.yaml.bak" in said and "physics.solid" in said
+    bar = window.format_bar
+    assert not bar.isHidden()
+    assert "beam.yaml.bak" in bar.message.text() and "1.x does not open" in bar.message.text()
     assert file.read_text(encoding="utf-8") == old
+    window.show_start()
+    assert bar.isHidden()
+    window.leave_start()
+    assert not bar.isHidden()
     assert window.save()
+    assert bar.isHidden()
     assert file.with_name("beam.yaml.bak").read_text(encoding="utf-8") == old
     assert window.open_file(file)
     assert not window.isWindowModified()
+    assert bar.isHidden()
+
+
+def test_the_message_of_an_updated_model_can_be_closed(window: MainWindow) -> None:
+    window.set_document(ModelDocument("schema_version: 1\nname: bare\nphysics: {}\n"))
+    assert not window.format_bar.isHidden()  # though nothing but the version changed
+    assert ".bak" not in window.format_bar.message.text()  # it has no file
+    window.format_bar.button.click()
+    assert window.format_bar.isHidden()

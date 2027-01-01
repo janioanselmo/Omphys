@@ -269,5 +269,5 @@ changes:
     change: >-
       In a model file of version 2 a solid without `discretization.degree` has elements of
       degree 2, and an angle without a unit is refused. Files of version 1 give what they gave:
-      degree 1, and radians.
+      degree 1, and radians (degrees in `feature_angle`).
     source: "ADR 0091"

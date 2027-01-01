@@ -79,9 +79,15 @@ PROPERTIES: tuple[tuple[str, str, str, Any], ...] = (
 )
 """Properties of the solver object: (type, name, description, default or choices)."""
 
+NEW_DEGREE = "2"
+"""``ElementDegree`` of a new solver object (ADR 0091): degree 1 is too stiff in bending."""
+
 
 def add_properties(obj: Any) -> None:
     """Add the solver properties that ``obj`` does not have yet (also on file load).
+
+    The choices start at the first one: for ``ElementDegree`` that is 1, what a document without
+    it had; a new solver object then goes to ``NEW_DEGREE``.
 
     An enumeration that exists gets the choices of this version of the add-on
     (``Eigenfrequency`` was added to ``AnalysisType``), keeping its value.
@@ -138,6 +144,7 @@ class Proxy:
         obj.Proxy = self
         obj.addExtension("App::GroupExtensionPython")
         add_properties(obj)
+        obj.ElementDegree = NEW_DEGREE
 
     def onDocumentRestored(self, obj: Any) -> None:  # noqa: N802 - FreeCAD's name
         """Add properties introduced by newer versions of the add-on; show the saved frames."""

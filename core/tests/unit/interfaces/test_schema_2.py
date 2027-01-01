@@ -6,6 +6,7 @@ writes in it the values that it left out.
 
 from __future__ import annotations
 
+import math
 from importlib.metadata import entry_points
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ from typing import Any
 import pytest
 
 from omphys.application.dto.angle_units import write_angle_units
+from omphys.application.dto.convert import constant_angle
 from omphys.application.dto.migration import (
     MigrationChain,
     Migrator,
@@ -21,6 +23,8 @@ from omphys.application.dto.migration import (
     check_examples,
     put_after,
 )
+from omphys.application.dto.parameters import resolve_parameters
+from omphys.application.dto.schema import ExpressionDoc
 from omphys.domain.materials import Angle2D, PrincipalModel
 from omphys.domain.physics import Rotation
 from omphys.infrastructure.io.yaml_rewriter import RuamelRewriter
@@ -310,3 +314,44 @@ def test_a_block_goes_after_a_key_in_both_kinds_of_mapping(after: str) -> None:
     line = "new: {x: 1}\n"
     expected = f"a: 1\n{line}# of b\nb: 2\n" if after == "a" else text + line
     assert RuamelRewriter().rewrite(text, change) == expected
+
+
+@pytest.mark.parametrize(
+    ("written", "now"),
+    [
+        (40, "40 deg"),
+        (12.5, "12.5 deg"),
+        ("0.7", "0.7 rad"),  # a text was read in radians
+        ("30 deg", "30 deg"),
+        ("$n", {"expression": "n*(pi/180)"}),
+        ("$(2*n)", {"expression": "(2*n)*(pi/180)"}),
+        ("$(180/pi*atan2(1, 1))", {"expression": "(180/pi*atan2(1, 1))*(pi/180)"}),
+        ("$(40[deg])", "$(40[deg])"),
+        ("$turn", "$turn"),
+        ("$(pi/4)", "$(pi/4)"),  # refused before, as it is now
+        ("$(atan2(1, 1))", "$(atan2(1, 1))"),
+        ("$quarter", "$quarter"),
+    ],
+)
+def test_the_feature_angle_of_an_stl_file_was_in_degrees(written: object, now: object) -> None:
+    parameters = {"n": 40, "turn": "30 deg", "quarter": "$(pi/4)"}
+    document = {
+        "parameters": parameters,
+        "geometry": {"source": {"cad": "a.stl", "feature_angle": written}},
+    }
+    notes = write_angle_units(document)
+    assert document["geometry"]["source"]["feature_angle"] == now  # type: ignore[index]
+    assert len(notes) == (written != now)
+
+
+def test_the_feature_angle_is_the_same_to_the_last_bit() -> None:
+    """Version 1 had ``math.radians(number)``."""
+    for number in [*(i / 10 for i in range(1, 1800)), *range(1, 180), 1e-3, 33.333333333333336]:
+        # A number near pi or 180/pi in a calculation was refused, as one in radians.
+        for given in (number, "$n", *(("$(1*n)",) if number > 60 else ())):
+            source: dict[str, Any] = {"feature_angle": given}
+            document = {"parameters": {"n": number}, "geometry": {"source": source}}
+            write_angle_units(document)
+            read = resolve_parameters(document).data["geometry"]["source"]["feature_angle"]
+            read = ExpressionDoc.model_validate(read) if isinstance(read, dict) else read
+            assert constant_angle(read).si_value == math.radians(number), (number, given)

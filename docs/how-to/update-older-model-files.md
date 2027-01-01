@@ -17,6 +17,7 @@ updates them. `omphys run --strict` refuses them instead, so that a run never de
 | A solid without `discretization.degree` | degree 1, too stiff where it bends | degree 2 | `discretization: {degree: 1}` |
 | An angle without a unit (`orientation`, and `rotation` of periodic sides) | read in radians | refused | `45 rad` for `45` |
 | The same, from the parameters: `$tilt`, `$(2*pi/n)` | read in radians | refused | `{expression: tilt}`, `{expression: 2*pi/n}` |
+| A `feature_angle` of an STL file without a unit | read in degrees | refused | `40 deg` for `40`, `{expression: n*(pi/180)}` for `$n` |
 
 The migration writes what the file meant, not what it may have wanted to say. After it, look at two things:
 
@@ -27,8 +28,9 @@ The migration writes what the file meant, not what it may have wanted to say. Af
 Do not change `schema_version` by hand: that gives an old file the new defaults. A file written for
 version 2 is not read by Omphys 1.x.
 
-The window brings an older model to the present version when it opens it, and says so in its log; the
-file changes only when you save, or run, and is then kept as it was in `model.yaml.bak`.
+The window brings an older model to the present version when it opens it, and a line over the model
+says so; what was written is in the log. The file changes only when you save, or run, and is then kept as it was
+in `model.yaml.bak` (`model.yaml.2.bak` if that one holds another text).
 
 ## Update the files
 

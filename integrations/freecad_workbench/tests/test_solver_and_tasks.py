@@ -47,7 +47,7 @@ def test_proxy_adds_the_solver_properties_with_defaults() -> None:
     assert obj.extensions == ["App::GroupExtensionPython"]
     assert obj.AnalysisType == "Stationary"
     assert obj.TimeScheme == "Backward Euler"
-    assert obj.ElementDegree == "1"
+    assert obj.ElementDegree == "2"
     assert obj.EndTime == "60 s"
     assert obj.OutputEvery == 1
 
@@ -60,6 +60,24 @@ def test_restoring_a_document_adds_only_missing_properties() -> None:
     proxy.onDocumentRestored(obj)
     assert obj.AnalysisType == "Transient"
     assert obj.PropertiesList.count("OutputEvery") == 1
+
+
+@pytest.mark.parametrize("degree", ["1", "2", "3"])
+def test_a_saved_document_keeps_its_degree(degree: str) -> None:
+    obj: Any = _FakeObject()
+    proxy = solver_module.Proxy(obj)
+    obj.ElementDegree = degree
+    obj.getEnumerationsOfProperty = lambda name: []
+    proxy.onDocumentRestored(obj)
+    assert obj.ElementDegree == degree
+
+
+def test_a_document_from_before_the_degree_has_the_1_that_it_had() -> None:
+    obj: Any = _FakeObject()
+    proxy = solver_module.Proxy(obj)
+    obj.PropertiesList.remove("ElementDegree")
+    proxy.onDocumentRestored(obj)
+    assert obj.ElementDegree == "1"
 
 
 def test_physics_and_coupling_properties_default_to_todays_behaviour() -> None:
