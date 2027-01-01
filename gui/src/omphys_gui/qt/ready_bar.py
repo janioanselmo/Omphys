@@ -39,6 +39,11 @@ class OfferBar(QFrame):
         self._draw_icon()
         self.hide()
 
+    def offer(self, does: str, tip: str) -> None:
+        """Change what the button does."""
+        self.button.setText(does)
+        self.button.setToolTip(tip)
+
     def say(self, text: str) -> None:
         """Show a sentence, or nothing if it is empty."""
         self.message.setText(text)

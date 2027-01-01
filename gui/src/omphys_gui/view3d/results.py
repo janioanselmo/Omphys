@@ -625,7 +625,13 @@ class ResultsScene:
         self.paint = paint
         self._text_scale = text_scale or 1.0
         self.studio = studio
-        self._bar_kind = bar
+        self.bar = bar
+        self.beside: tuple[Any, ...] = ()
+        """What another figure with the same camera shows: the view has room for it too."""
+        self.shared = False
+        """Whether another figure has the same camera."""
+        self.arrows_of: float | None = None
+        """The size that the arrows go by, where it is not that of the geometry shown."""
         self._table: Any = None
         self._bar: tuple[int, int] | None = None
         """The size of the window for which the colour bar was drawn, while there is one."""
@@ -668,6 +674,7 @@ class ResultsScene:
         camera: Mapping[str, Any] | None = None,
         marks: Marks | None = None,
         pins: Sequence[Pin] = (),
+        render: bool = True,
     ) -> None:
         """Draw a loaded frame.
 
@@ -688,6 +695,8 @@ class ResultsScene:
             What :func:`find_marks` gave for this display; found here when omitted.
         pins : sequence of Pin, optional
             Values to write on the picture.
+        render : bool, optional
+            Whether to bring it to the screen now.
         """
         import numpy as np
 
@@ -749,9 +758,10 @@ class ResultsScene:
                 if turned:  # on its two faces, where they lie
                     shown = copies(mesh, "turn")
                     shown = shown if display.warp is None else warp(shown, display.warp)
-                self._draw_arrows(shown, field, mesh.length, largest)
+                self._draw_arrows(shown, field, self.arrows_of or mesh.length, largest)
         self._draw_pins(pins)
         self.plotter.set_background(self.paint.paper)
+        self._shapes = whole, shown
         if self.studio is not None:
             self.studio.turned = turned
             around = mesh if display.section.kind == "slice" else None
@@ -765,14 +775,28 @@ class ResultsScene:
                 self.plotter.view_vector((1.0, 0.9, 1.0), viewup=(0.0, 1.0, 0.0))
             else:
                 self.plotter.view_isometric()
-            self._shapes = whole, shown
             self._flat = flat
             self._fill()
             self._middle = np.asarray(whole.center, dtype=float), float(whole.length)
             self._home = self._seen_from()
             if camera is not None:
                 self._look(camera)
-        self.plotter.render()
+        if render:
+            self.plotter.render()
+
+    @property
+    def shapes(self) -> tuple[Any, ...]:
+        """What is to be seen whole: the geometry, and it as it is drawn."""
+        return self._shapes or ()
+
+    @property
+    def reach(self) -> tuple[float, float] | None:
+        """Half the width and half the height that all of it takes, seen from the start."""
+        return self._size
+
+    def colour_table(self) -> Any:
+        """Return the colours of the bar, from the lowest value to the highest."""
+        return self._bar_colours()
 
     def frame(self) -> None:
         """See all of what is shown, a solid from where it is seen now."""
@@ -786,10 +810,18 @@ class ResultsScene:
 
     def _fill(self) -> None:
         """Put the camera as far as takes all of it; the zoom is found before it is drawn."""
+        import numpy as np
+
         assert self._shapes is not None
         self.plotter.camera.SetViewAngle(VIEW_ANGLE)
-        self.plotter.reset_camera()
-        self._size = self._seen_size(*self._shapes)
+        shapes = [mesh for mesh in (*self._shapes, *self.beside) if mesh.n_points]
+        if self.beside and shapes:
+            sides = np.array([mesh.bounds for mesh in shapes])
+            ends = np.column_stack((sides[:, ::2].min(axis=0), sides[:, 1::2].max(axis=0)))
+            self.plotter.reset_camera(bounds=tuple(ends.ravel().tolist()))
+        else:
+            self.plotter.reset_camera()
+        self._size = self._seen_size(*shapes)
         self._fit = 1.0
 
     def _from_zero(self) -> bool:
@@ -809,7 +841,7 @@ class ResultsScene:
         studio.draw(self._table, self.limits, COLOUR, FIELD_ACTOR)
 
     def _draw_bar(self, *, shaded: bool) -> None:
-        if self._bar_kind == "none":
+        if self.bar == "none":
             return
         assert self.limits is not None
         size = self.plotter.window_size
@@ -1090,7 +1122,7 @@ class ResultsScene:
 
     def _bar_share(self) -> float:
         """Return the part of the window's height that the colour bar takes, at most a half."""
-        if self._bar_kind == "none":
+        if self.bar == "none":
             return NO_BAR
         height = float(self.plotter.window_size[1])
         return min(self._pixels(BAR_BOTTOM + BAR_HEIGHT) / height, 0.5)
@@ -1121,6 +1153,8 @@ class ResultsScene:
     def _lay_out(self) -> None:
         """Fit what is drawn to the window, then the texts to what is drawn."""
         self._make_room()
+        if self.shared:  # the other figure has other things before the camera
+            self.plotter.renderer.ResetCameraClippingRange()
         self._part_labels()
 
     def _make_room(self) -> None:
@@ -1132,7 +1166,7 @@ class ResultsScene:
         width, height = self.plotter.window_size
         if self.studio is not None or min(width, height) < LEAST_WINDOW:  # not laid out yet
             return
-        if self._bar is None and self._bar_kind != "none":
+        if self._bar is None and self.bar != "none":
             return
         top = self._bar_share()
         if self._bar is not None and self._bar != (width, height):

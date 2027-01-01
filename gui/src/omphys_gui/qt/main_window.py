@@ -176,6 +176,7 @@ from omphys_gui.qt.panels import (
 from omphys_gui.qt.ready_bar import OfferBar
 from omphys_gui.qt.report import ReportMaker
 from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
+from omphys_gui.qt.run_band import RunBand
 from omphys_gui.qt.run_folders import ENDING_S, RunKeeper
 from omphys_gui.qt.saved_views import SavedViews
 from omphys_gui.qt.search import SearchDialog
@@ -503,6 +504,9 @@ class MainWindow(QMainWindow):
             self,
         )
         self.model_bar.requested.connect(self.open_model_of_results)
+        self.run_band = RunBand(self.results_view, self._runs.folders, self)
+        """What changed since the run before, over the results."""
+        self.results_pages.currentChanged.connect(lambda _place: self._show_band())
         middle = QWidget(self)
         over = QVBoxLayout(middle)
         over.setContentsMargins(0, 0, 0, 0)
@@ -510,6 +514,7 @@ class MainWindow(QMainWindow):
         over.addWidget(self.update_bar)
         over.addWidget(self.ready_bar)
         over.addWidget(self.model_bar)
+        over.addWidget(self.run_band)
         over.addWidget(self._pages, 1)
         self.setCentralWidget(middle)
 
@@ -884,6 +889,12 @@ class MainWindow(QMainWindow):
             text = self.tr("These are the results of {0}, and its model is not open.")
         offered = self._only_results and not self.at_start
         self.model_bar.say(text.format(results.model) if results and offered else "")
+        self._show_band()
+
+    def _show_band(self) -> None:
+        """Say what changed since the run before only where its fields are seen."""
+        results = self.middle.currentWidget() is self.results_pages
+        self.run_band.show_here(results and not self.at_start and self.page is self.results_view)
 
     # ------------------------------------------------------------------ start page
     @property
@@ -1042,6 +1053,7 @@ class MainWindow(QMainWindow):
         self.view.stop_drawing()
         self._run_broke = False
         self.results_view.clear()
+        self.run_band.forget()
         self.sweep_panel.clear()
         self.study_panel.clear()
         self._show_sweep_tab(on=False)
@@ -1227,6 +1239,7 @@ class MainWindow(QMainWindow):
         """Show the results in their step, and the geometry in the others."""
         results = self._step is Step.RESULTS
         self.middle.setCurrentWidget(self.results_pages if results else self.view)
+        self._show_band()
 
     def _show_whole_tree(self, on: bool) -> None:
         QSettings().setValue(WHOLE_TREE_KEY, on)
@@ -3362,7 +3375,7 @@ class MainWindow(QMainWindow):
             self.run_label.setText(self.tr("finished"))
             shown = (SWEEP_FILE, UQ_FILE)
             if outcome.manifest and ours and Path(outcome.manifest).name not in shown:
-                problem = self._show_results(Path(outcome.manifest))
+                problem = self._show_results(Path(outcome.manifest), new=True)
             if ours and not problem and outcome.manifest and not self.at_start:
                 if busy and self._step is not Step.RESULTS:
                     self.statusBar().showMessage(
@@ -3372,6 +3385,9 @@ class MainWindow(QMainWindow):
                     self._to_the_results(self.results_pages.currentWidget())
         elif cancelled:
             self.log.write(self.tr("Run aborted."))
+            self._say_older(
+                self.tr("The run was stopped. These results are from before the last change.")
+            )
             self.run_label.setText(self.tr("aborted"))
         else:
             for error in outcome.errors:
@@ -3382,10 +3398,22 @@ class MainWindow(QMainWindow):
                 )
                 self.run_label.setText(self.tr("finished, with failed points"))
                 return
+            self._say_older(
+                self.tr("The run failed. These results are from before the last change.")
+            )
             code = outcome.process.code
             self.log.write(self.tr("Run failed (exit code {0}).").format(code))
             self.run_label.setText(self.tr("failed"))
             self._open_log()
+
+    def _say_older(self, text: str) -> None:
+        """Say over the results that they are not of the run that has just ended."""
+        results = self.results_view.results
+        kept = self._run_panel is None and self._runs.not_kept is None  # else it wrote over them
+        if results is None or not kept or self._run_document is not self._document:
+            return
+        if results.model == str(self._document.value(("name",))):
+            self.run_band.say_instead(text)
 
     def _open_log(self) -> None:
         """Show the log of a run that failed, behind the start page if that is what is seen."""
@@ -3551,13 +3579,17 @@ class MainWindow(QMainWindow):
         )
         return Path(name) if name else None
 
-    def _show_results(self, path: Path) -> str:
-        """Show the results in ``path``; return why they cannot be shown, or ``""``."""
+    def _show_results(self, path: Path, *, new: bool = False) -> str:
+        """Show the results in ``path``; return why they cannot be shown, or ``""``.
+
+        ``new``: they are of the run that has just ended.
+        """
         if path.name == UQ_FILE or (path / UQ_FILE).is_file():
             return self._show_indices(path)
         sweep = path.is_dir() and not (path / MANIFEST_FILE).is_file()
         if path.name == SWEEP_FILE or (sweep and (path / SWEEP_FILE).is_file()):
             return self._show_sweep(path)
+        both = new and self.results_view.comparison.on
         try:
             results = self.results_view.open(path)
             self.results_pages.setCurrentWidget(self.results_view)
@@ -3568,6 +3600,9 @@ class MainWindow(QMainWindow):
         for note in results.notes:
             self.log.write(self.tr("Results: {0}").format(note))
         self.saved_views.results_opened()
+        full = new and self._runs.not_kept is NotKept.NO_ROOM
+        without = self.tr("There is no disk space to keep the previous run.") if full else ""
+        self.run_band.follow(self._index, again=both, instead=without)
         self._show_states()
         return ""
 
@@ -3654,6 +3689,7 @@ class MainWindow(QMainWindow):
             if self._run_active:
                 self._runner.wait(ENDING_S)
             self._runs.shutdown()
+            self.run_band.shutdown()
             self._reader.shutdown()
             self.study_panel.shutdown()
             self.view.close_view()
