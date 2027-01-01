@@ -517,4 +517,17 @@ there, open to the author's review:
   or the timeout runs `docker stop`, then `docker rm -f` if `docker inspect`
   still finds the container, before the client is ended.
 
+**The branch of the add-on (2027-01-01).** Decision (Jânio, 2027-01-01): the add-on follows a branch
+that moves only with a published final version, and no longer `main`, whose add-on during the candidates of 2.0 would
+ask for an engine that the user does not have.
+
+- The branch is `stable`, and `package.xml` names it; `release.py check` refuses another. It started at v1.6.3.
+- The author moves it by hand, as the last step of [a release](../how-to/make-a-release.md#releasing), to the commit
+  of the tag. It is a fast-forward, so it never goes back. A job of the workflow was left out: the
+  publication itself is a command of the author (ADR 0074), and a job would need a token that writes to
+  the repository.
+- The `package.xml` of v1.6.3, where the branch starts, still names `main`; the next final version corrects it.
+- FreeCAD's index (`Data/Index.json` in `FreeCAD/Addons`) has a branch for each add-on, `git_ref`. Omphys is not
+  there yet (2027-01-01); it is to be listed with `stable`.
+
 Editorial note (2026-12-12): product names of commercial reference codes were removed; the decision is unchanged.

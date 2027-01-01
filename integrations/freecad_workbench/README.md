@@ -328,7 +328,7 @@ in FreeCAD 1.1.4 on Windows, 10/12/2026).
 
 The Addon Manager metadata is `package.xml` at the **repository root**, whose
 `<subdirectory>` points to this folder (the Addon Manager reads only the root of
-a repository).
+a repository). It names the branch `stable`, which holds the last final version.
 
 To try it in FreeCAD before it is in the Addon Manager, link or copy this
 folder into FreeCAD's `Mod` folder (`Mod/OmphysFem`) and restart FreeCAD.
