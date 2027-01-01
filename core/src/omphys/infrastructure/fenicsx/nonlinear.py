@@ -229,6 +229,9 @@ POOR_DECREASE = 1.0e-4
 ROUND_OFF = 1.0e-13
 """Residual of a row, relative to the size of the terms it adds up, that is round-off."""
 
+JITTER = 100.0
+"""Residual, relative to its change when the field changes in its last digit, that is round-off."""
+
 LINE_SEARCHES = {LineSearch.BACKTRACKING: "bt", LineSearch.BASIC: "basic"}
 """PETSc's ``snes_linesearch_type`` of each line search."""
 
@@ -691,11 +694,38 @@ class NewtonSolver:
         [noise] = round_off_of(matrix, problem.x, [problem.x.getLocalSize()])
         if not early_step_stop(done.start, final, noise):
             return
+        if not early_step_stop(done.start, final, JITTER * self._jitter()):
+            return
         step, size = snes.getSolutionUpdate().norm(), problem.x.norm()
         solved = step <= 10 * STEP_TOLERANCE * size  # PETSc's own test, with some room
         self.early = EarlyStop(done.start, final, self.time, solved)
         if not self.holds:
             self.tell()
+
+    def _jitter(self) -> float:
+        """Norm of the change of the residual when the field changes in its last digit.
+
+        It sees the round-off inside a term, such as a reaction that is the difference of two
+        large rates, which the Jacobian does not show. Two evaluations; the unknown, and what
+        the forms hold of it, are those of the solution again afterwards.
+        """
+        import numpy as np
+
+        problem = self.problem
+        snes, x = problem.solver, problem.x
+        moved, other, residual = x.copy(), x.duplicate(), x.duplicate()
+        try:
+            signs = np.random.default_rng(0).choice([-1.0, 1.0], moved.getLocalSize())
+            moved.array[:] *= 1.0 + 4 * np.finfo(float).eps * signs
+            snes.computeFunction(moved, other)
+            snes.computeFunction(x, residual)
+            if self.constraint is not None:  # an evaluation leaves out the offset of the slaves
+                self.constraint.complete(self.u)
+            other.axpy(-1.0, residual)
+            return float(other.norm())
+        finally:
+            for vector in (moved, other, residual):
+                vector.destroy()
 
     def tell(self) -> None:
         """Warn of what waits in :attr:`early`, if anything; once in each step of a study."""

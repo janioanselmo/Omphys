@@ -94,10 +94,13 @@ direct solver, and its residual compared with the round-off of the terms it adds
 - **At round-off, whatever the fall.** The slab whose sink is `exp(-dose)`, with the dose negative
   between the nodes, stops at 1.4e4 from 2.9e4. Its Jacobian is so large that this is 1e-5 of the
   round-off, and eight more iterations move the field by less than 1e-8.
+- **At round-off that the Jacobian does not show.** An exchange with a rate of 8e7 is the
+  difference of two large terms, equal at equilibrium: its residual stays at 4e-10 to 6e-9 in all
+  eight iterations, 2e4 times the limit below. Changing the field in its last digit changes the
+  residual as much as the residual itself (0.7 to 1.2 times).
 - **Too early.** A sink that switches within a width of 1e-6 K or less at 310 K (a tanh) stops at
   2.0e2 from 2.1e4, 3e3 to 4e6 times the round-off. One step of Newton's method crosses the switch
   and is below 1e-8 of the field, which is right to 6e-8; the balance is not.
-
 - **Not solved at all.** The first slab with a fixed step of 5 s: at 55 s the residual is 2.4e125,
   the line search fails on a step of 1e100 times the field, and PETSc still gives the reason of a
   small step. No iteration was made, and the field stays at the previous instant. The warning says
@@ -106,14 +109,19 @@ direct solver, and its residual compared with the round-off of the terms it adds
 
 A line search that cuts the step does not cause this: PETSc compares the whole step.
 
-**Decision.** A solve ended by its step warns, once in each step of a study, if the residual fell
-by less than `POOR_DECREASE` (1e-4) and is above `1e-13 ‖ Σⱼ |Jᵢⱼ| |uⱼ| ‖`, the limit that coupled
-groups already use for their rows. Nothing else changes: not the iterates, the tolerances or the
-result. It costs something only for a residual that hardly fell, as in each
-time step of a steady state: the diagonal of the matrix, and all of it only if that is not enough. With `adaptive`,
-the warning waits until the time step is accepted. Coupled groups and flows are left out, because
-they check every row and fail.
+**Decision.** A solve ended by its step warns, once in each step of a study, if its residual
 
-Rejected for the solves that are only early: an error, or a refused time step, because the field is right to 1e-8 and such runs work
-today; the fall of the residual alone, which would warn at round-off; one more iteration, which
-would change results (it may be worth a decision of its own).
+- fell by less than `POOR_DECREASE` (1e-4);
+- is above `1e-13 ‖ Σⱼ |Jᵢⱼ| |uⱼ| ‖`, the limit that coupled groups already use for their rows; and
+- is above 100 times its own change when the field changes in its last digit. That ratio was 2.9 at
+  most at round-off (21 solves), and 7.8e3 at least in the solves that were not done.
+
+Nothing else changes: not the iterates, the tolerances or the result. It costs something only for a
+residual that hardly fell, as in each time step of a steady state: the diagonal of the matrix
+(0.06 % of a 2D solve of 23 000 unknowns), all of it if that is not enough, and two evaluations of
+the residual before a warning. With `adaptive`, the warning waits until the time step is accepted.
+Coupled groups and flows are left out, because they have tests of their own by row.
+
+Rejected for the solves that are only early: an error, or a refused time step, because the field is
+right to 1e-7 and such runs work today; the fall of the residual alone, which would warn at
+round-off; one more iteration, which would change results (it may be worth a decision of its own).
