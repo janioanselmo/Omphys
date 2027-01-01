@@ -166,6 +166,9 @@ uses all of them):
 - `level_advice`: for a scalar field whose equation has only its derivatives, what a person may
   give so that its value is fixed, in a few words. The solver then refuses a stationary step where
   fluxes alone act on a part of the domain (ADR 0086); nothing else is needed;
+- `minimum` of a material property (`ParameterSpec`): the least value with which your equations hold.
+  `omphys validate` refuses a constant or a table below it, and a run warns of an expression that falls
+  below it in the solution (ADR 0090). Give none to a property that may be negative;
 - `result_rules`: what the solved field may not look like, for a note of the run (`ResultRule`,
   `SolvedField`): the limits of your model, with a margin. Say nothing where it is not certain;
 - `with_essential=True` on a non-essential condition type that may share a

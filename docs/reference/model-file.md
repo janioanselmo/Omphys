@@ -3083,6 +3083,28 @@ physics solves the temperature) gives it with `physics`, the one that uses the p
 other's field, once per property: `extrapolated` if both ranges are left. A constant in a model that
 solves no temperature gives no warning, because the temperature is not known.
 
+**When a property falls below its least value.** A constant or a table that is negative where the
+equations need a positive value, such as a conductivity, is an error of `omphys validate`. What an
+expression gives is known only with the solution. So `omphys run` evaluates it in the solved fields, at
+the nodes of each cell and after each time step, and warns if it is below the least value of the
+property (ADR 0090). With a conductivity `1[W/(m*K)]*(temperature - 200[K])/100[K]`, for example, there
+may be two solutions, one of them below 200 K, and the initial temperature chooses between them.
+The run still succeeds, and the entry in `warnings` has the `kind` `below_minimum`:
+
+```json
+{"study": "main", "step": 1, "physics": "heat", "material": "model/m",
+ "property": "thermal_conductivity", "regions": ["wall"], "unit": "W/(m*K)",
+ "kind": "below_minimum", "least_allowed": 0.0, "lowest": -1.18322,
+ "at_m": {"x": 0.0}}
+```
+
+`lowest` is the lowest value and `at_m` is where it is. A transient step also gives `time_s`, when that was, and
+`since_s`, the first instant below. A diffusion coefficient given by a source has `source` in place
+of `material`. A principal value is named by its number, `thermal_conductivity[2]`. Ahead of a steep front
+a field may be slightly below zero at some nodes, and the property with it: that gives no warning. To be rid of
+a warning, give an expression that holds over every value of the field, such as
+`max(..., 0.01[W/(m*K)])`, or start from values near the solution you want.
+
 ### The expression language
 
 **Numbers and units.** A number is dimensionless (`2`, `1.5e-3`, `.5`). A number

@@ -18,6 +18,7 @@ from omphys.application.ports.simulation import (
     MeshedGeometry,
     ModeSummary,
     ProbeSummary,
+    PropertyWarning,
     RangeWarning,
     RegionQuantity,
     SimulationError,
@@ -117,6 +118,7 @@ from omphys.infrastructure.fenicsx.nonlocal_terms import (
 from omphys.infrastructure.fenicsx.options import options_restored
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput, value_range
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
+from omphys.infrastructure.fenicsx.property_signs import PropertyDeparture
 from omphys.infrastructure.fenicsx.reaction import (
     Reactions,
     boundary_reactions,
@@ -145,7 +147,7 @@ from omphys.infrastructure.fenicsx.supports import (
     supports_of_groups,
     supports_of_one,
 )
-from omphys.infrastructure.fenicsx.table_range import TableDeparture, TableRangeMonitor
+from omphys.infrastructure.fenicsx.table_range import Departure, TableRangeMonitor
 from omphys.infrastructure.fenicsx.transient import (
     NewtonAlphaStepper,
     SecondOrderStepper,
@@ -293,7 +295,9 @@ class FenicsxSolverBackend:
     over the cells of the material's regions (nodal values; in a transient,
     the initial value and every accepted time step) is compared with the
     table's first and last points and with ``valid_for``. A field that leaves
-    them gives a :class:`RangeWarning` (ADR 0024, section 5); the run goes on.
+    them gives a :class:`RangeWarning` (ADR 0024, section 5); the run goes on. A property
+    given by an expression that falls below the least value its physics declares gives a
+    :class:`PropertyWarning` (ADR 0090), and the run goes on too.
 
     A formulation with ``nonlocal_terms`` (ADR 0022, e.g. the irradiation of a
     radiation enclosure) has their coefficients updated from the field once at
@@ -438,7 +442,7 @@ class FenicsxSolverBackend:
         newton = NewtonStatistics()
         stepping = StepStatistics()  # adaptive transient steps
         nonlinear_storage: list[str] = []
-        warnings: list[RangeWarning] = []
+        warnings: list[RangeWarning | PropertyWarning] = []
         started = time.perf_counter()
         couplings: list[dict[str, Any]] = []
         nonlocal_entries: list[dict[str, Any]] = []
@@ -495,6 +499,9 @@ class FenicsxSolverBackend:
                                 {"study": str(study.name), "step": number, **found.constraint}
                             )
                         notes.extend(note for note in found.notes if note not in notes)
+                        warnings.extend(
+                            d.warning(str(study.name), number, labels[0]) for d in found.departures
+                        )
                         unknowns += found.dofs
                         elements.add_forms(model.physics_setup(labels[0]), found.forms)
                         continue
@@ -691,7 +698,7 @@ class FenicsxSolverBackend:
                             for f in found_fields
                         )
                         continue
-                    departures: list[TableDeparture] = []
+                    departures: list[Departure] = []
                     reports: list[dict[str, Any]] = []
                     dynamics: list[dict[str, Any]] = []
                     accumulated = DerivedOutput()  # state variables (ADR 0038)
@@ -1023,7 +1030,7 @@ class FenicsxSolverBackend:
         points: ProbePoints | None = None,
         stepping: StepStatistics | None = None,
         nonlinear_storage: list[str] | None = None,
-        departures: list[TableDeparture] | None = None,
+        departures: list[Departure] | None = None,
         fields: Mapping[str, Any] | None = None,
         nonlocal_reports: list[dict[str, Any]] | None = None,
         dynamics_reports: list[dict[str, Any]] | None = None,
@@ -1701,7 +1708,7 @@ class FenicsxSolverBackend:
         points: ProbePoints | None,
         stepping: StepStatistics | None,
         nonlinear_storage: list[str] | None,
-        departures: list[TableDeparture] | None,
+        departures: list[Departure] | None,
         accumulated: DerivedOutput | None = None,
         notes: list[str] | None = None,
         matrices: list[MatrixReport] | None = None,
@@ -2575,12 +2582,14 @@ _Integral = tuple[str, str, str, float, float | None, tuple[str, str] | None]
 
 
 def _range_warning(
-    study: str, step: int, summary: FieldSummary, departure: TableDeparture
-) -> RangeWarning:
+    study: str, step: int, summary: FieldSummary, departure: Departure
+) -> RangeWarning | PropertyWarning:
     """Label a departure of a field from a table with its study, step and field.
 
     ``summary`` is that of the physics that reads the table; the field may be another's.
     """
+    if isinstance(departure, PropertyDeparture):  # ADR 0090
+        return departure.warning(study, step, summary.physics)
     return RangeWarning(
         study,
         step,

@@ -30,6 +30,7 @@ from omphys.application.ports.simulation import (
     MeshedGeometry,
     ModeSummary,
     ProbeSummary,
+    PropertyWarning,
     RangeWarning,
     RegionQuantity,
     SimulationError,
@@ -505,16 +506,62 @@ def range_left(warning: RangeWarning) -> str:
     )
 
 
-def range_warning_text(warning: RangeWarning) -> str:
-    """Return :func:`range_left` with the study and the step (progress events)."""
-    return f"{range_left(warning)} ({warning.study}, step {warning.step})"
+def property_below(warning: PropertyWarning) -> str:
+    """Say where a property went below the least value it may have, and what to do."""
+    lowest, bound = (f"{v:.6g} {warning.unit}".rstrip() for v in (warning.lowest, warning.bound))
+    at = ", ".join(f"{name} = {value:.4g} m" for name, value in warning.point)
+    if warning.time is not None:
+        at += f" and t = {warning.time:.6g} s"
+    since = ""
+    if warning.since is not None and warning.since != warning.time:
+        since = f"; it is below since t = {warning.since:.6g} s"
+    return (
+        f"{warning.physics}.{warning.property} falls to {lowest} in {warning.owner()} "
+        f"(regions {', '.join(warning.regions)}) at {at}, below its least value, "
+        f"{bound}{since}; there the equations may have several solutions or none, and the result "
+        "may not be the one sought; check the expression over the values that its fields take, "
+        "and the initial values"
+    )
 
+
+def warning_said(warning: RangeWarning | PropertyWarning) -> str:
+    """Return the sentence of a warning of a run."""
+    if isinstance(warning, PropertyWarning):
+        return property_below(warning)
+    return range_left(warning)
+
+
+def warning_text(warning: RangeWarning | PropertyWarning) -> str:
+    """Return :func:`warning_said` with the study and the step (progress events)."""
+    return f"{warning_said(warning)} ({warning.study}, step {warning.step})"
+
+
+BELOW_MINIMUM = "below_minimum"
+"""Manifest ``kind`` of a :class:`PropertyWarning`."""
 
 RANGE_KEYS = {"extrapolated": "range_of_table", "outside_valid_for": "valid_for"}
 """Manifest key of the property's range, by kind of :class:`RangeWarning`."""
 
 
-def _warning_entry(warning: RangeWarning) -> dict[str, Any]:
+def _property_entry(warning: PropertyWarning) -> dict[str, Any]:
+    """Manifest entry of a property below the least value it may have (ADR 0090)."""
+    return {
+        "study": warning.study,
+        "step": warning.step,
+        "physics": warning.physics,
+        **({"source": warning.source} if warning.source else {"material": warning.material}),
+        "property": warning.property,
+        "regions": list(warning.regions),
+        "unit": warning.unit,
+        "kind": BELOW_MINIMUM,
+        "least_allowed": warning.bound,
+        "lowest": warning.lowest,
+        "at_m": dict(warning.point),
+        **({} if warning.time is None else {"time_s": warning.time, "since_s": warning.since}),
+    }
+
+
+def _warning_entry(warning: RangeWarning | PropertyWarning) -> dict[str, Any]:
     """Manifest entry of a table or validity range left by a solved field.
 
     A table of a coupling has ``coupling``, its label, in place of ``material``.
@@ -523,6 +570,8 @@ def _warning_entry(warning: RangeWarning) -> dict[str, Any]:
     ``valid_for``, after ``kind``; ``range_of_field`` is the field's range over
     the material's regions, in the same SI ``unit``.
     """
+    if isinstance(warning, PropertyWarning):
+        return _property_entry(warning)
     return {
         "study": warning.study,
         "step": warning.step,
@@ -717,7 +766,7 @@ def _run_model(
         if poor := quality_warning(mesh.quality):
             events.emit("warning", {"message": poor})
     for warning in result.warnings:
-        events.emit("warning", {"message": range_warning_text(warning)})
+        events.emit("warning", {"message": warning_text(warning)})
     probes = {str(p.name): p for p in model.probes}
     files = [str(p) for p in result.files]
     if result.modes and table_writer is not None:
