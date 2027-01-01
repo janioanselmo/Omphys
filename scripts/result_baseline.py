@@ -118,16 +118,24 @@ NOT_SOLVED = {
 _THERMAL_STRESS = f"{_VALIDATION}thermal_stress_reference/"
 _HELD = 210e9 * 1.248e-5 * 280
 """Stress, in Pa, of its carbon steel held while it warms by the 280 K between its two sides."""
-FORCES: dict[str, dict[str, tuple[float, str]]] = {
+SCALES: dict[str, dict[str, tuple[float, str]]] = {
     f"{_THERMAL_STRESS}joint.yaml": {
         "main.1.solid.reaction_force": (_HELD * math.pi * (0.05**2 - 0.04**2), "N"),
+    },
+    f"{_THERMAL_STRESS}pad.yaml": {
+        "main.1.solid.reaction_force": (_HELD * 0.03**2, "N"),
     },
     f"{_THERMAL_STRESS}strip.yaml": {
         "main.1.solid.reaction_force": (_HELD * 0.01, "N/m"),
     },
+    "examples/multiphysics/thermal_stress_bar/model.yaml": {
+        "steady.1.heat.heat_flow": (50.0 * 100 / 1.0 * 0.05, "W/m"),
+    },
 }
-"""Size of the forces of a body that nothing loads: its reactions are all zero but for rounding.
-It is the stress of the held steel over the section, by hand, for no number of the results has it.
+"""Size of a quantity that is zero in every place, but for rounding: the reactions of a body that
+nothing loads and the heat flow of a bar at one temperature. It is by hand, for no number of the
+results has it: the stress of the held steel over the section, and the flow that the 100 K to which
+the bar is warmed would give along it.
 """
 
 Numbers = dict[str, list[Any]]
@@ -682,7 +690,7 @@ def record(case: Case, runs: Sequence[_Solved], told: Mapping[str, Any]) -> dict
     if len(runs) > 1:
         entry["run"]["same_mesh"] = all(run.mesh == first.mesh for run in runs)
     scales = dict(first.scales)
-    for name, (value, unit) in FORCES.get(case.path, {}).items():
+    for name, (value, unit) in SCALES.get(case.path, {}).items():
         _put(scales, name, [], value, unit)
     if scales and first.status == "done":  # where a zero has nothing else to be next to
         entry["scales"] = scales
@@ -781,9 +789,9 @@ def zeros(numbers: Numbers, scales: Mapping[str, Sequence[Any]] | None = None) -
 
     That size is the largest of the same quantity, in the same unit, in the same step of the same
     physics: over the boundaries, the probes, the modes, the axes of a vector and the whole field.
-    A series is of every step of its physics. Where all of them are as small, as the reactions of
-    a body that nothing loads, the size is that of ``scales``, which a record keeps by study, step,
-    physics and quantity; without it no number counts as zero.
+    A series is of every step of its physics, or of the one in its name. Where all of them are as
+    small, as the reactions of a body that nothing loads, the size is that of ``scales``, which a
+    record keeps by study, step, physics and quantity; without it no number counts as zero.
     """
     sizes: dict[tuple[str, str, str], float] = defaultdict(float)
     known = {name: found for name in numbers if (found := _quantity(name))}
@@ -792,8 +800,11 @@ def zeros(numbers: Numbers, scales: Mapping[str, Sequence[Any]] | None = None) -
         where, _, what = name.rpartition(".")
         told.append((("scale", where, what), list(kept)))
     for (kind, place, quantity), (value, unit, *_) in told:
-        parts = place.split(".")  # a study, a step and a physics; the two names in a series
-        for where in {place} if kind == "history" else {place, f"{parts[0]}_{parts[-1]}"}:
+        places = {place}
+        if kind != "history":  # the name of a series has the step where the study has several
+            study, *step, physics = place.split(".")
+            places |= {f"{study}_{physics}", f"{study}_step{'.'.join(step)}_{physics}"}
+        for where in places:
             key = where, quantity, unit
             sizes[key] = max(sizes[key], abs(value or 0.0))
     return {

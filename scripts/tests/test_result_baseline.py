@@ -435,6 +435,15 @@ def test_a_record_keeps_the_mass_of_a_body_and_the_force_of_a_held_one() -> None
     assert "scales" not in baseline.record(_case(), [baseline._Solved("done", 1.0)], {})
 
 
+def test_a_series_of_one_step_has_the_size_of_that_step() -> None:
+    def record(value: float) -> dict[str, Any]:
+        across = {"history.shedding_step2_flow.velocity [back, 1, max]": [value, "m/s"]}
+        return _record(across | {"field.shedding.2.flow.velocity [max]": [2.0, "m/s"]})
+
+    assert _differences(record(4e-15), record(1e-17)) == []
+    assert len(_differences(record(4e-3), record(1e-17))) == 1
+
+
 def test_the_largest_difference_is_a_part_of_the_size_of_its_quantity() -> None:
     old = _record({"flow [hot]": [100.0, "W"], "flow [side]": [0.0, "W"], "zero": [0.0, "K"]})
     new = _record({"flow [hot]": [101.0, "W"], "flow [side]": [2.0, "W"], "zero": [0.0, "K"]})
