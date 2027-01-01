@@ -1,0 +1,51 @@
+{
+ "model": {
+  "path": "examples/solid/bracket_with_hole/model.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.1",
+  "key": "219fb1f5dccfcfbd"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 2000,
+  "vertices": 1092
+ },
+ "run": {
+  "unknowns": 8368,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   85.1
+  ]
+ },
+ "numbers": {
+  "field.steady.1.solid.displacement [min]": [-1.4298961665e-06, "m"],
+  "field.steady.1.solid.displacement [max]": [1.6125676938e-05, "m"],
+  "field.steady.1.solid.von_mises_stress [min]": [1229723.85645, "Pa"],
+  "field.steady.1.solid.von_mises_stress [max]": [84463134.0016, "Pa"],
+  "boundary.steady.1.solid.reaction_force_x [held]": [-1000000.0, "N/m"],
+  "boundary.steady.1.solid.reaction_force_x [pulled]": [1000000.0, "N/m"],
+  "boundary.steady.1.solid.reaction_force_x [hole]": [0.0, "N/m"],
+  "boundary.steady.1.solid.reaction_force_y [held]": [-4.14183887187e-09, "N/m"],
+  "boundary.steady.1.solid.reaction_force_y [pulled]": [0.0, "N/m"],
+  "boundary.steady.1.solid.reaction_force_y [hole]": [0.0, "N/m"],
+  "probe.steady.1.solid.displacement [beside_the_hole, x]": [8.03020930824e-06, "m"],
+  "probe.steady.1.solid.displacement [beside_the_hole, y]": [-9.94586465834e-07, "m"],
+  "probe.steady.1.solid.displacement [plain_bar, x]": [1.38859125767e-05, "m"],
+  "probe.steady.1.solid.displacement [plain_bar, y]": [9.11886274952e-11, "m"],
+  "probe.steady.1.solid.von_mises_stress [beside_the_hole]": [83917071.37, "Pa"],
+  "probe.steady.1.solid.von_mises_stress [plain_bar]": [24361959.8859, "Pa"]
+ }
+}

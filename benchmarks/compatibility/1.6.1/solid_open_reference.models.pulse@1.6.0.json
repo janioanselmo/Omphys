@@ -1,0 +1,81 @@
+{
+ "model": {
+  "path": "benchmarks/validation/solid_open_reference/models/pulse.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.1",
+  "key": "7dd13206a8d9a147"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 132,
+  "vertices": 90
+ },
+ "run": {
+  "unknowns": 622,
+  "time_steps": 120,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   27.5,
+   14.5
+  ],
+  "same_mesh": true
+ },
+ "numbers": {
+  "field.main.1.solid.displacement [min]": [-5.26811152111e-11, "m"],
+  "field.main.1.solid.displacement [max]": [1.24978036233e-05, "m"],
+  "field.main.1.solid.von_mises_stress [min]": [32718346.8976, "Pa"],
+  "field.main.1.solid.von_mises_stress [max]": [128108291.995, "Pa"],
+  "boundary.main.1.solid.reaction_force_r [inside]": [0.0, "N"],
+  "boundary.main.1.solid.reaction_force_r [bottom]": [0.0, "N"],
+  "boundary.main.1.solid.reaction_force_r [top]": [0.0, "N"],
+  "boundary.main.1.solid.reaction_force_z [inside]": [0.0, "N"],
+  "boundary.main.1.solid.reaction_force_z [bottom]": [-250963.564946, "N"],
+  "boundary.main.1.solid.reaction_force_z [top]": [250961.690479, "N"],
+  "probe.main.1.solid.displacement [bore, r]": [1.24977599325e-05, "m"],
+  "probe.main.1.solid.displacement [bore, z]": [-4.31468747835e-13, "m"],
+  "probe.main.1.solid.displacement [middle, r]": [1.05061443509e-05, "m"],
+  "probe.main.1.solid.displacement [middle, z]": [9.14879779241e-13, "m"],
+  "probe.main.1.solid.displacement [out, r]": [9.5708967693e-06, "m"],
+  "probe.main.1.solid.displacement [out, z]": [1.91808691028e-12, "m"],
+  "probe.main.1.solid.von_mises_stress [bore]": [128074285.089, "Pa"],
+  "probe.main.1.solid.von_mises_stress [middle]": [45459541.1579, "Pa"],
+  "probe.main.1.solid.von_mises_stress [out]": [32718540.6749, "Pa"],
+  "history.main_solid.displacement [bore, 0, min]": [-1.1993422784e-05, "m"],
+  "history.main_solid.displacement [bore, 0, max]": [1.24977599325e-05, "m"],
+  "history.main_solid.displacement [bore, 0, mean]": [2.83564629528e-06, "m"],
+  "history.main_solid.displacement.rows [bore, 0]": [7.0, "1"],
+  "history.main_solid.displacement [bore, 1, min]": [-5.80987742821e-12, "m"],
+  "history.main_solid.displacement [bore, 1, max]": [5.4566581059e-12, "m"],
+  "history.main_solid.displacement [bore, 1, mean]": [-6.29517759947e-13, "m"],
+  "history.main_solid.displacement.rows [bore, 1]": [7.0, "1"],
+  "history.main_solid.displacement [middle, 0, min]": [-1.07485491823e-05, "m"],
+  "history.main_solid.displacement [middle, 0, max]": [1.08669441788e-05, "m"],
+  "history.main_solid.displacement [middle, 0, mean]": [1.69217360037e-06, "m"],
+  "history.main_solid.displacement.rows [middle, 0]": [7.0, "1"],
+  "history.main_solid.displacement [middle, 1, min]": [-1.61356324089e-12, "m"],
+  "history.main_solid.displacement [middle, 1, max]": [2.10374539734e-12, "m"],
+  "history.main_solid.displacement [middle, 1, mean]": [3.85913458887e-15, "m"],
+  "history.main_solid.displacement.rows [middle, 1]": [7.0, "1"],
+  "history.main_solid.displacement [out, 0, min]": [-1.03160938428e-05, "m"],
+  "history.main_solid.displacement [out, 0, max]": [1.07404018109e-05, "m"],
+  "history.main_solid.displacement [out, 0, mean]": [1.31134771059e-06, "m"],
+  "history.main_solid.displacement.rows [out, 0]": [7.0, "1"],
+  "history.main_solid.displacement [out, 1, min]": [-1.082137585e-12, "m"],
+  "history.main_solid.displacement [out, 1, max]": [1.91808691028e-12, "m"],
+  "history.main_solid.displacement [out, 1, mean]": [2.34486710785e-13, "m"],
+  "history.main_solid.displacement.rows [out, 1]": [7.0, "1"]
+ }
+}

@@ -1,0 +1,42 @@
+{
+ "model": {
+  "path": "examples/thermal/reentrant_corner/model.yaml",
+  "first": "v1.1.0",
+  "last": "v1.6.1",
+  "key": "1e3eac7099ead41e"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 4670,
+  "vertices": 2414
+ },
+ "run": {
+  "unknowns": 2414,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   35.9
+  ]
+ },
+ "numbers": {
+  "field.steady.1.heat.temperature [min]": [300.0, "K"],
+  "field.steady.1.heat.temperature [max]": [425.992104989, "K"],
+  "boundary.steady.1.heat.heat_flow [notch_faces]": [3151.50670814, "W/m"],
+  "boundary.steady.1.heat.heat_flow [outer]": [-3151.50670814, "W/m"],
+  "region.steady.1.heat.dirichlet_energy [plate]": [18371.1542695, "K**2"],
+  "region.steady.1.heat.dirichlet_energy [all]": [18371.1542695, "K**2"],
+  "probe.steady.1.heat.temperature [near_corner]": [305.835907664, "K"]
+ }
+}

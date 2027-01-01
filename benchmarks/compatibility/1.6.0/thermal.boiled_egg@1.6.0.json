@@ -1,0 +1,79 @@
+{
+ "model": {
+  "path": "examples/thermal/boiled_egg/model.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.0",
+  "key": "6ade4ce6d55a254d"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 860,
+  "vertices": 470
+ },
+ "run": {
+  "unknowns": 1799,
+  "time_steps": 180,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   2.6
+  ]
+ },
+ "numbers": {
+  "field.cooking.1.heat.temperature [min]": [351.468941013, "K"],
+  "field.cooking.1.heat.temperature [max]": [373.15, "K"],
+  "boundary.cooking.1.heat.heat_flow [shell]": [-2.78365554286, "W"],
+  "region.cooking.1.heat.temperature_min [egg]": [351.468941013, "K"],
+  "region.cooking.1.heat.temperature_max [egg]": [373.15, "K"],
+  "region.cooking.1.heat.temperature_mean [egg]": [366.547477879, "K"],
+  "region.cooking.1.heat.temperature_min [all]": [351.468941013, "K"],
+  "region.cooking.1.heat.temperature_max [all]": [373.15, "K"],
+  "region.cooking.1.heat.temperature_mean [all]": [366.547477879, "K"],
+  "probe.cooking.1.heat.temperature [middle]": [351.468941013, "K"],
+  "probe.cooking.1.heat.temperature [edge_of_the_yolk]": [365.484261203, "K"],
+  "history.cooking_heat.temperature [middle, min]": [278.15, "K"],
+  "history.cooking_heat.temperature [middle, max]": [351.468941013, "K"],
+  "history.cooking_heat.temperature [middle, mean]": [311.238005636, "K"],
+  "history.cooking_heat.temperature.rows [middle]": [31.0, "1"],
+  "history.cooking_heat.temperature [edge_of_the_yolk, min]": [278.15, "K"],
+  "history.cooking_heat.temperature [edge_of_the_yolk, max]": [365.484261203, "K"],
+  "history.cooking_heat.temperature [edge_of_the_yolk, mean]": [340.450100991, "K"],
+  "history.cooking_heat.temperature.rows [edge_of_the_yolk]": [31.0, "1"],
+  "history.cooking_heat.temperature_min [egg, min]": [278.15, "K"],
+  "history.cooking_heat.temperature_min [egg, max]": [351.468941013, "K"],
+  "history.cooking_heat.temperature_min [egg, mean]": [311.238005636, "K"],
+  "history.cooking_heat.temperature_min.rows [egg]": [31.0, "1"],
+  "history.cooking_heat.temperature_max [egg, min]": [278.15, "K"],
+  "history.cooking_heat.temperature_max [egg, max]": [373.15, "K"],
+  "history.cooking_heat.temperature_max [egg, mean]": [370.085483871, "K"],
+  "history.cooking_heat.temperature_max.rows [egg]": [31.0, "1"],
+  "history.cooking_heat.temperature_mean [egg, min]": [278.15, "K"],
+  "history.cooking_heat.temperature_mean [egg, max]": [366.547477879, "K"],
+  "history.cooking_heat.temperature_mean [egg, mean]": [346.385909407, "K"],
+  "history.cooking_heat.temperature_mean.rows [egg]": [31.0, "1"],
+  "history.cooking_heat.temperature_min [all, min]": [278.15, "K"],
+  "history.cooking_heat.temperature_min [all, max]": [351.468941013, "K"],
+  "history.cooking_heat.temperature_min [all, mean]": [311.238005636, "K"],
+  "history.cooking_heat.temperature_min.rows [all]": [31.0, "1"],
+  "history.cooking_heat.temperature_max [all, min]": [278.15, "K"],
+  "history.cooking_heat.temperature_max [all, max]": [373.15, "K"],
+  "history.cooking_heat.temperature_max [all, mean]": [370.085483871, "K"],
+  "history.cooking_heat.temperature_max.rows [all]": [31.0, "1"],
+  "history.cooking_heat.temperature_mean [all, min]": [278.15, "K"],
+  "history.cooking_heat.temperature_mean [all, max]": [366.547477879, "K"],
+  "history.cooking_heat.temperature_mean [all, mean]": [346.385909407, "K"],
+  "history.cooking_heat.temperature_mean.rows [all]": [31.0, "1"]
+ }
+}

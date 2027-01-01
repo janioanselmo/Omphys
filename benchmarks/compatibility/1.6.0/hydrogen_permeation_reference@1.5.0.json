@@ -1,0 +1,61 @@
+{
+ "model": {
+  "path": "benchmarks/validation/hydrogen_permeation_reference/model.yaml",
+  "first": "v1.5.0",
+  "last": "v1.6.0",
+  "key": "1d971f271a3c85f2"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 99,
+  "vertices": 100
+ },
+ "run": {
+  "unknowns": 200,
+  "time_steps": 400,
+  "newton_iterations": 399,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   8.0
+  ]
+ },
+ "numbers": {
+  "field.main.1.m.c_m [min]": [0.0, "mol/m**3"],
+  "field.main.1.m.c_m [max]": [0.0088072471692, "mol/m**3"],
+  "field.main.1.tr.c_t [min]": [-6.60414962427e-22, "mol/m**3"],
+  "field.main.1.tr.c_t [max]": [0.0157592752033, "mol/m**3"],
+  "boundary.main.1.m.molar_flow [upstream]": [-1.6479678329e-07, "mol/(m^2*s)"],
+  "boundary.main.1.m.molar_flow [downstream]": [1.63803397309e-07, "mol/(m^2*s)"],
+  "boundary.main.1.tr.molar_flow [upstream]": [0.0, "mol/(m^2*s)"],
+  "boundary.main.1.tr.molar_flow [downstream]": [0.0, "mol/(m^2*s)"],
+  "history.main_m.molar_flow [upstream, min]": [-2.84483551999e-06, "mol/(m^2*s)"],
+  "history.main_m.molar_flow [upstream, max]": [-1.6479678329e-07, "mol/(m^2*s)"],
+  "history.main_m.molar_flow [upstream, mean]": [-2.46113256528e-07, "mol/(m^2*s)"],
+  "history.main_m.molar_flow.rows [upstream]": [200.0, "1"],
+  "history.main_m.molar_flow [downstream, min]": [1.71906992197e-13, "mol/(m^2*s)"],
+  "history.main_m.molar_flow [downstream, max]": [1.63803397309e-07, "mol/(m^2*s)"],
+  "history.main_m.molar_flow [downstream, mean]": [1.23431127872e-07, "mol/(m^2*s)"],
+  "history.main_m.molar_flow.rows [downstream]": [200.0, "1"],
+  "history.main_tr.molar_flow [upstream, min]": [0.0, "mol/(m^2*s)"],
+  "history.main_tr.molar_flow [upstream, max]": [0.0, "mol/(m^2*s)"],
+  "history.main_tr.molar_flow [upstream, mean]": [0.0, "mol/(m^2*s)"],
+  "history.main_tr.molar_flow.rows [upstream]": [200.0, "1"],
+  "history.main_tr.molar_flow [downstream, min]": [0.0, "mol/(m^2*s)"],
+  "history.main_tr.molar_flow [downstream, max]": [0.0, "mol/(m^2*s)"],
+  "history.main_tr.molar_flow [downstream, mean]": [0.0, "mol/(m^2*s)"],
+  "history.main_tr.molar_flow.rows [downstream]": [200.0, "1"]
+ }
+}

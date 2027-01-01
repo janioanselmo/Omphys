@@ -267,12 +267,15 @@ class EngineDialog(QDialog):
             widget.setEnabled(manual)
 
 
-def model_arguments(model_file: Path, sweep: bool, jobs: int = 1) -> list[str]:
+def model_arguments(
+    model_file: Path, sweep: bool, jobs: int = 1, output: str | None = None
+) -> list[str]:
     """Return the ``omphys`` arguments of a run of ``model_file``, from its folder.
 
-    ``jobs`` is how many points of a sweep are solved at once.
+    ``jobs`` is how many points of a sweep are solved at once; ``output`` is the folder of the
+    results, when it is not the engine's own choice.
     """
     from omphys_runner import progress_arguments
 
-    arguments = progress_arguments("sweep" if sweep else "run", model_file.name)
+    arguments = progress_arguments("sweep" if sweep else "run", model_file.name, output)
     return [*arguments, "--jobs", str(jobs)] if sweep and jobs > 1 else arguments

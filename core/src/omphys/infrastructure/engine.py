@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
-from contextlib import AbstractContextManager, nullcontext
+import tempfile
+from contextlib import AbstractContextManager, chdir, nullcontext
+from functools import cache
 
 from omphys.application.ports.simulation import SimulationError
 
@@ -36,6 +38,32 @@ def single_threaded() -> AbstractContextManager[object]:
         return nullcontext()
     limits: AbstractContextManager[object] = threadpool_limits(limits=1)
     return limits
+
+
+@cache
+def start_engine() -> None:
+    """Load the engine with the options of the user, never those of the folder of the run.
+
+    PETSc, dolfinx and FFCx read files of options from the folder they start in, once each. That
+    is often the folder of a model, which may come from somebody else, and those options reach
+    the C compiler. So they start in an empty folder; the files in the home of the user and the
+    variables such as ``PETSC_OPTIONS`` count as before.
+
+    To be called before the first import of dolfinx or PETSc; later calls do nothing.
+
+    Raises
+    ------
+    ImportError
+        If the engine is not installed.
+    """
+    with tempfile.TemporaryDirectory(prefix="omphys-") as empty, chdir(empty):
+        import dolfinx.jit
+        import ffcx.options
+        from petsc4py import PETSc
+
+        dolfinx.jit.get_options()
+        ffcx.options.get_options()
+        PETSc.Options()
 
 
 def engine_missing(error: ImportError | OSError) -> SimulationError:

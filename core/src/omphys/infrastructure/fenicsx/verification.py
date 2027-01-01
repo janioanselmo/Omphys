@@ -38,7 +38,7 @@ from omphys.domain.model import SimulationModel
 from omphys.domain.physics import BoundaryConditionKind, FieldRank, PhysicsSetup
 from omphys.domain.study import SolverSettings, Stationary
 from omphys.domain.verification import ManufacturedSolution
-from omphys.infrastructure.engine import engine_missing, single_threaded
+from omphys.infrastructure.engine import engine_missing, single_threaded, start_engine
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 
 _SOLVES = itertools.count()
@@ -91,6 +91,8 @@ class FenicsxManufacturedSolver:
         try:
             import numpy as np
             import ufl
+
+            start_engine()
             from dolfinx import fem
             from mpi4py import MPI
         except ImportError as error:

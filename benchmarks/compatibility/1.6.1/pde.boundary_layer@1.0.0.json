@@ -1,0 +1,48 @@
+{
+ "model": {
+  "path": "examples/pde/boundary_layer/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.1",
+  "key": "496dd6eda7b27392"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 36844,
+  "vertices": 18863
+ },
+ "run": {
+  "unknowns": 18863,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   10.1,
+   7.5
+  ],
+  "same_mesh": true
+ },
+ "numbers": {
+  "field.steady.1.u.u [min]": [0.0, "mol/m**3"],
+  "field.steady.1.u.u [max]": [1.0, "mol/m**3"],
+  "boundary.steady.1.u.flow [inlet]": [-0.000990232185228, "mol/m/s"],
+  "boundary.steady.1.u.flow [outlet]": [0.0378861699198, "mol/m/s"],
+  "probe.steady.1.u.u [centre, min]": [0.0, "mol/m**3"],
+  "probe.steady.1.u.u [centre, max]": [0.364836155913, "mol/m**3"],
+  "probe.steady.1.u.u [middle]": [0.609511849975, "mol/m**3"],
+  "history.steady_u.u [centre, min]": [0.0, "mol/m**3"],
+  "history.steady_u.u [centre, max]": [0.364836155913, "mol/m**3"],
+  "history.steady_u.u [centre, mean]": [0.246916099963, "mol/m**3"],
+  "history.steady_u.u.rows [centre]": [7.0, "1"]
+ }
+}

@@ -1,0 +1,57 @@
+{
+ "model": {
+  "path": "examples/solid/tuning_fork/model.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.1",
+  "key": "74e6b027a3e52f87"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 5045,
+  "vertices": 1566
+ },
+ "run": {
+  "unknowns": 28098,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   20.7,
+   15.7
+  ],
+  "same_mesh": true
+ },
+ "numbers": {
+  "mode.notes.1.solid.eigenvalue [1]": [740254.463758, "1/s^2"],
+  "mode.notes.1.solid.frequency [1]": [136.933796472, "Hz"],
+  "mode.notes.1.solid.effective_mass_x [1]": [0.0448423251028, "kg"],
+  "mode.notes.1.solid.effective_mass_y [1]": [7.70385927429e-14, "kg"],
+  "mode.notes.1.solid.effective_mass_z [1]": [5.8821524258e-07, "kg"],
+  "mode.notes.1.solid.eigenvalue [2]": [776738.124096, "1/s^2"],
+  "mode.notes.1.solid.frequency [2]": [140.267624662, "Hz"],
+  "mode.notes.1.solid.effective_mass_x [2]": [5.75821436795e-07, "kg"],
+  "mode.notes.1.solid.effective_mass_y [2]": [4.2185592933e-12, "kg"],
+  "mode.notes.1.solid.effective_mass_z [2]": [0.0456315204769, "kg"],
+  "mode.notes.1.solid.eigenvalue [3]": [7666977.29612, "1/s^2"],
+  "mode.notes.1.solid.frequency [3]": [440.689010131, "Hz"],
+  "mode.notes.1.solid.effective_mass_x [3]": [3.12932941978e-14, "kg"],
+  "mode.notes.1.solid.effective_mass_y [3]": [1.65980126334e-05, "kg"],
+  "mode.notes.1.solid.effective_mass_z [3]": [2.98907926997e-11, "kg"],
+  "mode.notes.1.solid.eigenvalue [4]": [11196353.6317, "1/s^2"],
+  "mode.notes.1.solid.frequency [4]": [532.54760408, "Hz"],
+  "mode.notes.1.solid.effective_mass_x [4]": [4.69389777007e-10, "kg"],
+  "mode.notes.1.solid.effective_mass_y [4]": [3.01113299487e-12, "kg"],
+  "mode.notes.1.solid.effective_mass_z [4]": [6.90496649519e-11, "kg"]
+ }
+}

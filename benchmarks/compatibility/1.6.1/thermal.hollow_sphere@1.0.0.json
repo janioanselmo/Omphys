@@ -1,0 +1,40 @@
+{
+ "model": {
+  "path": "examples/thermal/hollow_sphere/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.1",
+  "key": "5edf02a4d67b6fcf"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 18164,
+  "vertices": 3913
+ },
+ "run": {
+  "unknowns": 27972,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   16.3
+  ]
+ },
+ "numbers": {
+  "field.steady.1.heat.temperature [min]": [300.0, "K"],
+  "field.steady.1.heat.temperature [max]": [400.0, "K"],
+  "boundary.steady.1.heat.heat_flow [cavity]": [-249.464602267, "W"],
+  "boundary.steady.1.heat.heat_flow [surface]": [249.464602267, "W"],
+  "probe.steady.1.heat.temperature [mid_wall]": [332.986641784, "K"]
+ }
+}

@@ -113,7 +113,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 - *Weak:* a nearly incompressible solid in motion (`formulation: mixed` with inertia): when a support moves or the body heats, the
   pressure of the first steps is off by up to 19 % and the reaction force by up to 4 %. The validation and the run warn.
 - *Weak:* `pressure_direction: fixed` under a fluid, in a `buckling` step or in frequencies with `prestress: previous`, which was the
-  only one up to version 1.6.1: a thin pipe pressed from outside buckles, and its first frequency reaches zero, at three
+  only one up to version 1.6.2: a thin pipe pressed from outside buckles, and its first frequency reaches zero, at three
   quarters of the load found. The validation and the run warn. The default is now `follows_surface`, which gives the right one.
 - *Refused:* `follows_surface`, also as the default, with a pressure that varies, or on a surface with a free edge.
 - *Weak:* thin 3D parts: the critical load and the frequencies converge slowly with cells larger than the thickness (above).

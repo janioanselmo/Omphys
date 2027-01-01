@@ -1,0 +1,30 @@
+{
+ "model": {
+  "path": "examples/cosim/two_slabs/aluminium/model.yaml",
+  "first": "v1.1.0",
+  "last": "v1.6.0",
+  "key": "fb739fc0abc0f02e"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "failed",
+ "needs": "preCICE and the other side of the co-simulation",
+ "message": "ERR model.yaml: 1 problem(s)\n  solving: co-simulation of type precice needs the preCICE library and its Python bindings, which are not installed (No module named 'precice'). Install them in the engine's environment (named omphys here): micromamba install -n omphys -c conda-forge \"precice=3.4\" \"pyprecice=3.4\"",
+ "mesh": {},
+ "run": {
+  "seconds": [
+   7.2
+  ]
+ },
+ "numbers": {}
+}

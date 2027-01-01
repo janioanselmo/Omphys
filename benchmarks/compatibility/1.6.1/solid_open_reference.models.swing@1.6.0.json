@@ -1,0 +1,83 @@
+{
+ "model": {
+  "path": "benchmarks/validation/solid_open_reference/models/swing.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.1",
+  "key": "d330c442d146662c"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 483,
+  "vertices": 294
+ },
+ "run": {
+  "unknowns": 2140,
+  "time_steps": 100,
+  "newton_iterations": 377,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   27.9
+  ]
+ },
+ "numbers": {
+  "field.main.1.solid.displacement [min]": [-0.00851599571815, "m"],
+  "field.main.1.solid.displacement [max]": [0.000642091220813, "m"],
+  "field.main.1.solid.von_mises_stress [min]": [986.661526574, "Pa"],
+  "field.main.1.solid.von_mises_stress [max]": [60820.1012556, "Pa"],
+  "field.main.1.solid.cauchy_stress_xx [min]": [-38253.8508575, "Pa"],
+  "field.main.1.solid.cauchy_stress_xx [max]": [75724.0089862, "Pa"],
+  "field.main.1.solid.cauchy_stress_yy [min]": [-12862.459465, "Pa"],
+  "field.main.1.solid.cauchy_stress_yy [max]": [24536.8017444, "Pa"],
+  "field.main.1.solid.cauchy_stress_xy [min]": [-18710.4375673, "Pa"],
+  "field.main.1.solid.cauchy_stress_xy [max]": [3024.08772391, "Pa"],
+  "field.main.1.solid.cauchy_stress_zz [min]": [-14812.3006812, "Pa"],
+  "field.main.1.solid.cauchy_stress_zz [max]": [28725.7225173, "Pa"],
+  "boundary.main.1.solid.reaction_force_x [clamped]": [-96.9696057226, "N/m"],
+  "boundary.main.1.solid.reaction_force_x [end]": [0.0, "N/m"],
+  "boundary.main.1.solid.reaction_force_y [clamped]": [-2.04404216128, "N/m"],
+  "boundary.main.1.solid.reaction_force_y [end]": [0.0, "N/m"],
+  "probe.main.1.solid.displacement [tip, x]": [-9.48723987204e-05, "m"],
+  "probe.main.1.solid.displacement [tip, y]": [-0.00848481067868, "m"],
+  "probe.main.1.solid.displacement [middle, x]": [9.11052316748e-05, "m"],
+  "probe.main.1.solid.displacement [middle, y]": [-0.0025529345675, "m"],
+  "probe.main.1.solid.von_mises_stress [tip]": [4396.20323864, "Pa"],
+  "probe.main.1.solid.von_mises_stress [middle]": [9243.50848395, "Pa"],
+  "probe.main.1.solid.cauchy_stress_xx [tip]": [10955.6435996, "Pa"],
+  "probe.main.1.solid.cauchy_stress_xx [middle]": [16959.4916017, "Pa"],
+  "probe.main.1.solid.cauchy_stress_yy [tip]": [10999.1522225, "Pa"],
+  "probe.main.1.solid.cauchy_stress_yy [middle]": [8888.54159408, "Pa"],
+  "probe.main.1.solid.cauchy_stress_xy [tip]": [-20.3871192601, "Pa"],
+  "probe.main.1.solid.cauchy_stress_xy [middle]": [-1805.39159631, "Pa"],
+  "probe.main.1.solid.cauchy_stress_zz [tip]": [6581.4076309, "Pa"],
+  "probe.main.1.solid.cauchy_stress_zz [middle]": [7742.35803337, "Pa"],
+  "history.main_solid.displacement [tip, 0, min]": [-0.035784923299, "m"],
+  "history.main_solid.displacement [tip, 0, max]": [0.0, "m"],
+  "history.main_solid.displacement [tip, 0, mean]": [-0.0143321181933, "m"],
+  "history.main_solid.displacement.rows [tip, 0]": [6.0, "1"],
+  "history.main_solid.displacement [tip, 1, min]": [-0.0698872553456, "m"],
+  "history.main_solid.displacement [tip, 1, max]": [0.0652396889205, "m"],
+  "history.main_solid.displacement [tip, 1, mean]": [0.0106015018027, "m"],
+  "history.main_solid.displacement.rows [tip, 1]": [6.0, "1"],
+  "history.main_solid.displacement [middle, 0, min]": [-0.0090925175037, "m"],
+  "history.main_solid.displacement [middle, 0, max]": [9.11052316748e-05, "m"],
+  "history.main_solid.displacement [middle, 0, mean]": [-0.00359313252525, "m"],
+  "history.main_solid.displacement.rows [middle, 0]": [6.0, "1"],
+  "history.main_solid.displacement [middle, 1, min]": [-0.0256498226103, "m"],
+  "history.main_solid.displacement [middle, 1, max]": [0.0241074541407, "m"],
+  "history.main_solid.displacement [middle, 1, mean]": [0.00374327227721, "m"],
+  "history.main_solid.displacement.rows [middle, 1]": [6.0, "1"]
+ }
+}

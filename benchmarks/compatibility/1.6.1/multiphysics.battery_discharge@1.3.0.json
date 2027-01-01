@@ -1,0 +1,30 @@
+{
+ "model": {
+  "path": "examples/multiphysics/battery_discharge/model.yaml",
+  "first": "v1.3.0",
+  "last": "v1.6.1",
+  "key": "ce0b593c6a1bcf21"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "failed",
+ "needs": "PyBaMM",
+ "message": "ERR model.yaml: 1 problem(s)\n  solving: physics heat: co-simulation of type battery_cell needs PyBaMM, which is not installed (No module named 'pybamm'). Install it in the engine's environment: pip install \"omphys-battery[pybamm]\"",
+ "mesh": {},
+ "run": {
+  "seconds": [
+   4.1
+  ]
+ },
+ "numbers": {}
+}

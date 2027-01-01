@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -427,7 +428,8 @@ class EigenSolverSettings:
     ------
     InvariantViolationError
         If the tolerance or the iteration limit is out of range, or an option
-        name is empty, starts with a dash, holds a space or repeats.
+        name is empty, starts with a dash, holds a space or repeats, or an option
+        is not one of the solver's numbers and choices (it writes or loads a file).
     """
 
     tolerance: float = DEFAULT_EIGEN_TOLERANCE
@@ -455,6 +457,8 @@ class EigenSolverSettings:
                     "and without spaces (e.g. eps_ncv)"
                 )
                 raise InvariantViolationError(msg)
+        for name, value in self.options:
+            _refuse_option(name, value)
         twice = sorted({name for name in names if names.count(name) > 1})
         if twice:
             msg = f"eigensolver options give {', '.join(twice)} more than once"
@@ -464,3 +468,28 @@ class EigenSolverSettings:
     def option_map(self) -> dict[str, str]:
         """The options as a mapping, name to value."""
         return dict(self.options)
+
+
+_OPTION_GROUPS = ("eps_", "pep_", "st_")
+_OPTION_OUTSIDE = ("view", "monitor", "python", "file", "dir", "shell")
+_OPTION_VALUE = re.compile(r"[A-Za-z0-9_.,+-]*")
+
+
+def _refuse_option(name: str, value: str) -> None:
+    """Refuse a raw option that is not a number or a choice of the eigensolver.
+
+    Others write files, or load code: a model file must do neither.
+    """
+    if not name.startswith(_OPTION_GROUPS):
+        msg = (
+            f"eigensolver option {name!r}: only those that start with {', '.join(_OPTION_GROUPS)}"
+        )
+        raise InvariantViolationError(msg)
+    if any(word in name.lower() for word in _OPTION_OUTSIDE) or value.lower() == "python":
+        msg = (
+            f"eigensolver option {name!r} is not allowed in a model: it writes files or loads code"
+        )
+        raise InvariantViolationError(msg)
+    if not _OPTION_VALUE.fullmatch(value):
+        msg = f"eigensolver option {name!r}: {value!r} is not a number or a word"
+        raise InvariantViolationError(msg)

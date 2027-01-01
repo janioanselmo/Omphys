@@ -65,7 +65,8 @@ class ProcessPointRunner:
 
     def command(self, task: PointTask) -> list[str]:
         """Return the command line of one point."""
-        command = [sys.executable, "-m", "omphys", "run", str(self._model), "-o", str(task.folder)]
+        python = [sys.executable, "-P", "-m", "omphys"]  # -P: no module of the current folder
+        command = [*python, "run", str(self._model), "-o", str(task.folder)]
         for name, value in task.point.values:
             command += ["--set", set_option(name, value)]
         for folder in self._materials:

@@ -1,0 +1,45 @@
+{
+ "model": {
+  "path": "examples/thermal/oscillating_wall/model.yaml",
+  "first": "v1.4.0",
+  "last": "v1.6.0",
+  "key": "7148320512aa6903"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 675,
+  "vertices": 373
+ },
+ "run": {
+  "unknowns": 373,
+  "time_steps": 60,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   11.3
+  ]
+ },
+ "numbers": {
+  "field.one_period.1.heat.temperature [min]": [299.269978053, "K"],
+  "field.one_period.1.heat.temperature [max]": [310.0, "K"],
+  "boundary.one_period.1.heat.heat_flow [wall]": [-1817.33102369, "W/m"],
+  "boundary.one_period.1.heat.heat_flow [insulated]": [0.0, "W/m"],
+  "probe.one_period.1.heat.temperature [below_wall]": [303.622259575, "K"],
+  "history.one_period_heat.temperature [below_wall, min]": [295.143618363, "K"],
+  "history.one_period_heat.temperature [below_wall, max]": [304.871298401, "K"],
+  "history.one_period_heat.temperature [below_wall, mean]": [300.066154664, "K"],
+  "history.one_period_heat.temperature.rows [below_wall]": [61.0, "1"]
+ }
+}

@@ -183,7 +183,9 @@ eigenvalue of the operator.
 `max_iterations` (default 1000) and `options`, a flat mapping of SLEPc/PETSc options without
 the leading dash, set under the step's prefix before `setFromOptions` (escape hatch:
 `{eps_ncv: 40, st_pc_factor_mat_solver_type: mumps}`); the options used are copied into the
-manifest's `engine` section. `linear_solver: iterative` stays refused (the message names
+manifest's `engine` section. Since 1.6.2 only names that start with `eps_`, `pep_` or `st_` are
+taken, with numbers or words as values, and none that writes or loads a file: a model may come from
+somebody else. `linear_solver: iterative` stays refused (the message names
 LOBPCG): an iterative eigensolver is its own decision when a benchmark needs it (question 6).
 
 ### 6. Outputs
