@@ -2561,9 +2561,7 @@ def _solve_blocks(
     if context is not None:
         acted = block_action(a, list(solutions))
         residual = [r - load for r, load in zip(acted, L, strict=True)]
-        parts = floating_parts(
-            context, residual, list(solutions), options, parents=parents, correct=False
-        )
+        parts = floating_parts(context, residual, list(solutions), options, parents=parents)
         if parts is not None:
             parts.settle(problem.A, problem.solver)
     return list(solutions)
@@ -2752,7 +2750,7 @@ def _solve_linear(
     uh.name = forms.field_name
     if context is not None and forms.primary is None:
         residual = ufl.action(forms.a, uh) - forms.L
-        parts = floating_parts(context, residual, [uh], options, periodic, correct=False)
+        parts = floating_parts(context, residual, [uh], options, periodic)
         if parts is not None:
             parts.settle(problem.A, problem.solver)
     return uh

@@ -906,6 +906,7 @@ def _floating_steps(
 
     ``None`` for a field that is not scalar.
     """
+    linear = isinstance(stepper, ThetaStepper)
     solved = stepper.state if isinstance(stepper, ThetaStepper) else stepper.unknown
     found = floating_parts(
         context,
@@ -914,7 +915,7 @@ def _floating_steps(
         options,
         constraint,
         parents,
-        correct=False,
+        correct=linear,
         adds_up=not quasi_static,
     )
     if found is None:
