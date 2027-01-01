@@ -91,6 +91,11 @@ Reader*, the old Xdmf2 reader, which crashes on the XDMF files dolfinx writes). 
 files written under `/mnt/<drive>/...` in WSL are in the same folder on the
 drive.
 
+A run writes over the results in its folder. When the solution begins, the `manifest.json` of
+the run before becomes `manifest_old.json`; it is removed when the new one is written, at the
+end. So a folder with `manifest_old.json` and no `manifest.json` has the fields of a run that
+failed or was stopped, perhaps mixed with older ones: run the model again before you use them.
+
 ### VTK files (`.pvd`)
 
 Add `output: {formats: [xdmf, vtk]}` to the model (or `formats: vtk` for VTK

@@ -701,5 +701,12 @@ class ManifestWriter(Protocol):
     """Records how a run was made (RNF-02)."""
 
     def write(self, path: Path, manifest: Mapping[str, Any]) -> None:
-        """Write the manifest to ``path``."""
+        """Write the manifest to ``path``, and remove one that :meth:`set_aside` left."""
+        ...
+
+    def set_aside(self, path: Path) -> bool:
+        """Give another name to the manifest of the run before, if there is one.
+
+        ``False``: it is still there, because the system refused it.
+        """
         ...

@@ -173,6 +173,9 @@ class Writer:
     def write(self, path: Path, manifest: Mapping[str, Any]) -> None:
         pass
 
+    def set_aside(self, path: Path) -> bool:
+        return True
+
 
 class Events:
     def __init__(self) -> None:
