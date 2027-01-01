@@ -65,5 +65,5 @@ def test_the_first_acceleration(write_model: Callable[[str, str], Path], shared_
     finally:
         database.delValue(OPTION)
     print(note)
-    assert "2 factorisation(s)" in note  # the first acceleration and the step
+    assert "3 factorisation(s)" in note  # two of the start and the step
     assert found == pytest.approx(expected, rel=1e-9)

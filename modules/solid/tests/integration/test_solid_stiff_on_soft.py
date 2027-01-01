@@ -276,8 +276,9 @@ def _motion(steps: int, length: float, more: str = "") -> str:
         (_motion(60, 0.1), {}),  # they do: 4 % at 1e7, added up over 100 steps
         (_motion(4, 2, f", adaptive: {ABSOLUTE}"), {}),
         (_motion(60, 0.05), {**MIXED, "NU": "0.5"}),
+        (_motion(60, 0.05), MIXED),
     ],
-    ids=["long", "short", "adaptive", "mixed"],
+    ids=["long", "short", "adaptive", "mixed", "mixed compressible"],
 )
 def test_a_block_with_inertia(solve: Solve, step: str, given: dict[str, str]) -> None:
     """It swings; 30 % and more is lost at 1e9 without the correction."""
@@ -291,6 +292,38 @@ def test_a_block_with_inertia(solve: Solve, step: str, given: dict[str, str]) ->
     assert "being lost in the round-off of the matrix" in _notes(report)
     last = report.result.info["dynamics"][0]["energies"][-1]
     assert last["kinetic_J"] > 0
+
+
+@pytest.mark.parametrize(
+    ("arm", "contrast", "length", "nu"),
+    [
+        (1, 1e2, 5, "0.3"),
+        (1, 1e4, 0.05, "0.3"),
+        (1, 1e4, 5, "0.3"),
+        (1, 1e9, 5, "0.3"),
+        (100, 1, 5, "0.3"),  # one material
+        (1, 1e9, 5, "0.47"),
+        (1, 1e4, 5, "0.4999"),
+    ],
+)
+def test_both_forms_start_a_motion_the_same(
+    solve: Solve, arm: float, contrast: float, length: float, nu: str
+) -> None:
+    """The start of the mixed form moved the block by more the stiffer it was (ADR 0037).
+
+    With ``nu = 0.3``, by 1.6 % of the motion at 1e4; at 1e9 the result was 1e6 times the right one.
+    """
+    limit = {"0.3": 5e-4, "0.47": 3e-3, "0.4999": 1e-2}[nu]  # the two forms on this mesh
+    found = []
+    for form in ({**MIXED}, {"TYPE": MIXED["TYPE"]}):
+        text = _arm(arm * contrast, _motion(4, length), **INERTIA, **form, NU=nu)
+        text = text.replace("poissons_ratio: 0.3", f"poissons_ratio: {nu}")
+        report, values = solve(text.replace("1 kPa", f"{arm} kPa"))
+        assert report.ok, report.problems
+        found.append(values)
+    at = "displacement", "core"
+    print(contrast, length, nu, found[0][at], found[1][at])
+    assert found[0][at][1] == pytest.approx(found[1][at][1], rel=limit)
 
 
 def test_motion_that_loses_nothing_is_the_same(
