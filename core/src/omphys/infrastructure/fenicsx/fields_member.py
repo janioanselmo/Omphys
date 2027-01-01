@@ -422,6 +422,11 @@ class FieldsMember(_Member):
         """Zero: the size of the terms is the scale already (:meth:`judged`)."""
         return 0.0
 
+    def is_round_off(self, norm: float) -> bool:
+        """Say yes: a residual above the size of its terms has not converged (:meth:`judged`)."""
+        del norm
+        return True
+
     def residual_norm(self, at_zero: bool = False, linearised: bool = False) -> float:
         """Norm of the evolving fields' rows (see :meth:`_Member.residual_norm`)."""
         from dolfinx.fem.petsc import assign
