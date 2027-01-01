@@ -258,6 +258,7 @@ from omphys.infrastructure.fenicsx.streamline import TakesStreamlineTest
 from omphys.infrastructure.fenicsx.supports import RigidMotions, SupportCheck, supports_of_one
 from omphys.infrastructure.fenicsx.table_range import (
     CouplingTableMonitor,
+    Departure,
     TableDeparture,
     TableRangeMonitor,
 )
@@ -346,7 +347,7 @@ class MemberResult:
     statistics: NewtonStatistics
     quantities: list[tuple[str, str, str, float, float | None, tuple[str, str] | None]]
     sampler: ProbeOutput | None
-    departures: list[TableDeparture]
+    departures: list[Departure]
     solution: Any
     store: dict[str, Any] = field(default_factory=dict)
     """The member context's ``store``, for its derived fields (e.g. a solid's eigenstrains)."""

@@ -525,3 +525,13 @@ def test_a_field_out_of_the_range_of_the_data_is_told_without_any_note() -> None
     document = build_report({"warnings": [warning]}, FOLDER, _tables())
     (table,) = _section(document, "Warnings and notes").tables
     assert table.rows == (("heat", "temperature", "1, 2"),)
+
+
+def test_a_property_below_its_least_value_has_a_table_of_its_own() -> None:
+    field = {"physics": "heat", "field": "temperature", "kind": "extrapolated"}
+    low = {"physics": "heat", "property": "density", "kind": "below_minimum", "lowest": -1.0}
+    document = build_report({"warnings": [field, low]}, FOLDER, _tables())
+    one, other = _section(document, "Warnings and notes").tables
+    assert one.rows == (("heat", "temperature", "extrapolated"),)
+    assert other.title == "Properties below the least value they may have"
+    assert other.rows == (("heat", "density", "below_minimum", "-1"),)

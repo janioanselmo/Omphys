@@ -12,7 +12,8 @@ property; it is pure Python. :class:`CouplingTableMonitor` does the same for the
 tables that a coupling declares (:class:`~.coupling.CouplingTable`). The monitor of a physics
 also follows the scalar fields of other physics in which its materials are tabulated or have a
 ``valid_for`` range (a stiffness, constant or not, in the temperature), with one departure per
-property. dolfinx is imported inside the methods.
+property. It also has the properties given by expressions looked at, which have no table
+(:mod:`~omphys.infrastructure.fenicsx.property_signs`). dolfinx is imported inside the methods.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from omphys.domain.model import SimulationModel
 from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.coupling import CoupledGroup, CouplingTable, load_coupling
+from omphys.infrastructure.fenicsx.property_signs import PropertyDeparture, PropertySigns
 
 EXTRAPOLATED = "extrapolated"
 """Kind of departure: the field went past the first or last point of a table."""
@@ -135,6 +137,10 @@ class TableDeparture:
     unit: str = ""
 
 
+Departure = TableDeparture | PropertyDeparture
+"""What a monitor finds of a physics: a field out of a table, or a property below its bound."""
+
+
 @dataclass(slots=True, kw_only=True)
 class _Range:
     """Range of a field at the local degrees of freedom of some regions."""
@@ -189,7 +195,7 @@ class TableRangeMonitor:
 
     The watched properties are fixed at the first :meth:`observe`, from those
     the formulation has asked for by then, so the monitor must be first
-    observed after the forms are built. :meth:`observe` is local and cheap (a
+    observed after the forms are built. :meth:`observe` is collective and cheap (a
     minimum and a maximum over a few degrees of freedom); :meth:`departures`
     reduces over the processes once. A process that owns no cell of a region
     contributes the neutral elements (``inf``, ``-inf``).
@@ -209,8 +215,8 @@ class TableRangeMonitor:
     unit : str
         SI unit of the field.
     read : bool, optional
-        Follow the fields of other physics too. Not for the second field of a physics with
-        several (the pressure of a flow): the monitor of the first one does.
+        Follow the fields of other physics and the properties too. Not for the second field of a
+        physics with several (the pressure of a flow): the monitor of the first one does.
     """
 
     def __init__(
@@ -222,6 +228,7 @@ class TableRangeMonitor:
         self.variable = variable
         self.unit = unit
         self._watches: list[_Watch] | None = None
+        self._signs = PropertySigns(context, variable) if read else None  # ADR 0090
 
     def _build(self, space: Any) -> list[_Watch]:
         """One watch per (material, property) tabulated in the field or valid in a range of it."""
@@ -298,6 +305,8 @@ class TableRangeMonitor:
 
     def observe(self, state: Any) -> None:
         """Widen the local ranges with the current values of the field (dolfinx function)."""
+        if self._signs is not None:
+            self._signs.observe(state)
         if self._watches is None:
             self._watches = self._build(state.function_space)
             if self.read:
@@ -312,12 +321,17 @@ class TableRangeMonitor:
                 watch.source.x.scatter_forward()
                 watch.widen(watch.source.x.array)
 
-    def departures(self) -> list[TableDeparture]:
-        """Return the tables and validity ranges the field left, on all processes (collective)."""
+    def departures(self) -> list[Departure]:
+        """Return the tables and validity ranges the field left, on all processes (collective).
+
+        And the properties below the least value they may have (ADR 0090).
+        """
+        found: list[Departure] = []
+        if self._signs is not None:
+            found.extend(self._signs.departures())
         watches = self._watches or []
         if not watches:
-            return []
-        found: list[TableDeparture] = []
+            return found
         spans = _over_processes(self.context.mesh.comm, watches)
         for watch, (low, high) in zip(watches, spans, strict=True):
             if low > high:  # pragma: no cover - a region always has nodes somewhere

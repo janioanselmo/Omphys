@@ -18,6 +18,7 @@ from omphys.application.ports.simulation import (
     MeshedGeometry,
     ModeSummary,
     ProbeSummary,
+    PropertyWarning,
     RangeWarning,
     SimulationError,
     SolveResult,
@@ -862,6 +863,38 @@ def test_manifest_records_the_tables_left(model_file: Path, tmp_path: Path) -> N
     del common["material"]
     common |= {"coupling": "kinetics", "property": "rate_constants"}
     assert coupled == {**common, "kind": "extrapolated", "range_of_table": [300.0, 350.0]}
+
+
+def test_manifest_records_a_property_below_its_least_value(
+    model_file: Path, tmp_path: Path
+) -> None:
+    what = ("conductivity", ("rod",), "W/(m*K)", 0.0, -1.5, (("x", 0.0), ("y", 2.0)))
+
+    class Below(Solver):
+        def solve(
+            self, model: SimulationModel, mesh: MeshedGeometry, output_dir: Path
+        ) -> SolveResult:
+            warnings = (
+                PropertyWarning("main", 1, "heat", "steel", *what),
+                PropertyWarning("main", 1, "heat", "", *what, 5.0, 2.0, "diffusion"),
+            )
+            return replace(super().solve(model, mesh, output_dir), warnings=warnings)
+
+    steady, timed = _run(model_file, tmp_path / "out", solver=Below()).manifest["warnings"]
+    common = {
+        "study": "main",
+        "step": 1,
+        "physics": "heat",
+        "property": "conductivity",
+        "regions": ["rod"],
+        "unit": "W/(m*K)",
+        "kind": "below_minimum",
+        "least_allowed": 0.0,
+        "lowest": -1.5,
+        "at_m": {"x": 0.0, "y": 2.0},
+    }
+    assert steady == {**common, "material": "steel"}
+    assert timed == {**common, "source": "diffusion", "time_s": 5.0, "since_s": 2.0}
 
 
 def test_manifest_without_warnings_has_no_warning_section(
