@@ -1,0 +1,67 @@
+{
+ "model": {
+  "path": "examples/solid/glockenspiel_bar/model.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.0",
+  "key": "66305418019dd693"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 3014,
+  "vertices": 989
+ },
+ "run": {
+  "unknowns": 17550,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   5.2
+  ]
+ },
+ "numbers": {
+  "mode.notes.1.solid.eigenvalue [1]": [0.0, "1/s^2"],
+  "mode.notes.1.solid.frequency [1]": [0.0, "Hz"],
+  "mode.notes.1.solid.eigenvalue [2]": [0.0, "1/s^2"],
+  "mode.notes.1.solid.frequency [2]": [0.0, "Hz"],
+  "mode.notes.1.solid.eigenvalue [3]": [0.0, "1/s^2"],
+  "mode.notes.1.solid.frequency [3]": [0.0, "Hz"],
+  "mode.notes.1.solid.eigenvalue [4]": [0.0, "1/s^2"],
+  "mode.notes.1.solid.frequency [4]": [0.0, "Hz"],
+  "mode.notes.1.solid.eigenvalue [5]": [0.0, "1/s^2"],
+  "mode.notes.1.solid.frequency [5]": [0.0, "Hz"],
+  "mode.notes.1.solid.eigenvalue [6]": [0.0, "1/s^2"],
+  "mode.notes.1.solid.frequency [6]": [0.0, "Hz"],
+  "mode.notes.1.solid.eigenvalue [7]": [30593348.4319, "1/s^2"],
+  "mode.notes.1.solid.frequency [7]": [880.305951744, "Hz"],
+  "mode.notes.1.solid.effective_mass_x [7]": [7.33984782221e-26, "kg"],
+  "mode.notes.1.solid.effective_mass_y [7]": [2.60581056589e-25, "kg"],
+  "mode.notes.1.solid.effective_mass_z [7]": [4.11183147131e-24, "kg"],
+  "mode.notes.1.solid.eigenvalue [8]": [231092480.766, "1/s^2"],
+  "mode.notes.1.solid.frequency [8]": [2419.42987509, "Hz"],
+  "mode.notes.1.solid.effective_mass_x [8]": [7.64285857882e-29, "kg"],
+  "mode.notes.1.solid.effective_mass_y [8]": [7.32624896375e-29, "kg"],
+  "mode.notes.1.solid.effective_mass_z [8]": [9.9798249034e-26, "kg"],
+  "mode.notes.1.solid.eigenvalue [9]": [447937956.302, "1/s^2"],
+  "mode.notes.1.solid.frequency [9]": [3368.44192212, "Hz"],
+  "mode.notes.1.solid.effective_mass_x [9]": [3.35422917405e-27, "kg"],
+  "mode.notes.1.solid.effective_mass_y [9]": [7.74701210404e-28, "kg"],
+  "mode.notes.1.solid.effective_mass_z [9]": [3.58095097781e-27, "kg"],
+  "mode.notes.1.solid.eigenvalue [10]": [668807412.189, "1/s^2"],
+  "mode.notes.1.solid.frequency [10]": [4115.95549757, "Hz"],
+  "mode.notes.1.solid.effective_mass_x [10]": [1.25375153508e-30, "kg"],
+  "mode.notes.1.solid.effective_mass_y [10]": [4.02457218408e-27, "kg"],
+  "mode.notes.1.solid.effective_mass_z [10]": [8.99768370154e-28, "kg"]
+ }
+}

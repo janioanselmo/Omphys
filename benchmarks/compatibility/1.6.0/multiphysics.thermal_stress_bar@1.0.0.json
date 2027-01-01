@@ -1,0 +1,59 @@
+{
+ "model": {
+  "path": "examples/multiphysics/thermal_stress_bar/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.0",
+  "key": "24426f09f68ed3ea"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 1208,
+  "vertices": 710
+ },
+ "run": {
+  "unknowns": 5964,
+  "newton_iterations": 2,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   6.3
+  ]
+ },
+ "numbers": {
+  "field.steady.1.heat.temperature [min]": [393.15, "K"],
+  "field.steady.1.heat.temperature [max]": [393.15, "K"],
+  "field.steady.1.solid.displacement [min]": [-1.04289285055e-17, "m"],
+  "field.steady.1.solid.displacement [max]": [7.8e-05, "m"],
+  "field.steady.1.solid.von_mises_stress [min]": [240000000.0, "Pa"],
+  "field.steady.1.solid.von_mises_stress [max]": [240000000.0, "Pa"],
+  "boundary.steady.1.heat.heat_flow [left]": [-1.02361040979e-10, "W/m"],
+  "boundary.steady.1.heat.heat_flow [right]": [4.92364983093e-11, "W/m"],
+  "boundary.steady.1.heat.heat_flow [floor]": [0.0, "W/m"],
+  "boundary.steady.1.solid.reaction_force_x [left]": [12000000.0, "N/m"],
+  "boundary.steady.1.solid.reaction_force_x [right]": [-12000000.0, "N/m"],
+  "boundary.steady.1.solid.reaction_force_x [floor]": [0.0, "N/m"],
+  "boundary.steady.1.solid.reaction_force_y [left]": [0.0, "N/m"],
+  "boundary.steady.1.solid.reaction_force_y [right]": [0.0, "N/m"],
+  "boundary.steady.1.solid.reaction_force_y [floor]": [-3.00108898591e-07, "N/m"],
+  "probe.steady.1.heat.temperature [middle]": [393.15, "K"],
+  "probe.steady.1.heat.temperature [top_end]": [393.15, "K"],
+  "probe.steady.1.solid.displacement [middle, x]": [-9.15506828295e-18, "m"],
+  "probe.steady.1.solid.displacement [middle, y]": [3.9e-05, "m"],
+  "probe.steady.1.solid.displacement [top_end, x]": [-5.66812067099e-35, "m"],
+  "probe.steady.1.solid.displacement [top_end, y]": [7.8e-05, "m"],
+  "probe.steady.1.solid.von_mises_stress [middle]": [240000000.0, "Pa"],
+  "probe.steady.1.solid.von_mises_stress [top_end]": [240000000.0, "Pa"]
+ }
+}
