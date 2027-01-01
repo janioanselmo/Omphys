@@ -332,7 +332,7 @@ class FieldControl:
         self.constant = forms.constant
         self.constant_parts = forms.constant_parts
         self.constraint = forms.constraint
-        self._kept: list[Any] = []
+        self._attached = False
 
     def rescale(self, scales: Sequence[float]) -> None:
         """Take other norms of the terms of each row, for the solves to come."""
@@ -349,7 +349,7 @@ class FieldControl:
         snes.setConvergenceTest(_Test(self.spaces, self.evolving, self.floors, self.saddle))
         if self.saddle is not None:
             self.saddle.install(snes.getKSP())
-        if self.constant is not None and not self._kept:
+        if self.constant is not None and not self._attached:
             kernel = attach_constant(
                 problem.A,
                 self.spaces,
@@ -358,13 +358,12 @@ class FieldControl:
                 self.constraint,
                 singular=self.saddle is not None,
             )
-            self._kept.append(kernel)
-            if self.saddle is not None:
-                return
-            if self.constraint is not None:
+            self._attached = True
+            if self.saddle is None and self.constraint is not None:
                 problem.pin(kernel[1])
-            else:
+            elif self.saddle is None:
                 pin_newton(problem, kernel[1])
+            release_constant(kernel)
 
     def scope(self) -> AbstractContextManager[None]:
         """Nothing to keep during a solve."""
@@ -482,6 +481,18 @@ def attach_constant(
     if singular:
         matrix.setNullSpace(kernel)
     return kernel, vectors
+
+
+def release_constant(attached: tuple[Any, Sequence[Any]]) -> None:
+    """Destroy what :func:`attach_constant` returned (collective); a matrix that has it keeps it.
+
+    Left to Python, under MPI they would stay in PETSc's list of garbage for good, and keep
+    MPI communicators, of which MPICH has 2048: a process could make some 700 such solves.
+    """
+    kernel, vectors = attached
+    kernel.destroy()
+    for vector in vectors:
+        vector.destroy()
 
 
 def solve_linear_part(

@@ -113,7 +113,8 @@ def test_the_matrix_of_every_path_is_regular(
 
     def attached(matrix: Any, *args: Any, **kwargs: Any) -> Any:
         kernel = attach(matrix, *args, **kwargs)
-        [singular[matrix.handle]] = kernel[1]
+        [vector] = kernel[1]
+        singular[matrix.handle] = vector.copy()  # the solver destroys its own
         left[matrix.handle] = []
         return kernel
 

@@ -214,6 +214,9 @@ All notable changes to this project are documented here. The format follows
   `electromagnetic_heating` and `reactions` add. They were left out, without a message, and the error was of order 2 with any
   element degree: up to 3.5 % of the temperature rise for Joule heat on a coarse mesh, and 13 % in a test with the heat of a
   wave. Since 1.0.0. Models without advection, or with `streamline_stabilization: 0`, do not change (ADR 0040).
+- With MPI, runs of a flow with no open boundary, repeated in one Python process (a sweep), kept 3 MPI communicators each, and
+  MPICH ended the process without a word once its 2048 were used, after some 700 runs. They are given back now. The iterative
+  solver of the flow still keeps some 20 per run.
 
 ### Tests
 

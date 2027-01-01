@@ -75,6 +75,7 @@ from omphys.infrastructure.fenicsx.fields import (
     attach_constant,
     group_size_note,
     relative_step,
+    release_constant,
 )
 from omphys.infrastructure.fenicsx.fields_member import FieldsMember
 from omphys.infrastructure.fenicsx.mixed_member import ROUND_OFF, MixedMember
@@ -333,7 +334,7 @@ class _GroupTest:
         self._zero: list[float] = []
         self._scales: list[float] = []
         self._judged_by_data = False
-        self._kept: list[Any] = []
+        self._attached = False
         self._steady = 0  # handle of the solver of the problem itself
         self._mixed = any(isinstance(m, MixedMember) for m in self.members)
 
@@ -368,13 +369,14 @@ class _GroupTest:
         self._steady = self._steady or int(problem.solver.handle)
         for first, member in zip(self.firsts, self.members, strict=True):
             # one at most: two flows in a group would both be read, and a field has one solver
-            if member.constant is not None and not self._kept:
+            if member.constant is not None and not self._attached:
                 block, parts = first + member.constant, member.constant_parts
                 iterative = self.saddle is not None
                 kernel = attach_constant(problem.A, self.spaces, block, parts, singular=iterative)
-                self._kept.append(kernel)
+                self._attached = True
                 if not iterative:
                     pin_newton(problem, kernel[1])
+                release_constant(kernel)
 
     def scope(self) -> AbstractContextManager[None]:
         """Nothing to keep during a solve."""
