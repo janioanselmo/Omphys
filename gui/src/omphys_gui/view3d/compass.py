@@ -29,6 +29,9 @@ NEAR = 9.0
 
 _LETTER_AT = 1.32  # of the arm
 
+ROOM = 2 * (MARGIN + ARM * _LETTER_AT + LETTERS / 2)
+"""The side of the corner that the axes may take, whichever way they turn."""
+
 
 def round_length(most: float) -> float:
     """Return the largest of 1, 2 and 5 times a power of ten that is not over a length.

@@ -22,6 +22,7 @@ from omphys_gui.model.plots import Curve, Plot
 from omphys_gui.model.results import Frame, ResultField, ResultsError, missing_files
 from omphys_gui.model.shown_units import SI, Scale
 from omphys_gui.view3d.bar import draw_bar, remove_bar
+from omphys_gui.view3d.compass import ROOM
 from omphys_gui.view3d.ends import Ends, find_ends
 from omphys_gui.view3d.lines import equal_levels, equal_values, streamlines
 from omphys_gui.view3d.paint import LIGHT, Paint
@@ -1148,7 +1149,14 @@ class ResultsScene:
         assert self._size is not None
         width, height = map(float, self.plotter.window_size)
         across, up = self._size
-        return FILLED * min(width / height / across, (1.0 - self._bar_share()) / up)
+        fit = FILLED * min(width / height / across, (1.0 - self._bar_share()) / up)
+        if self.shared:  # low figures: a long part would be drawn over the axes in the corner
+            corner = self._pixels(ROOM)
+            left = (width - fit * across * height) / 2.0
+            under = (height - fit * up * height) / 2.0
+            if left < corner and under < corner:
+                fit = min(fit, max(width - 2.0 * corner, width / 2.0) / height / across)
+        return fit
 
     def _lay_out(self) -> None:
         """Fit what is drawn to the window, then the texts to what is drawn."""

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -137,3 +138,32 @@ def test_both_are_deformed_by_the_same_scale(tmp_path: Path) -> None:
     assert pair.now.display.span.largest == pair.before.display.span.largest  # type: ignore[union-attr]
     assert pair.now.display.span.largest == pytest.approx(3e-3)  # type: ignore[union-attr]
     assert "(0.002 m less, 67 %)" in pair.text
+
+
+@pytest.mark.parametrize(
+    ("window", "size", "moves"),
+    [
+        ((1100, 220), (5.0, 0.25), True),  # long and low: it would be drawn over the axes
+        ((560, 380), (0.4, 0.6), False),  # beside them
+        ((1100, 220), (0.5, 0.5), False),
+    ],
+)
+def test_a_long_part_leaves_the_corner_of_the_axes_free(
+    window: tuple[int, int], size: tuple[float, float], moves: bool
+) -> None:
+    from omphys_gui.view3d.compass import ROOM
+    from omphys_gui.view3d.results import ResultsScene
+
+    scene = SimpleNamespace(
+        _size=size,
+        shared=False,
+        plotter=SimpleNamespace(window_size=window),
+        _bar_share=lambda: 0.0,
+        _pixels=lambda length: length,
+    )
+    alone = ResultsScene._fitting_zoom(scene)  # type: ignore[arg-type]
+    scene.shared = True
+    both = ResultsScene._fitting_zoom(scene)  # type: ignore[arg-type]
+    assert (both < alone) == moves
+    if moves:
+        assert (window[0] - both * size[0] * window[1]) / 2 >= ROOM - 1e-6
