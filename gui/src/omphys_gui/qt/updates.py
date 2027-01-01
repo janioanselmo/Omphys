@@ -1,8 +1,8 @@
 """When to look for a new version and what to tell of it (ADR 0074, part 2).
 
 Nothing is sent before the user says yes, in the bar of the second or third opening
-or in the menu *Help*. The check of the day never says why it failed; the one asked for in the
-menu does.
+or in *Preferences*. The check of the day never says why it failed; the one asked for in the
+menu *Help* does.
 """
 
 from __future__ import annotations
@@ -114,7 +114,7 @@ class Updates(QObject):
 
         Call it once, after the window is shown; it does not wait for the network.
         """
-        if not self._bar.window().isVisible() or self._refusal():
+        if not self._bar.window().isVisible() or self.refusal():
             return  # closed meanwhile, or nothing to look for
         opened = min(_number(OPENED_KEY) + 1, 2)
         _store(OPENED_KEY, opened)
@@ -136,7 +136,7 @@ class Updates(QObject):
         """Look for a new version because the user asked, and say what came of it."""
         if self._working:
             return  # the bar says so
-        refusal = self._refusal()
+        refusal = self.refusal()
         if refusal:
             self._bar.say(refusal)
             return
@@ -144,27 +144,23 @@ class Updates(QObject):
         self._by_hand = True
         self._look()
 
+    @property
+    def daily(self) -> bool:
+        """Whether the user wants the check of the day; another window may have changed it."""
+        return _stored(CHECK_KEY) == "true"
+
     def add_to_menu(self, menu: QMenu) -> None:
-        """Add the check and the choice of checking every day to the menu *Help*."""
+        """Add the check to the menu *Help*."""
         now = QAction(self.tr("Check for &updates"), menu)
         now.triggered.connect(lambda _checked=False: self.check_now())
-        daily = QAction(self.tr("Check for new versions once a &day"), menu)
-        daily.setCheckable(True)
-        daily.triggered.connect(self.choose)
-
-        def show_choice() -> None:  # another window may have changed it
-            now.setEnabled(not self._working)
-            daily.setEnabled(not self._refusal())
-            daily.setChecked(daily.isEnabled() and _stored(CHECK_KEY) == "true")
-
-        menu.aboutToShow.connect(show_choice)
-        menu.addActions([now, daily])
+        menu.aboutToShow.connect(lambda: now.setEnabled(not self._working))
+        menu.addAction(now)
 
     @property
     def _working(self) -> bool:
         return self._busy() or (self._updating is not None and self._updating.working)
 
-    def _refusal(self) -> str:
+    def refusal(self) -> str:
         """Say why no version can be looked for here, or nothing."""
         if self._off:
             return self.tr(
@@ -180,7 +176,7 @@ class Updates(QObject):
         return ""
 
     def _daily(self) -> None:
-        if _stored(CHECK_KEY) == "true" and notice.is_due(_stored(LAST_KEY), _today()):
+        if self.daily and notice.is_due(_stored(LAST_KEY), _today()):
             self._look()
 
     def _look(self) -> None:
@@ -301,7 +297,7 @@ class Updates(QObject):
                 HowTo(
                     self.tr(
                         "The engine runs in Docker: get the new image, then choose it in "
-                        "Run, Engine settings:"
+                        "Edit, Preferences, Engine:"
                     ),
                     installation.image_command(release.version),
                 )

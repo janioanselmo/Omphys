@@ -115,6 +115,34 @@ found, not that the mesh resolves it. If the continuation fails too, refine the 
 lower the Reynolds number: above some value a flow has no stable steady state. The
 continuation takes at most 100 pseudo-time steps, or `solver.max_iterations` if that is more.
 
+**Picard iterations.** With `solver: {picard_iterations: 100}` (none by default), a stationary step of
+a flow solved on its own starts with at most that many iterations in which the velocity
+that carries the momentum is that of the last one, $\rho (\mathbf{u}_k \cdot \nabla)
+\mathbf{u}_{k+1}$, so that each solves a linear problem. They reach the region where Newton's method
+converges, and give way to it when the velocity changes by less than 1 %, or by less than 10 % once
+the change has stopped falling. If they do not settle, or Newton's method does not converge from
+their result, a note says so and the solve starts again without them. Iterations in the lid-driven cavity
+(the same velocities at the two points compared, to five digits, where both solved it):
+
+| Re | Cells per side | Without: Newton | With: Picard + Newton |
+| --- | --- | --- | --- |
+| 1500 | 40 | 118 | 7 + 3 |
+| 3200 | 40 | 135 | 15 + 4 |
+| 5000 | 40 | 338 | 14 + 10 |
+| 7500 | 40 | 584 | 19 + 11 |
+| 10000 | 40 | not solved (869) | not solved |
+| 10000 | 80 | not measured | 29 + 5 |
+
+A solution found at a high Reynolds number may be unstable, and then no real flow stays in it. Nor
+does finding it show that the mesh resolves it: at Re 5000 with 20 cells per side the velocity is up
+to 23 % of that of the lid away from the tables of Ghia, Ghia and Shin, without a message. Halve the cells and compare.
+
+On a coarse mesh the discrete equations may have more than one solution, and the way to it decides
+which one is found. Behind a step that doubles the height of a channel, at Re 400 on the mean speed
+of the inlet and its height and with cells of a quarter of that height, Newton's method from the Stokes flow
+ended in one whose force on the walls was 1.5 times that of the finer meshes, without a message;
+with the Picard iterations it found the other. With cells of half that size both gave the same.
+
 An expression of the model that leaves the range where it or its derivative is defined gives a value
 that is not a number: $\sqrt{T}$ at 0 K, $1/T$, the exponential of a large number. No mesh and
 no number of iterations helps there. The run stops with the name of the equation that has it; keep
@@ -531,6 +559,10 @@ channels and the pipe is conserved to $10^{-8}$ or better.
   6·10⁻⁵ with 10 cells on the radius (6·10⁻⁴ with 5), and the wall temperature to 3·10⁻⁵;
 - a manufactured field on Kovasznay flow, cells of 0.1 and 0.05 m: $L^2$ rates 1.93 (P1) and
   2.99 (P2) for the temperature, 1.93 and 3.26 for the concentration;
+- the same on a potential flow, the gradient of a harmonic function, which solves the
+  Navier-Stokes equations with Bernoulli's pressure: in 3D (cells of 1/4 and 1/6 m) 1.89 and
+  2.94, axisymmetric (1/12 and 1/24 m) 1.98 and 3.10 for the temperature, 3.11 for the
+  concentration in P2. The pressure, the only one that the inertia changes there: 2.15 and 1.95;
 - the balances of the table above, and a uniform concentration that stays uniform with SUPG on;
 - a slab heated on one side and cooled by the flow on the other (flow on one region,
   temperature on both): equal to the one with the given velocity to $10^{-9}$.
@@ -688,6 +720,16 @@ cylinder in a square duct, with NGSolve on coarse meshes; the finer ones are run
 - a plate across the cell, whose two sides the constraint joins in one part, and one along
   it, which leaves two parts, each with its own level: the pressure to 10⁻⁸;
 - a later heat step that reads the velocity: as with the parabola given as an expression, to 10⁻⁹.
+
+**A liquid that conducts a current** (`test_flow_electric.py`): a manufactured solution of the
+currents, the flow and the heat, which read each other (a conductivity that depends on the
+temperature and on the velocity, the Joule heat, the buoyancy, and the heat carried by the flow),
+with both strategies: $L^2$ rates 2.99 (velocity), 2.05 (pressure), 3.01 (temperature, P2) and
+3.04 (potential, P2). And an electromagnetic pump and brake, in which the force of the current moves
+the liquid and the motion $\mathbf{u} \times \mathbf{B}$ opposes the current, with the potential and
+the current density as two `pde` physics: the closed solution to $10^{-8}$, also where the motion
+takes 90 % of the current. There use `monolithic`, or `segregated` with the `aitken`
+acceleration: plain sweeps do not converge. No physics or coupling has that motion term ready yet.
 
 ## Not yet
 

@@ -4,7 +4,7 @@
 in a list. So they are taken from the text before it is read (:func:`take`), and put back at the
 end of the same lines in the text that is written (:func:`follow`, :func:`put`).
 
-No Qt; the reader is the caller's.
+The reader is the caller's. The GUI uses this module through :mod:`omphys.interfaces.yaml_text`.
 """
 
 from __future__ import annotations
@@ -13,8 +13,6 @@ import re
 from collections.abc import Iterable, Mapping
 from difflib import SequenceMatcher
 from typing import Any
-
-from ruamel.yaml.tokens import AliasToken, AnchorToken, TagToken
 
 Notes = dict[int, str]
 """Comment of each line, by its index from 0, with the blanks before the ``#``."""
@@ -33,6 +31,8 @@ def take(text: str, yaml: Any) -> tuple[Notes, frozenset[str]]:
     YAMLError
         If the text cannot be read.
     """
+    from ruamel.yaml.tokens import AliasToken, AnchorToken, TagToken
+
     if not _MAYBE.search(text):
         return {}, frozenset()
     notes: Notes = {}

@@ -1,0 +1,83 @@
+{
+ "model": {
+  "path": "examples/thermal/wall_sweep/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.0",
+  "key": "aa68636f130ad63c"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 10,
+  "vertices": 11
+ },
+ "run": {
+  "unknowns": 11,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   3.4
+  ]
+ },
+ "numbers": {
+  "sweep.solved [0]": [1.0, "1"],
+  "probe.cooled.heat.temperature [point 0]": [447.287931034, "K"],
+  "boundary.heat.heat_flow.hot_face [point 0]": [-7706.89655172, "W/m^2"],
+  "boundary.heat.heat_flow.cooled_face [point 0]": [7706.89655172, "W/m^2"],
+  "sweep.solved [1]": [1.0, "1"],
+  "probe.cooled.heat.temperature [point 1]": [427.923869347, "K"],
+  "boundary.heat.heat_flow.hot_face [point 1]": [-6738.69346734, "W/m^2"],
+  "boundary.heat.heat_flow.cooled_face [point 1]": [6738.69346734, "W/m^2"],
+  "sweep.solved [2]": [1.0, "1"],
+  "probe.cooled.heat.temperature [point 2]": [412.882142857, "K"],
+  "boundary.heat.heat_flow.hot_face [point 2]": [-5986.60714286, "W/m^2"],
+  "boundary.heat.heat_flow.cooled_face [point 2]": [5986.60714286, "W/m^2"],
+  "sweep.solved [3]": [1.0, "1"],
+  "probe.cooled.heat.temperature [point 3]": [400.860843373, "K"],
+  "boundary.heat.heat_flow.hot_face [point 3]": [-5385.54216867, "W/m^2"],
+  "boundary.heat.heat_flow.cooled_face [point 3]": [5385.54216867, "W/m^2"],
+  "sweep.solved [4]": [1.0, "1"],
+  "probe.cooled.heat.temperature [point 4]": [464.578571429, "K"],
+  "boundary.heat.heat_flow.hot_face [point 4]": [-8571.42857143, "W/m^2"],
+  "boundary.heat.heat_flow.cooled_face [point 4]": [8571.42857143, "W/m^2"],
+  "sweep.solved [5]": [1.0, "1"],
+  "probe.cooled.heat.temperature [point 5]": [456.786363636, "K"],
+  "boundary.heat.heat_flow.hot_face [point 5]": [-8181.81818182, "W/m^2"],
+  "boundary.heat.heat_flow.cooled_face [point 5]": [8181.81818182, "W/m^2"],
+  "sweep.solved [6]": [1.0, "1"],
+  "probe.cooled.heat.temperature [point 6]": [449.67173913, "K"],
+  "boundary.heat.heat_flow.hot_face [point 6]": [-7826.08695652, "W/m^2"],
+  "boundary.heat.heat_flow.cooled_face [point 6]": [7826.08695652, "W/m^2"],
+  "sweep.solved [7]": [1.0, "1"],
+  "probe.cooled.heat.temperature [point 7]": [443.15, "K"],
+  "boundary.heat.heat_flow.hot_face [point 7]": [-7500.0, "W/m^2"],
+  "boundary.heat.heat_flow.cooled_face [point 7]": [7500.0, "W/m^2"],
+  "sweep.solved [8]": [1.0, "1"],
+  "probe.cooled.heat.temperature [point 8]": [471.271085595, "K"],
+  "boundary.heat.heat_flow.hot_face [point 8]": [-8906.05427975, "W/m^2"],
+  "boundary.heat.heat_flow.cooled_face [point 8]": [8906.05427975, "W/m^2"],
+  "sweep.solved [9]": [1.0, "1"],
+  "probe.cooled.heat.temperature [point 9]": [469.430991736, "K"],
+  "boundary.heat.heat_flow.hot_face [point 9]": [-8814.04958679, "W/m^2"],
+  "boundary.heat.heat_flow.cooled_face [point 9]": [8814.04958678, "W/m^2"],
+  "sweep.solved [10]": [1.0, "1"],
+  "probe.cooled.heat.temperature [point 10]": [467.628527607, "K"],
+  "boundary.heat.heat_flow.hot_face [point 10]": [-8723.92638038, "W/m^2"],
+  "boundary.heat.heat_flow.cooled_face [point 10]": [8723.92638037, "W/m^2"],
+  "sweep.solved [11]": [1.0, "1"],
+  "probe.cooled.heat.temperature [point 11]": [465.862550607, "K"],
+  "boundary.heat.heat_flow.hot_face [point 11]": [-8635.62753036, "W/m^2"],
+  "boundary.heat.heat_flow.cooled_face [point 11]": [8635.62753036, "W/m^2"]
+ }
+}

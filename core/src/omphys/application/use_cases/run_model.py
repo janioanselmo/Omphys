@@ -730,6 +730,7 @@ def _run_model(
         "model": {
             "name": str(model.name),
             "file": str(path),
+            "space": model.geometry.space.value,
             "sha256": model_fingerprint(validation.data),
             **(
                 {"source_sha256": source_fingerprint(validation.source)}
@@ -760,6 +761,7 @@ def _run_model(
         **({"coupling_data": data} if (data := coupling_data_entry(model)) else {}),
         **({"property_models": laws} if (laws := property_model_entry(model)) else {}),
         **({"geometry": dict(mesh.report)} if mesh.report else {}),
+        **({"names": dict(result.names)} if result.names else {}),
         "engine": dict(result.info),
         "fields": [_field_entry(f) for f in result.fields],
         **(

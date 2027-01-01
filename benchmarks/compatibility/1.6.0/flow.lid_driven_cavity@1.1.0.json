@@ -1,0 +1,82 @@
+{
+ "model": {
+  "path": "examples/flow/lid_driven_cavity/model.yaml",
+  "first": "v1.1.0",
+  "last": "v1.6.0",
+  "key": "31446b4852fb728b"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 3696,
+  "vertices": 1929
+ },
+ "run": {
+  "unknowns": 17035,
+  "newton_iterations": 4,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   34.8
+  ]
+ },
+ "numbers": {
+  "field.main.1.flow.velocity [min]": [-0.00535071728448, "m/s"],
+  "field.main.1.flow.velocity [max]": [0.01, "m/s"],
+  "field.main.1.flow.pressure [min]": [-0.398197354065, "Pa"],
+  "field.main.1.flow.pressure [max]": [0.516846153177, "Pa"],
+  "boundary.main.1.flow.volumetric_flow [walls]": [0.0, "m^2/s"],
+  "boundary.main.1.flow.volumetric_flow [lid]": [0.0, "m^2/s"],
+  "boundary.main.1.flow.force_x [walls]": [0.000223762758269, "N/m"],
+  "boundary.main.1.flow.force_x [lid]": [-0.000223716987254, "N/m"],
+  "boundary.main.1.flow.force_y [walls]": [-5.09864387526e-05, "N/m"],
+  "boundary.main.1.flow.force_y [lid]": [5.10382919312e-05, "N/m"],
+  "probe.main.1.flow.velocity [vertical, x, min]": [-0.00214027073647, "m/s"],
+  "probe.main.1.flow.velocity [vertical, y, min]": [-2.97882274603e-06, "m/s"],
+  "probe.main.1.flow.velocity [vertical, x, max]": [0.01, "m/s"],
+  "probe.main.1.flow.velocity [vertical, y, max]": [0.00117724957552, "m/s"],
+  "probe.main.1.flow.velocity [horizontal, x, min]": [-0.00243185530492, "m/s"],
+  "probe.main.1.flow.velocity [horizontal, y, min]": [-0.00253823000178, "m/s"],
+  "probe.main.1.flow.velocity [horizontal, x, max]": [-6.21486702504e-23, "m/s"],
+  "probe.main.1.flow.velocity [horizontal, y, max]": [0.00179556336217, "m/s"],
+  "probe.main.1.flow.pressure [vertical, min]": [-0.00694808304296, "Pa"],
+  "probe.main.1.flow.pressure [vertical, max]": [0.00190903447308, "Pa"],
+  "probe.main.1.flow.pressure [horizontal, min]": [-0.00210921813592, "Pa"],
+  "probe.main.1.flow.pressure [horizontal, max]": [0.00137196762655, "Pa"],
+  "history.main_flow_pressure.pressure [vertical, min]": [-0.00694808304296, "Pa"],
+  "history.main_flow_pressure.pressure [vertical, max]": [0.00190903447308, "Pa"],
+  "history.main_flow_pressure.pressure [vertical, mean]": [-0.00223573311678, "Pa"],
+  "history.main_flow_pressure.pressure.rows [vertical]": [101.0, "1"],
+  "history.main_flow_pressure.pressure [horizontal, min]": [-0.00210921813592, "Pa"],
+  "history.main_flow_pressure.pressure [horizontal, max]": [0.00137196762655, "Pa"],
+  "history.main_flow_pressure.pressure [horizontal, mean]": [-0.000528931420774, "Pa"],
+  "history.main_flow_pressure.pressure.rows [horizontal]": [101.0, "1"],
+  "history.main_flow.velocity [vertical, 0, min]": [-0.00214027073647, "m/s"],
+  "history.main_flow.velocity [vertical, 0, max]": [0.01, "m/s"],
+  "history.main_flow.velocity [vertical, 0, mean]": [5.01137397066e-05, "m/s"],
+  "history.main_flow.velocity.rows [vertical, 0]": [101.0, "1"],
+  "history.main_flow.velocity [vertical, 1, min]": [-2.97882274603e-06, "m/s"],
+  "history.main_flow.velocity [vertical, 1, max]": [0.00117724957552, "m/s"],
+  "history.main_flow.velocity [vertical, 1, mean]": [0.00044379176931, "m/s"],
+  "history.main_flow.velocity.rows [vertical, 1]": [101.0, "1"],
+  "history.main_flow.velocity [horizontal, 0, min]": [-0.00243185530492, "m/s"],
+  "history.main_flow.velocity [horizontal, 0, max]": [-6.21486702504e-23, "m/s"],
+  "history.main_flow.velocity [horizontal, 0, mean]": [-0.00127701940073, "m/s"],
+  "history.main_flow.velocity.rows [horizontal, 0]": [101.0, "1"],
+  "history.main_flow.velocity [horizontal, 1, min]": [-0.00253823000178, "m/s"],
+  "history.main_flow.velocity [horizontal, 1, max]": [0.00179556336217, "m/s"],
+  "history.main_flow.velocity [horizontal, 1, mean]": [7.6092633049e-09, "m/s"],
+  "history.main_flow.velocity.rows [horizontal, 1]": [101.0, "1"]
+ }
+}

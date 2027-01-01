@@ -49,6 +49,25 @@ def test_defaults_units_and_the_long_form_of_read(cell_model: Build, tmp_path: P
     assert cell.current.value == pytest.approx(-0.25)
 
 
+@pytest.mark.parametrize(
+    ("name", "hint"), [("Chen2002", "did you mean Chen2020"), ("mine", ""), ("ORegan2022", None)]
+)
+def test_a_parameter_set_that_pybamm_does_not_have(
+    name: str, hint: str | None, cell_model: Build, tmp_path: Path
+) -> None:
+    """Only the run asks PyBaMM, which may be missing here: a warning, as the user may add sets."""
+    report = _validate(tmp_path, cell_model(("Chen2020", name)))
+    assert not report.problems
+    found = [n for n in report.warnings if tuple(n.location) == (*CELL, "parameters")]
+    if hint is None:
+        assert not found
+        return
+    [warning] = found
+    assert repr(name) in warning.message
+    assert hint in warning.message
+    assert ("did you mean" in warning.message) == bool(hint)
+
+
 TABLE = "current: {table: {time: [0 s, 1 min, 100 s], value: [5 A, 0 A, 2500 mA]}%s}"
 
 

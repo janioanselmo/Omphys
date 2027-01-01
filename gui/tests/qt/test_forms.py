@@ -280,9 +280,11 @@ def test_text_and_yaml_editors(qtbot: QtBot) -> None:
     with qtbot.waitSignal(block.committed) as signal:
         block.read()
     assert signal.args[0] == {"a": [1, 2, 3]}
-    block.text.setPlainText("a: [")
-    block.read()
-    assert block.error.isVisibleTo(block)
+    for wrong in ("a: [", "a: !!float abc"):
+        block.error.setVisible(False)
+        block.text.setPlainText(wrong)
+        block.read()
+        assert block.error.isVisibleTo(block)
 
 
 def test_physics_form_of_the_pde_example(

@@ -32,6 +32,7 @@ from omphys.application.use_cases.bench_modules import (
     list_benchmarks,
     run_benchmarks,
 )
+from omphys.application.use_cases.geometry_extent import Extent, hopeless_mesh, outside_probes
 from omphys.application.use_cases.list_modules import (
     InterfaceReport,
     ModuleReport,
@@ -47,6 +48,7 @@ from omphys.application.use_cases.sweep_model import SerialPointRunner, SweepRep
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 from omphys.application.use_cases.validate_model import validate_text as validate_text_use_case
 from omphys.application.use_cases.verify_model import VerificationReport, verify_model
+from omphys.domain.model import SimulationModel
 from omphys.domain.physics import Severity
 from omphys.domain.shared import DomainError, Quantity
 from omphys.domain.shared.quantity import use_registry_source
@@ -60,6 +62,7 @@ from omphys.infrastructure.freecad.report import report_document
 from omphys.infrastructure.gmsh.cad import CadEntity, inventory
 from omphys.infrastructure.gmsh.common import MissingFileError, check_mesh_settings
 from omphys.infrastructure.gmsh.freecad import CELLS, changes_cells, parse_freecad_source
+from omphys.infrastructure.gmsh.levels import CELLS_PER_VOLUME
 from omphys.infrastructure.gmsh.mesher import GmshMesher, GmshQualityInspector, builder_for
 from omphys.infrastructure.gmsh.meshfile import MeshGroup
 from omphys.infrastructure.gmsh.meshfile import mesh_groups as groups_of
@@ -304,14 +307,26 @@ def _with_geometry(report: ValidationReport, folder: Path) -> ValidationReport:
         return report
     try:
         try:
-            builder_for(source).plan(report.model, source, folder)
+            plan = builder_for(source).plan(report.model, source, folder)
         except MissingFileError as error:  # a script may write it before the run
             check_mesh_settings(report.model)
             missing = report.failure(error, "geometry")
             return replace(report, warnings=(*report.warnings, missing))
     except SimulationError as error:
         return replace(report, problems=(report.failure(error, "geometry"),))
-    return report
+    return report if plan.extent is None else _with_extent(report, report.model, plan.extent)
+
+
+def _with_extent(
+    report: ValidationReport, model: SimulationModel, extent: Extent
+) -> ValidationReport:
+    """Check the probes and the cell size of a valid model against where its geometry lies."""
+    outside = tuple(report.failure(e, "geometry") for e in outside_probes(model, extent))
+    cells = CELLS_PER_VOLUME[model.geometry.space.dimension]
+    warnings = report.warnings
+    if (many := hopeless_mesh(model, extent, cells)) is not None:
+        warnings = (*warnings, report.failure(many, "geometry"))
+    return replace(report, problems=outside, warnings=warnings)
 
 
 def migrate(

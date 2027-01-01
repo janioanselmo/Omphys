@@ -15,6 +15,7 @@ keeps the progress out of their signatures: it is an observer, not an input.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -27,6 +28,7 @@ _reporter: ContextVar[ProgressReporter | None] = ContextVar("omphys_progress", d
 _fields: ContextVar[Mapping[str, Any]] = ContextVar(
     "omphys_progress_fields", default=MappingProxyType({})
 )
+_warned: ContextVar[dict[Any, str] | None] = ContextVar("omphys_warned", default=None)
 
 
 @contextmanager
@@ -34,9 +36,11 @@ def reporting(reporter: ProgressReporter | None) -> Iterator[None]:
     """Make ``reporter`` current inside the block (``None``: no events)."""
     token = _reporter.set(reporter)
     fields = _fields.set({})
+    said = _warned.set({})
     try:
         yield
     finally:
+        _warned.reset(said)
         _fields.reset(fields)
         _reporter.reset(token)
 
@@ -71,6 +75,33 @@ def emit(event: str, **data: Any) -> None:
     if reporter is not None:
         scoped = {k: v for k, v in _fields.get().items() if v is not None}
         reporter.emit(event, {**scoped, **data})
+
+
+def warn_once(message: str | None, about: str = "") -> None:
+    """Warn now, while the run goes on, of something that may be worth stopping it for.
+
+    Once in each step of a study for each thing it is ``about``, whatever its physics and however
+    often it is solved again on other meshes; nothing with ``None``. The warning is a Python one,
+    which the terminal shows and which becomes a ``warning`` event, from the first process only.
+    :func:`warned` gives them all to the notes of the run.
+    """
+    said = _warned.get()
+    if message is None or said is None:
+        return
+    study, number = _fields.get().get("study"), _fields.get().get("step")
+    if (study, number, about) in said:
+        return
+    text = f"study {study}, step {number}: {message}"
+    said[study, number, about] = text
+    from mpi4py import MPI
+
+    if MPI.COMM_WORLD.rank == 0:
+        warnings.warn(text, RuntimeWarning, stacklevel=2)
+
+
+def warned() -> tuple[str, ...]:
+    """Return what :func:`warn_once` said since :func:`reporting` began."""
+    return tuple((_warned.get() or {}).values())
 
 
 def time_step(index: int, count: int | None, t: float, dt: float, t_end: float) -> None:

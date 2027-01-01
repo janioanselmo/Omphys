@@ -138,6 +138,7 @@ def test_closed_box_follows_the_closed_form(shared_dir: Path, write_model: Write
         assert errors[-1] < (2e-2 if order == 1 else 4e-4)
 
 
+@pytest.mark.filterwarnings("error:.*Newton's method:RuntimeWarning")  # it is at round-off
 @pytest.mark.parametrize("factor", [1e2, 1e8])
 def test_a_stiff_exchange_reaches_equilibrium_and_conserves(
     shared_dir: Path, write_model: Write, factor: float

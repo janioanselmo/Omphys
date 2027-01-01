@@ -6,7 +6,7 @@ schema_version: 1
 
 context:
   name: omphys-runner
-  version: "1.6.0"
+  version: "1.6.3"
   # requires-python >=3.11 (pyproject.toml): FreeCAD's own Python can run it.
   python_min: "3.11"
 
@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_runner-${{ version }}.tar.gz
-  sha256: fd965ae4d6ab219687015f458d2a2d197b4d87274361b57ccfb66d7dd7887113
+  sha256: d06c6435c620b52f4b64fa849f13bcd60e170f67b1acbac7625b8d12a4713793
 
 build:
   noarch: python

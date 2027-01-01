@@ -239,7 +239,9 @@ The streamline-upwind Petrov-Galerkin method (Brooks and Hughes 1982; Donea and
 Huerta 2003, §2.3 and §5.4) adds, on every cell, the strong residual
 $r(T) = \rho c_p (\partial_t T + \mathbf{u} \cdot \nabla T) - \nabla \cdot (k \nabla T) - Q$
 tested with $\tau \, \mathbf{u} \cdot \nabla v$; $r$ vanishes for the exact
-solution, so the method stays consistent (the convergence orders are kept). The
+solution, so the method stays consistent (the convergence orders are kept). $Q$ is
+all the heat given inside the cells, also by a coupling (`joule_heating`,
+`electromagnetic_heating`, `reactions`). The
 parameter is that of the 1D optimal scheme, with the element size $h_e = h/p$
 and the diffusivity $\alpha = k / (\rho c_p)$:
 
@@ -918,7 +920,8 @@ expected rate within ±0.2 (space) or ±0.15 (time).
 $T = 300 + 50 \sin(\pi x)\sin(\pi y) + 30 x^2$ K, fixed temperature on three
 sides and convection ($h = 10$ W/(m²·K), $T_\infty = 273.15$ K) on $x = 1$.
 The forms are those of the formulation; the test only adds the manufactured
-source and boundary data. Meshes with `max_size` 1/12, 1/24, 1/48.
+source and boundary data. Meshes with `max_size` 1/12, 1/24, 1/48. In the unit cube, with
+$\sin(\pi x)\sin(\pi y)\cos(\pi z)$ and meshes of 1/4, 1/8 and 1/12, the rates are 2.03 and 2.97.
 
 `test_heat_radiation.py::test_l2_convergence_rate_with_radiation`: same
 problem with radiation ($\varepsilon = 0.8$, $T_{amb} = 273.15$ K) instead of

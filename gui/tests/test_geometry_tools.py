@@ -6,7 +6,7 @@ import pytest
 
 from omphys_gui.model.builder import BOUNDARIES, OPERATIONS, REGIONS, SHAPES
 from omphys_gui.model.document import ModelDocument
-from omphys_gui.model.geometry_tools import CREATE, DRAW, TRANSFORMS, start, tools
+from omphys_gui.model.geometry_tools import CREATE, DRAW, IMPORT, TRANSFORMS, start, tools
 
 PLATE = """\
 schema_version: 1
@@ -43,13 +43,13 @@ BLOCK, HOLE = (*SHAPES, "block"), (*SHAPES, "hole")
 
 def test_every_tool_says_what_it_acts_on_or_what_is_missing() -> None:
     found = tools(ModelDocument(PLATE), [BLOCK, HOLE])
-    assert set(found) == {CREATE, DRAW, *OPERATIONS, *TRANSFORMS}
+    assert set(found) == {CREATE, IMPORT, DRAW, *OPERATIONS, *TRANSFORMS}
     assert found["difference"].text == "block \N{MINUS SIGN} hole"
     assert found["difference"].targets == (BLOCK, HOLE)
     assert not found["move"].ready and "only one" in found["move"].text
     for selection in ([], [BLOCK], [HOLE], [BLOCK, HOLE], [(*BOUNDARIES, "left")]):
         for name, tool in tools(ModelDocument(PLATE), selection).items():
-            assert tool.ready is (name in (CREATE, DRAW) or bool(tool.targets))
+            assert tool.ready is (name in (CREATE, IMPORT, DRAW) or bool(tool.targets))
             assert tool.ready or tool.text
 
 
@@ -78,13 +78,15 @@ def test_a_region_of_one_shape_stands_for_it() -> None:
     ],
 )
 def test_a_geometry_that_the_tools_cannot_change_says_why(geometry: str, words: str) -> None:
-    for tool in tools(ModelDocument(f"geometry: {geometry}\n"), []).values():
+    found = dict(tools(ModelDocument(f"geometry: {geometry}\n"), []))
+    assert found.pop(IMPORT).ready is (words != "YAML text")
+    for tool in found.values():
         assert not tool.ready and words in tool.text
 
 
 def test_without_a_geometry_only_a_shape_can_be_created() -> None:
     found = tools(ModelDocument(), [])
-    assert [name for name, tool in found.items() if tool.ready] == [CREATE, DRAW]
+    assert [name for name, tool in found.items() if tool.ready] == [CREATE, IMPORT, DRAW]
 
 
 def test_nothing_rotates_in_one_dimension() -> None:

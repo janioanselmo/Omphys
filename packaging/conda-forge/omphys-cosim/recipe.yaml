@@ -7,7 +7,7 @@ schema_version: 1
 
 context:
   name: omphys-cosim
-  version: "1.6.0"
+  version: "1.6.3"
   # requires-python >=3.12 (pyproject.toml), above conda-forge's global python_min.
   python_min: "3.12"
 
@@ -17,7 +17,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_cosim-${{ version }}.tar.gz
-  sha256: 3f13b0d028091bf2452a34cf29c319db18a9531beb839ba0ff700e5202ab03bf
+  sha256: 9c90e2fd850b4f0bcd70ac588744e8e664cc708fc98272db39f1410ea5fa2689
 
 build:
   noarch: python
@@ -31,7 +31,7 @@ requirements:
     - pip
   run:
     - python >=${{ python_min }}
-    - omphys >=1.6,<2
+    - omphys >=1.6.3,<2
 
 tests:
   - python:

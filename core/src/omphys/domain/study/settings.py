@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -351,11 +352,15 @@ class SolverSettings:
     fieldsplit : FieldSplitSettings, optional
         The field-split preconditioner, with ``linear_solver`` fieldsplit only;
         its defaults when not given.
+    picard_iterations : int, optional
+        Most Picard iterations, in which the velocity that carries the momentum of a flow
+        is that of the last one, before Newton's method starts from their result; 0 (the
+        default): none. For a stationary step (ADR 0033).
 
     Raises
     ------
     InvariantViolationError
-        If a tolerance or the iteration limit is out of range, or ``fieldsplit``
+        If a tolerance or an iteration limit is out of range, or ``fieldsplit``
         is given with another linear solver.
     """
 
@@ -365,6 +370,7 @@ class SolverSettings:
     max_iterations: int = 25
     line_search: LineSearch = LineSearch.BACKTRACKING
     fieldsplit: FieldSplitSettings | None = None
+    picard_iterations: int = 0
 
     @property
     def split(self) -> FieldSplitSettings:
@@ -391,6 +397,11 @@ class SolverSettings:
             raise InvariantViolationError(msg)
         if type(self.max_iterations) is not int or self.max_iterations < 1:
             msg = f"max_iterations must be a positive integer, got {self.max_iterations!r}"
+            raise InvariantViolationError(msg)
+        if type(self.picard_iterations) is not int or self.picard_iterations < 0:
+            msg = (
+                f"picard_iterations must be an integer, 0 or more, got {self.picard_iterations!r}"
+            )
             raise InvariantViolationError(msg)
         if self.fieldsplit is not None and self.linear_solver is not LinearSolver.FIELDSPLIT:
             msg = (
@@ -427,7 +438,8 @@ class EigenSolverSettings:
     ------
     InvariantViolationError
         If the tolerance or the iteration limit is out of range, or an option
-        name is empty, starts with a dash, holds a space or repeats.
+        name is empty, starts with a dash, holds a space or repeats, or an option
+        is not one of the solver's numbers and choices (it writes or loads a file).
     """
 
     tolerance: float = DEFAULT_EIGEN_TOLERANCE
@@ -455,6 +467,8 @@ class EigenSolverSettings:
                     "and without spaces (e.g. eps_ncv)"
                 )
                 raise InvariantViolationError(msg)
+        for name, value in self.options:
+            _refuse_option(name, value)
         twice = sorted({name for name in names if names.count(name) > 1})
         if twice:
             msg = f"eigensolver options give {', '.join(twice)} more than once"
@@ -464,3 +478,28 @@ class EigenSolverSettings:
     def option_map(self) -> dict[str, str]:
         """The options as a mapping, name to value."""
         return dict(self.options)
+
+
+_OPTION_GROUPS = ("eps_", "pep_", "st_")
+_OPTION_OUTSIDE = ("view", "monitor", "python", "file", "dir", "shell")
+_OPTION_VALUE = re.compile(r"[A-Za-z0-9_.,+-]*")
+
+
+def _refuse_option(name: str, value: str) -> None:
+    """Refuse a raw option that is not a number or a choice of the eigensolver.
+
+    Others write files, or load code: a model file must do neither.
+    """
+    if not name.startswith(_OPTION_GROUPS):
+        msg = (
+            f"eigensolver option {name!r}: only those that start with {', '.join(_OPTION_GROUPS)}"
+        )
+        raise InvariantViolationError(msg)
+    if any(word in name.lower() for word in _OPTION_OUTSIDE) or value.lower() == "python":
+        msg = (
+            f"eigensolver option {name!r} is not allowed in a model: it writes files or loads code"
+        )
+        raise InvariantViolationError(msg)
+    if not _OPTION_VALUE.fullmatch(value):
+        msg = f"eigensolver option {name!r}: {value!r} is not a number or a word"
+        raise InvariantViolationError(msg)

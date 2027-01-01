@@ -50,6 +50,17 @@ class ResultsError(ValueError):
     """Results that cannot be read, with the reason for the user."""
 
 
+AXES = ("x", "y", "z")
+"""The names of the coordinates."""
+
+_TURNED = "2d_axisymmetric"
+_TURNED_AXES = ("r", "z", "\N{GREEK SMALL LETTER THETA}")
+"""Of half a section, which has the radius along x of its files and the axis along y."""
+
+_BOXES = ("interval", "rectangle", "box")
+_BOX_SIDES = tuple(f"{axis}{end}" for axis in AXES for end in ("min", "max"))
+
+
 @dataclass(frozen=True, slots=True)
 class Frame:
     """One instant (or eigenmode) of a field.
@@ -95,6 +106,8 @@ class ResultField:
         Whether the frames are mode shapes, whose size has no meaning.
     minimum, maximum : float or None, optional
         The manifest's range over all components, at the step's last instant.
+    axes : tuple of str, optional
+        The names of the coordinates and the components: ``r`` and ``z`` of half a section.
     """
 
     stem: str
@@ -108,6 +121,7 @@ class ResultField:
     modes: bool = False
     minimum: float | None = None
     maximum: float | None = None
+    axes: tuple[str, ...] = AXES
 
     @property
     def vector(self) -> bool:
@@ -127,7 +141,7 @@ class ResultField:
         if self.vector and component is None and self.name == "velocity":
             return tr("speed")
         text = field_words(self.name)
-        return f"{text} {'xyz'[component]}" if self.vector and component is not None else text
+        return f"{text} {self.axes[component]}" if self.vector and component is not None else text
 
     def title(self, component: int | None = None, unit: str = "") -> str:
         """Return the title of the colour bar: the field, the component and the unit.
@@ -170,11 +184,26 @@ class RunResults:
     @property
     def axisymmetric(self) -> bool:
         """Whether the geometry is half a section of a body that turns about an axis."""
-        content = _mapping(_mapping(self.manifest.get("model")).get("content"))
-        if content:
-            return _mapping(content.get("geometry")).get("space") == "2d_axisymmetric"
+        return self.space == _TURNED
+
+    @property
+    def space(self) -> str:
+        """The kind of geometry, as a model writes it (``3d``); empty if the run does not say.
+
+        A run of before the manifest had it says it by the model that it keeps, or by its regions.
+        """
+        model = _mapping(self.manifest.get("model"))
+        kept = _mapping(_mapping(model.get("content")).get("geometry"))
+        if known := model.get("space") or kept.get("space"):
+            return str(known)
         regions = _mapping(_mapping(self.manifest.get("geometry")).get("regions"))
-        return any("revolved_volume_m3" in _mapping(region) for region in regions.values())
+        turned = any("revolved_volume_m3" in _mapping(region) for region in regions.values())
+        return _TURNED if turned else ""
+
+    @property
+    def axes(self) -> tuple[str, ...]:
+        """The names of the coordinates: ``r`` and ``z`` of half a section."""
+        return _TURNED_AXES if self.axisymmetric else AXES
 
     def file(self, name: object) -> Path:
         """Return where a file the manifest names is now: in the results folder."""
@@ -204,6 +233,26 @@ class RunResults:
         if len(steps) > 1:
             where.append(tr("step {0}").format(field.step))
         return f"{text} ({', '.join(where)})" if where else text
+
+    def plain_sides(self, field: ResultField) -> dict[str, tuple[str, ...]]:
+        """Return the boundaries that are whole sides of the box around a field, by their names.
+
+        The files of the fields do not say where its boundaries are; a run of after Omphys 1.6
+        says it in a file apart (:mod:`omphys_gui.view3d.named`). The model that the manifest keeps
+        does for an interval, a rectangle or a box, whose sides (``xmin``) are where the geometry
+        ends; for any other geometry, and for a physics of a part of it, there are none.
+        """
+        kept = _mapping(_mapping(self.manifest.get("model")).get("content"))
+        source = _mapping(_mapping(kept.get("geometry")).get("source"))
+        physics = _mapping(_mapping(kept.get("physics")).get(field.physics))
+        if source.get("primitive") not in _BOXES or not physics or physics.get("regions"):
+            return {}
+        found = {}
+        for name, value in _mapping(source.get("sides")).items():
+            sides = (value,) if isinstance(value, str) else tuple(value or ())
+            if sides and all(side in _BOX_SIDES for side in sides):
+                found[str(name)] = sides
+        return found
 
     def displacement_for(self, field: ResultField) -> ResultField | None:
         """Return the displacement that can deform the geometry a field is shown on.
@@ -263,7 +312,10 @@ def open_results(path: str | Path) -> RunResults:
     if not fields and not notes:
         in_sweep = _POINT_FOLDER.fullmatch(file.parent.name) is not None
         notes.append(tr(_NOTHING_IN_POINT) if in_sweep else _nothing(manifest))
-    return RunResults(file.parent, manifest, tuple(fields), tuple(notes))
+    results = RunResults(file.parent, manifest, tuple(fields), tuple(notes))
+    if not results.axisymmetric:
+        return results
+    return replace(results, fields=tuple(replace(f, axes=results.axes) for f in fields))
 
 
 def request_vtk(document: ModelDocument) -> bool:
@@ -324,9 +376,8 @@ def _nothing(manifest: Mapping[str, Any]) -> str:
     if any(_stem(name).suffix == ".xdmf" for name in manifest.get("files") or ()):
         return tr(
             "The run wrote its fields as XDMF only, which the GUI does not "
-            "read: add vtk to output.formats and run again (Run, Write VTK "
-            "files for the results view, does it), or open them in "
-            "ParaView."
+            "read: add vtk to output.formats and run again (Edit, Preferences, "
+            "has a box that does it), or open them in ParaView."
         )
     return tr("The run wrote no field files.")
 
@@ -544,6 +595,23 @@ def missing_files(frame: Frame) -> tuple[Path, ...]:
         return ()
     pieces = (frame.file.parent / str(p.get("Source")) for p in _parse(frame.file).iter("Piece"))
     return tuple(piece for piece in pieces if not piece.is_file())
+
+
+def bytes_of(field: ResultField) -> int:
+    """Return about how many bytes the files of all the instants of a field have.
+
+    By those of the last one, so as not to look at thousands of files.
+    """
+    frame = field.frames[-1]
+    try:
+        files = [frame.file]
+        if frame.file.suffix == ".pvtu":
+            files = [
+                frame.file.parent / str(p.get("Source")) for p in _parse(frame.file).iter("Piece")
+            ]
+        return len(field.frames) * sum(file.stat().st_size for file in files)
+    except (OSError, ResultsError):
+        return 0  # reading it says what is wrong
 
 
 def _array(file: Path) -> tuple[str, int]:

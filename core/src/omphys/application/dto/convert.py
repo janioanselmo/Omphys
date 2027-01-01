@@ -206,6 +206,9 @@ T = TypeVar("T")
 MODEL_REFERENCE_KEY = "model"
 """Reference key given to property values written in a model without a reference."""
 
+MAX_LINE_POINTS = 1_000_000
+"""Most points of a line probe in a file; each is a row of a table at every instant written."""
+
 
 @dataclass(frozen=True, slots=True)
 class Problem:
@@ -807,18 +810,21 @@ class _Converter:
 
     def geometry(self, doc: GeometryDoc) -> Geometry | None:
         """Build the geometry; interfaces are checked one by one, at their own entries."""
+        regions = self.names("regions", doc.regions)
+        boundaries = self.names("boundaries", doc.boundaries)
 
         def outer() -> Geometry:
             return Geometry(
                 Space(doc.space),
-                tuple(Region(Identifier(r)) for r in doc.regions),
-                tuple(Boundary(Identifier(b)) for b in doc.boundaries),
+                tuple(Region(name) for name in regions or ()),
+                tuple(Boundary(name) for name in boundaries or ()),
             )
 
         self.warnings.extend(_unused_shapes(doc.source))
         self.warnings.extend(_ignored_lengths(doc.source))
         self.problems.extend(_mesh_source_problems(doc))
-        base = self.attempt(("geometry",), outer)
+        named = regions is not None and boundaries is not None
+        base = self.attempt(("geometry",), outer) if named else None
         selected = self.selected_interfaces(doc)
         if base is None or not doc.interfaces:
             return base
@@ -835,10 +841,17 @@ class _Converter:
         ]
         if any(interface is None for interface in built):
             return None
-        boundaries = (*base.boundaries, *(b for b in built if b is not None))
-        return self.attempt(
-            ("geometry", "interfaces"), lambda: replace(base, boundaries=boundaries)
-        )
+        every = (*base.boundaries, *(b for b in built if b is not None))
+        return self.attempt(("geometry", "interfaces"), lambda: replace(base, boundaries=every))
+
+    def names(self, what: str, given: list[str]) -> tuple[Identifier, ...] | None:
+        """Read the names of the regions or boundaries, each one's problem at its item."""
+        read = [
+            self.attempt(("geometry", what, index), Identifier, name)
+            for index, name in enumerate(given)
+        ]
+        good = tuple(name for name in read if name is not None)
+        return good if len(good) == len(read) else None
 
     def selected_interfaces(self, doc: GeometryDoc) -> set[str]:
         """Names restricted by ``geometry.source.interfaces``, reporting unknown ones.
@@ -1584,6 +1597,10 @@ class _Converter:
         start = lengths((*where, "line", "from"), doc.line.start)
         end = lengths((*where, "line", "to"), doc.line.end)
         if name is None or start is None or end is None:
+            return None
+        if doc.line.points > MAX_LINE_POINTS:
+            msg = f"probe {label}: a line has at most {MAX_LINE_POINTS} points"
+            self.problems.append(Problem(msg, (*where, "line", "points")))
             return None
         return self.attempt((*where, "line"), LineProbe, name, start, end, doc.line.points)
 

@@ -1,6 +1,6 @@
 # ADR 0086: Checks of a solution and of its result
 
-- **Status:** Proposed
+- **Status:** Accepted (by the author, 2026-12-31)
 - **Date:** 2026-12-31
 - **Tickets:** `RESULT_SANITY_CHECKS`, `SOLID_DEGREE_IN_FILES`, `ANGLE_BARE_NUMBER`
 - **Relates to:** ADR 0020 (contacts), ADR 0052 (periodic sides), ADR 0027 (what a module declares),
@@ -30,7 +30,10 @@ solution, of a problem that no longer describes anything.
 
 **No single solution: the run refuses it.** A stationary step of heat, bioheat, electric currents,
 species or `pde` stops, before it solves, if fluxes and sources alone act on a connected part of the
-domain. The message names the region, or the piece of it, and what to give.
+domain. The message names the region, or the piece of it, and what to give. A transient step does the
+same with a physics that stores nothing (decided on 2026-12-31): electric currents are solved again at
+each instant, so an instant is as undetermined as a stationary step. A physics with storage has the value
+it starts from, and is left alone.
 
 **A result out of its physics: the run ends, with a note.** On the terminal and in the manifest.
 
@@ -62,6 +65,12 @@ the other members.
 It cannot refuse a part that is held: what it finds zero is zero in symbols. It can miss a loose
 one, when the terms cancel only in number: two surfaces that radiate only to each other, or a periodic
 condition with the opposite sign (which holds the level by itself). Those runs are as before.
+
+In a transient step a coefficient that is zero at the start may not be so later: an absorption that an
+expression of time or an event turns on, a value from a co-simulation. There only the constants of the
+model file count as zero (`FenicsxContext.constant`), and anything else holds the part. The type of a
+condition does not change during a step, so an electrode with a potential holds its part throughout,
+switched or not (ADR 0069).
 
 ### The rules about a result
 
@@ -103,10 +112,12 @@ A number alone is reported if it is more than a turn (2π) or a whole number oth
 
 ## Consequences
 
-- A model that ended with a meaningless field now stops with a message. The decision leaves transient
-  steps out, and the check does not look at any of them. **Open question:** a physics without storage
-  (electric currents) is as undetermined in a transient step as in a stationary one, and is not refused
-  there.
+- A model that ended with a meaningless field now stops with a message. That includes a transient step whose
+  currents balance, where the gradient of the potential was right and only its level was not: fix the
+  potential of one boundary or interface. **Decided by the author on 2026-12-31;** the first decision left
+  transient steps out.
+- The electroquasistatic formulation (ADR 0044) is not refused in a transient step, although what it stores
+  depends on the gradient of the potential only, so the level is the one that round-off gives.
 - A new physics with a scalar field should give `level_advice`, and each physics the limits of its model in
   `result_rules`.
 - The result of `electrostatics` is not checked: with `floating` conductors its own rules decide.

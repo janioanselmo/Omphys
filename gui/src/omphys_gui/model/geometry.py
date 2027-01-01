@@ -650,7 +650,7 @@ Runner = Callable[..., Any]
 def preview_command(model: Path, output: Path, options: Sequence[str] = ()) -> list[str]:
     """Return the command that previews ``model`` and writes JSON to ``output``."""
     return [
-        *(sys.executable, "-m", "omphys_gui.model.preview_job", str(model), str(output)),
+        *(sys.executable, "-P", "-m", "omphys_gui.model.preview_job", str(model), str(output)),
         current(),
         *options,
     ]
@@ -851,31 +851,11 @@ def shape_title(primitive: Any) -> str:
     return tr(title) if title else choice_text(primitive)
 
 
-def primitives_for(space: Any) -> tuple[str, ...]:
-    """Return the primitives that fit a model's ``geometry.space`` (all of them when unset)."""
-    return tuple(
-        name for name, (spaces, _) in PRIMITIVES.items() if not space or str(space) in spaces
-    )
-
-
 def shapes_for(space: Any) -> tuple[str, ...]:
     """Return the kinds of shape that fit a model's ``geometry.space`` (all of them when unset)."""
     return tuple(
         name for name, (spaces, _) in SHAPE_KINDS.items() if not space or str(space) in spaces
     )
-
-
-def primitive_source(name: str) -> dict[str, Any]:
-    """Return a new ``geometry.source`` for a Gmsh primitive, with a starting size.
-
-    Raises
-    ------
-    ValueError
-        If there is no such primitive.
-    """
-    if name not in PRIMITIVES:
-        raise ValueError(f"no primitive {name!r}; there are {', '.join(PRIMITIVES)}")
-    return {"primitive": name, **PRIMITIVES[name][1], "sides": {}}
 
 
 def set_source(document: ModelDocument, source: Mapping[str, Any]) -> None:

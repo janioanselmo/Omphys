@@ -50,6 +50,7 @@ from omphys.domain.study import (
     Step,
     Transient,
 )
+from omphys.infrastructure.fenicsx.clocks import clock, settled
 from omphys.infrastructure.fenicsx.combination import Combination
 from omphys.infrastructure.fenicsx.expressions import (
     TableFactor,
@@ -1068,6 +1069,8 @@ class FenicsxContext:
         self._field_conditions: list[FieldCondition] = []  # essential values that read fields
         self._used_properties: list[str] = []  # material properties the forms asked for
         self._optional_properties: set[str] = set()  # those with a default
+        self.fixed: list[Any] = []
+        """The dolfinx constants of :meth:`constant`: their values never change in a step."""
         self.entity_maps: list[Any] = []
         """dolfinx entity maps of the sub-meshes the forms' spaces live on (ADR 0020, J2).
 
@@ -1153,9 +1156,7 @@ class FenicsxContext:
         use it in time-dependent data, and the time scheme evaluates their forms
         at the times it needs.
         """
-        from dolfinx import default_scalar_type, fem
-
-        return fem.Constant(self.mesh, default_scalar_type(0.0))
+        return clock(self.mesh)
 
     @property
     def degree(self) -> int:
@@ -1413,7 +1414,9 @@ class FenicsxContext:
         """Return a dolfinx constant holding the SI value of a quantity."""
         from dolfinx import default_scalar_type, fem
 
-        return fem.Constant(self.mesh, default_scalar_type(value.si_value))
+        constant = fem.Constant(self.mesh, default_scalar_type(value.si_value))
+        self.fixed.append(constant)
+        return constant
 
     @cached_property
     def coordinates(self) -> dict[str, Any]:
@@ -1511,7 +1514,7 @@ class FenicsxContext:
             If the value depends on a solved field.
         """
         import ufl
-        from dolfinx import default_scalar_type, fem
+        from dolfinx import fem
 
         if Dependence.FIELD in value.depends_on():
             msg = (
@@ -1524,12 +1527,12 @@ class FenicsxContext:
         else:  # a sub-mesh space (ADR 0020, J2): its own coordinates and time constant
             x = ufl.SpatialCoordinate(space.mesh)
             names = self.model.geometry.space.coordinates
-            now = fem.Constant(space.mesh, default_scalar_type(float(self.time.value)))
+            now = clock(space.mesh, float(self.time.value))
             self._clocks.append(now)  # follows :attr:`time` in :meth:`update`
             expression = to_ufl(value, UflScope({n: x[i] for i, n in enumerate(names)}, now, {}))
         if not ufl.domain.extract_domains(expression):
             return _constant_values(expression)
-        return fem.Expression(expression, space.element.interpolation_points)
+        return fem.Expression(settled(expression), space.element.interpolation_points)
 
     def interpolate(
         self,
@@ -1633,8 +1636,8 @@ class FenicsxContext:
 
     def update(self) -> None:
         """Compute the time-dependent essential conditions again at the current time."""
-        for clock in self._clocks:
-            clock.value = self.time.value
+        for of_submesh in self._clocks:
+            of_submesh.value = self.time.value
         for prescribed, compiled in self._updates:
             prescribed.interpolate(compiled)
             prescribed.x.scatter_forward()

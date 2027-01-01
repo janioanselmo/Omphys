@@ -486,3 +486,30 @@ solution, which moved the pressure away from the zero where that row holds it. T
 Newton's method takes its slope from the same matrix, so the number times the shift entered it, and
 in a cavity of 3 km with 20 cells a side it cut steps that were right (8 to 11 solves instead of 3).
 The iterative solver, whose matrix stays singular, keeps the null space.
+
+Addendum (2027-01-01): **Picard iterations before Newton's method, as a choice**
+(`solver.picard_iterations`, 0 by default). From the Stokes flow Newton's method alone converges up
+to about Re 1250 in the lid-driven cavity with 40 cells a side; above that the pseudo-time
+continuation finds the solution in 118 to 584 iterations. A few iterations with the velocity that
+carries the momentum held give a start from which Newton's method needs 3 to 11.
+
+- **They give way when they settle:** the velocity changes by less than 1 % (`PICARD_CHANGE`), or by
+  less than 10 % (`PICARD_NEAR`) after five iterations without a smaller change, since in the cavity
+  they stagnate at 2 % at Re 3200 and about 5 % at Re 5000. Handed over at the first change that grew,
+  a flow behind a step at Re 400 ended in another discrete solution (force on the walls 0.0547
+  instead of 0.0436 N/m), without a message.
+- **They never replace the other path.** If they do not settle, or Newton's method fails from
+  their result, the solve starts again from the Stokes flow, with the continuation, and a note says it.
+- **Not the default.** The continuation already solves these cases, and the path of a model that
+  runs today stays what it was.
+- **Refused where nothing would take them:** a transient or eigenvalue step, a step without a flow,
+  a flow in a coupled group. A flow without inertia is linear: a note says that they were not used.
+
+| Re, cells a side | Without | With |
+| --- | --- | --- |
+| 1500, 40 | 118 | 7 Picard + 3 Newton |
+| 3200, 40 | 135 | 15 + 4 |
+| 5000, 40 | 338 | 14 + 10 |
+| 7500, 40 | 584 | 19 + 11 |
+| 10000, 40 | fails after 869 | do not settle; fails as without |
+| 10000, 80 | not measured | 29 + 5 |

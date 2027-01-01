@@ -187,6 +187,9 @@ or kelvin differences, which give none of the reference's values.
     and halves with the cell size. P1 without SUPG (`p1_h100`, `p1_h50`, Dirichlet) keeps
     the outlet temperature within 0.04 K and 0.011 K. For this benchmark, P2 is the
     element to use.
+  - These runs are of before 2027-01-01, when the SUPG test function began to take the heat of
+    `joule_heating` too (ADR 0040, addendum). In the one case run again, the probes of
+    `ht_p2_h50_dw` at `t_res` move by at most 0.005 K (0.04 % of their span).
 - **Equivalence of the formulations:** `ht_p2_h50_nosupg` (`heat_transfer` + `joule_heating`)
   and `p2_h50` (`pde`) agree to 5e-13 K on the outlet probe at every time.
 - **Energy balance** of the last step: round-off with P1, 1e-5 of the Joule power with P2

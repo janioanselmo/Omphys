@@ -2,7 +2,8 @@
 
 The same for CAD, STL and FreeCAD files, whose faces they take, and for ready-made meshes,
 whose facets they take. The adapters apply them. For a ready-made mesh ``omphys validate``
-checks them here, without opening the file (:func:`mesh_source_errors`).
+checks them here, without opening the file (:func:`mesh_source_errors`); the adapters of the
+other files with :func:`check_selectors`.
 """
 
 from __future__ import annotations
@@ -133,7 +134,7 @@ def selector_limits(
     check_selector(selector, space, where)
     if isinstance(selector, BoxSelector):
         first, second = (
-            [meters(value, (*where, "box", c, i)) for i, value in enumerate(corner)]
+            [_place(value, (*where, "box", c, i)) for i, value in enumerate(corner)]
             for c, corner in enumerate(selector.box)
         )
         return tuple(map(min, first, second)), tuple(map(max, first, second))
@@ -143,11 +144,61 @@ def selector_limits(
     else:
         [(axis, value)] = [(str(a), v) for a, v in selector.line.items()]
         kind = "line"
-    at = meters(value, (*where, kind, axis))
+    at = _place(value, (*where, kind, axis))
     low, high = [-math.inf] * space.dimension, [math.inf] * space.dimension
     index = space.coordinates.index(axis)
     low[index] = high[index] = at
     return tuple(low), tuple(high)
+
+
+def _place(value: Coordinate, where: Location) -> float:
+    """Read a coordinate of a selector, in m."""
+    try:
+        return meters(value, where)
+    except SimulationError as error:
+        given = repr(value) if isinstance(value, str) else f"{value:g}"
+        msg = f"{dotted(where)}: expected a length with its unit, such as 5 mm, got {given}"
+        raise SimulationError(msg, where) from error
+
+
+def check_selectors(blocks: Mapping[str, Mapping[str, object]], space: Space) -> None:
+    """Check the selectors of a CAD, STL or FreeCAD source, without opening the file.
+
+    Parameters
+    ----------
+    blocks : Mapping of str to Mapping of str to object
+        The selectors of ``regions``, ``boundaries`` and ``interfaces``, by name: a place, or
+        one name or a list of names of the file.
+    space : Space
+        The model's space.
+
+    Raises
+    ------
+    SimulationError
+        If a place does not fit the space or has a value that is not a length, or two regions
+        or two boundaries take the same name or place, so that both would have the same solids
+        or faces. Two interfaces may: each takes only what lies between its own regions.
+    """
+    for what, selectors in blocks.items():
+        taken: dict[object, str] = {}
+        for name, selector in selectors.items():
+            where = (*SOURCE, what, name)
+            if isinstance(selector, BoxSelector | PlaneSelector | LineSelector):
+                limits = selector_limits(selector, space, where)
+                if what != "interfaces" and taken.setdefault(limits, name) != name:
+                    msg = f"{dotted(where)}: it selects the same place as {taken[limits]}"
+                    raise SimulationError(msg, where)
+            elif what != "interfaces" and (message := _twice(what, name, selector, taken)):
+                raise SimulationError(f"{dotted(where)}: {message}", where)
+
+
+def _twice(what: str, name: str, selector: object, taken: dict[object, str]) -> str | None:
+    """Say which name of the file is in two regions or boundaries; ``taken`` has those seen."""
+    both = "regions" if what == "regions" else "boundaries"
+    for item in selector if isinstance(selector, list) else [selector]:
+        if isinstance(item, str) and taken.setdefault(item, name) != name:
+            return f"{item} is in both {both} {taken[item]} and {name}"
+    return None
 
 
 def read_place(value: Mapping[Any, Any], where: Location) -> PlaceSelector:
@@ -205,8 +256,11 @@ def mesh_source_errors(
         block = source.get(what)
         if not isinstance(block, Mapping):
             continue
+        taken: dict[object, str] = {}
         for name, value in block.items():
             where = (*SOURCE, what, name)
+            if what in names and (message := _twice(what, str(name), value, taken)):
+                errors.append(SimulationError(message, where))
             if what in names and str(name) not in names[what]:
                 errors.append(SimulationError(f"names undeclared {what}: {name}", where))
             if not isinstance(value, Mapping):

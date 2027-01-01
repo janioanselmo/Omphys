@@ -10,6 +10,10 @@ One way: the flow is solved first, the advection reads ``velocity_x``, ``velocit
   (s^2 - s^4 / 4) with s = r / R and A = 2 q / (rho c_p U R); Nusselt number 48/11.
 - **Manufactured, on Kovasznay flow** (an exact Navier-Stokes solution that is not in the
   discrete space): L2 rates 2 for P1 and 3 for P2, temperature and concentration.
+- **Manufactured, on a potential flow**, in 3D and axisymmetric: the gradient of a harmonic
+  function has no viscous force and Bernoulli's pressure balances the inertia, so it is an
+  exact Navier-Stokes solution too, and not in the discrete space. The same rates. The inertia
+  changes only the pressure here, so the pressure is compared too (rate 2 for its P1).
 - **Conservation in an entrance flow**, whose discrete divergence is zero only against
   the pressure space: a uniform concentration stays uniform and the energy balance closes,
   at round-off with P1 on P2-P1 and P2 on P3-P2; P2 on P2-P1 is only close, and the run
@@ -317,6 +321,141 @@ def test_manufactured_fields_on_kovasznay_flow(
         assert rate > degree + 0.85  # P2 species: 3.26, still above the 3 of theory
     heat, species = errors["heat_error"][1], errors["species_error"][1]
     assert species == pytest.approx(heat, rel=0.1)  # the same equation, in two forms
+
+
+# Potential flows u = grad(phi), in m/s, and a wave W with its Laplacian; c = T = 2 + W.
+# 3D: phi = exp(x) sin(0.6 y) sin(0.8 z) / 2, harmonic because 0.6^2 + 0.8^2 = 1.
+# Axisymmetric: phi = (z^4 - 3 z^2 r^2 + 3 r^4 / 8) / 8, the harmonic polynomial of degree 4; its
+# u_r is zero on the axis. W = (1 - r^2)^2 cos(pi z) is flat there, so the axis has no condition.
+X, Y, Z, R = "(x/1[m])", "(y/1[m])", "(z/1[m])", "(r/1[m])"
+POTENTIAL: dict[str, dict[str, Any]] = {
+    "3d": {
+        "source": "{primitive: box, size: [1 m, 1 m, 1 m], "
+        "sides: {all: [xmin, xmax, ymin, ymax, zmin, zmax]}}",
+        "velocity": {
+            "x": f"0.5*exp({X})*sin(0.6*{Y})*sin(0.8*{Z})",
+            "y": f"0.3*exp({X})*cos(0.6*{Y})*sin(0.8*{Z})",
+            "z": f"0.4*exp({X})*sin(0.6*{Y})*cos(0.8*{Z})",
+        },
+        "wave": f"sin(pi*{X})*cos(pi*{Y})*cos(pi*{Z})",
+        "slopes": {
+            "x": f"pi*cos(pi*{X})*cos(pi*{Y})*cos(pi*{Z})",
+            "y": f"(-pi)*sin(pi*{X})*sin(pi*{Y})*cos(pi*{Z})",
+            "z": f"(-pi)*sin(pi*{X})*cos(pi*{Y})*sin(pi*{Z})",
+        },
+        "laplacian": f"(-3)*pi^2*sin(pi*{X})*cos(pi*{Y})*cos(pi*{Z})",
+        "sizes": (1 / 4, 1 / 6),
+    },
+    "2d_axisymmetric": {
+        "source": "{primitive: rectangle, size: [1 m, 1 m], sides: {all: [xmax, ymin, ymax]}}",
+        "velocity": {
+            "r": f"(1.5*{R}^3 - 6*{Z}^2*{R})/8",
+            "z": f"(4*{Z}^3 - 6*{Z}*{R}^2)/8",
+        },
+        "wave": f"(1 - {R}^2)^2*cos(pi*{Z})",
+        "slopes": {
+            "r": f"(-4)*{R}*(1 - {R}^2)*cos(pi*{Z})",
+            "z": f"(-pi)*(1 - {R}^2)^2*sin(pi*{Z})",
+        },
+        "laplacian": f"(16*{R}^2 - 8 - pi^2*(1 - {R}^2)^2)*cos(pi*{Z})",
+        "sizes": (1 / 12, 1 / 24),
+    },
+}
+
+
+def _on_potential_flow(space: str, degree: int, size: float) -> str:
+    """Heat and a species on the potential flow of ``space``, their sources written by hand."""
+    case = POTENTIAL[space]
+    given = "".join(
+        f'        velocity_{axis}: {{expression: "1[m/s]*({value})"}}\n'
+        for axis, value in case["velocity"].items()
+    )
+    read = ", ".join(
+        f"velocity_{axis}: {{expression: velocity_{axis}}}" for axis in case["slopes"]
+    )
+    carried = " + ".join(f"({u})*({case['slopes'][a]})" for a, u in case["velocity"].items())
+    made = f"{carried} - {DIFFUSIVITY}*({case['laplacian']})"
+    # Bernoulli: p + |u|^2 / 2 is a constant (1 kg/m^3), whatever the level of the pressure is.
+    head = f"pressure/1[Pa] + ({' + '.join(f'({u})^2' for u in case['velocity'].values())})/2"
+    return f"""\
+schema_version: 1
+name: potential
+geometry:
+  space: {space}
+  regions: [fluid]
+  boundaries: [all]
+  source: {case["source"]}
+mesh: {{max_size: {size!r} m}}
+materials:
+  m:
+    regions: fluid
+    properties:
+      density: 1 kg/m^3
+      dynamic_viscosity: 0.05 Pa*s
+      thermal_conductivity: {DIFFUSIVITY} W/(m*K)
+      heat_capacity: 1 J/(kg*K)
+      diffusivity: {DIFFUSIVITY} m^2/s
+physics:
+  flow:
+    type: laminar_flow
+    boundary_conditions:
+      - type: inlet_velocity
+        boundaries: all
+{given}  heat:
+    type: heat_transfer
+    discretization: {{degree: {degree}}}
+    boundary_conditions:
+      - type: temperature
+        boundaries: all
+        temperature: {{expression: "1[K]*(2 + {case["wave"]})"}}
+    sources:
+      - {{type: advection, {read}}}
+      - {{type: heat_source, power_density: {{expression: "1[W/m^3]*({made})"}}}}
+  species:
+    type: species_transport
+    discretization: {{degree: {degree}}}
+    boundary_conditions:
+      - type: concentration
+        boundaries: all
+        concentration: {{expression: "1[mol/m^3]*(2 + {case["wave"]})"}}
+    sources:
+      - {{type: advection, {read}}}
+      - {{type: species_source, production_rate: {{expression: "1[mol/(m^3*s)]*({made})"}}}}
+studies:
+  main: {{steps: [{{type: stationary}}]}}
+output:
+  region_integrals:
+    heat_error: {{expression: "(temperature/1[K] - 2 - {case["wave"]})^2"}}
+    species_error: {{expression: "(concentration/1[mol/m^3] - 2 - {case["wave"]})^2"}}
+    head: {{expression: "{head}"}}
+    head_squared: {{expression: "({head})^2"}}
+"""
+
+
+@pytest.mark.parametrize("space", list(POTENTIAL))
+@pytest.mark.parametrize("degree", [1, 2])
+def test_manufactured_fields_on_a_potential_flow(
+    degree: int, space: str, write_model: Writer, shared_dir: Path
+) -> None:
+    """Manufactured solution: the order of the elements, with the flow solved and not given."""
+    errors: dict[str, list[float]] = {"heat_error": [], "species_error": [], "pressure": []}
+    volume = 1.0 if space == "3d" else math.pi  # m^3
+    sizes = POTENTIAL[space]["sizes"]
+    for size in sizes:
+        name = f"potential_{space}_{degree}_{round(1 / size)}"
+        report = run(write_model(name, _on_potential_flow(space, degree, size)), shared_dir / name)
+        assert report.ok, [str(p) for p in report.problems]
+        assert report.result is not None
+        found = {q.name: q.value for q in report.result.region_quantities if q.region is None}
+        for field in ("heat_error", "species_error"):
+            errors[field].append(math.sqrt(found[field]))
+        errors["pressure"].append(math.sqrt(found["head_squared"] - found["head"] ** 2 / volume))
+    ratio = math.log(sizes[0] / sizes[1])
+    rates = {name: math.log(coarse / fine) / ratio for name, (coarse, fine) in errors.items()}
+    print(f"potential flow {space} P{degree}: errors {errors}, rates {rates}")
+    assert rates["heat_error"] == pytest.approx(degree + 1, abs=0.3)
+    assert rates["species_error"] == pytest.approx(degree + 1, abs=0.3)
+    assert rates["pressure"] > 1.7  # coarse meshes may still fall faster than the order 2
 
 
 # ------------------------------------------------------------------- conservation

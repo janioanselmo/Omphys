@@ -77,12 +77,14 @@ from omphys.infrastructure.fenicsx.blocks import (
     bcs_by_block,
     block_action,
 )
+from omphys.infrastructure.fenicsx.clocks import clock, settled
 from omphys.infrastructure.fenicsx.context import (
     FenicsxContext,
     LinearForms,
     NonlinearTerms,
     NonlocalTerm,
 )
+from omphys.infrastructure.fenicsx.floating_parts import FloatingSteps, floating_parts
 from omphys.infrastructure.fenicsx.free_level import FreeLevel, LevelledSteps
 from omphys.infrastructure.fenicsx.krylov import prepare_linear_solver
 from omphys.infrastructure.fenicsx.mixed import MixedSteps, first_step
@@ -180,7 +182,7 @@ class ThetaStepper:
         self.update = update
         self.options = dict(petsc_options)
         self.rate = fem.Constant(mesh, default_scalar_type(1.0))  # 1/dt, in 1/s
-        self.old_time = fem.Constant(mesh, default_scalar_type(0.0))
+        self.old_time = clock(mesh)
         self.theta = _Theta(mesh, theta)
         rate = self.rate  # UFL multiplies forms by constants but does not divide them
         states = parts(state)
@@ -464,7 +466,7 @@ class NewtonThetaStepper:
         self.bcs = system.bcs
         self.iterations = 0
         self.rate = fem.Constant(mesh, default_scalar_type(1.0))  # 1/dt, in 1/s
-        self.old_time = fem.Constant(mesh, default_scalar_type(0.0))
+        self.old_time = clock(mesh)
         self.theta = _Theta(mesh, theta)
         self.previous = system.unwrap([fem.Function(V) for V in system.spaces])
         """u^n, copied from the state before each step (a list for a broken field)."""
@@ -530,6 +532,7 @@ class NewtonThetaStepper:
             pointwise=None if elimination is None or elimination.affine else elimination.settle,
             match_quadrature=match_quadrature,
         )
+        self.newton.tells = True
         self._bcs = system.bcs_by_block()
         self.guess: Any = None
         """Values (:func:`snapshot`) Newton starts the next step from, if set; then cleared.
@@ -587,6 +590,7 @@ class NewtonThetaStepper:
         for function, bcs in zip(parts(self.unknown), self._bcs, strict=True):
             for bc in bcs:  # start Newton from the new Dirichlet values
                 bc.set(function.x.array)
+        self.newton.time = new_time
         try:
             self.iterations += self.newton.solve()
         except SimulationError as error:
@@ -635,6 +639,7 @@ def integrate(
     elimination: StateElimination | None = None,
     level: FreeLevel | None = None,
     before: Callable[[float], None] | None = None,
+    parents: Sequence[Any] = (),
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -726,6 +731,8 @@ def integrate(
         settled in every solution.
     before : callable, optional
         Called with the time, in s, before the solve to it, with the context's time at it.
+    parents : sequence of array, optional
+        For each group of a broken field, the cell of the whole mesh of each of its cells.
 
     Returns
     -------
@@ -816,8 +823,15 @@ def integrate(
         observe = _after(solved, stepper, quasi_static, observe)
     startup = STARTUP_STEPS if theta != 1 else 0
     marcher: Any = stepper
+    watched = None
+    if level is None and not nonlocal_terms and not (elimination and elimination.solves):
+        watched = _floating_steps(
+            stepper, context, petsc_options, constraint, parents, quasi_static
+        )
+    if watched is not None:
+        marcher = watched
     if states:
-        marcher = _CoupledSteps(stepper, state, states)
+        marcher = _CoupledSteps(stepper, state, states, marcher.advance)
     # Never with ``states``, which a quasi-static physics has; a maximum has nothing to march.
     if elimination is not None and elimination.solves:
         marcher = _EliminatedSteps(stepper, state, unknown, elimination, theta)
@@ -878,6 +892,41 @@ def integrate(
     if statistics is not None and isinstance(stepper, NewtonThetaStepper):
         statistics.add(stepper.newton.statistics)
     return stepper.iterations if isinstance(stepper, NewtonThetaStepper) else 0
+
+
+def _floating_steps(
+    stepper: ThetaStepper | NewtonThetaStepper,
+    context: FenicsxContext,
+    options: Mapping[str, Any],
+    constraint: Any,
+    parents: Sequence[Any],
+    quasi_static: bool,
+) -> FloatingSteps | None:
+    """Return the stepper with the levels that round-off spoils corrected, or checked.
+
+    ``None`` for a field that is not scalar.
+    """
+    linear = isinstance(stepper, ThetaStepper)
+    solved = stepper.state if isinstance(stepper, ThetaStepper) else stepper.unknown
+    found = floating_parts(
+        context,
+        stepper.residual,
+        parts(solved),
+        options,
+        constraint,
+        parents,
+        correct=linear,
+        adds_up=not quasi_static,
+    )
+    if found is None:
+        return None
+
+    def system() -> tuple[Any, Any]:
+        if isinstance(stepper, ThetaStepper):
+            return stepper.operators[-1].matrix, stepper.operators[-1].solver
+        return stepper.newton.problem.solver.getJacobian()[1], None
+
+    return FloatingSteps(stepper, found, system)
 
 
 def _after(
@@ -950,9 +999,14 @@ class _CoupledSteps:
     """
 
     def __init__(
-        self, stepper: ThetaStepper | NewtonThetaStepper, state: Any, states: ImplicitStates
+        self,
+        stepper: ThetaStepper | NewtonThetaStepper,
+        state: Any,
+        states: ImplicitStates,
+        solve: Callable[..., Any] | None = None,
     ) -> None:
-        """Wrap ``stepper``, whose state is ``state``."""
+        """Wrap ``stepper``, whose state is ``state``; ``solve`` is its ``advance`` if wrapped."""
+        self.solve = stepper.advance if solve is None else solve
         self.stepper = stepper
         self.state = state
         self.states = states
@@ -967,13 +1021,13 @@ class _CoupledSteps:
         stepper = self.stepper
 
         def first() -> None:
-            stepper.advance(new_time, dt, theta)
+            self.solve(new_time, dt, theta)
 
         def again() -> None:
             if isinstance(stepper, NewtonThetaStepper):
                 stepper.guess = snapshot(self.state)
             restore(self.state, start)
-            stepper.advance(new_time, dt, theta)
+            self.solve(new_time, dt, theta)
 
         self.states.solve(new_time, first, again)
         return self.state
@@ -1113,6 +1167,7 @@ def _march_adaptive(
     newton = getattr(stepper, "newton", None)  # NewtonSolver of a NewtonThetaStepper
     if newton is not None:
         newton.continuation = False
+        newton.holds = True  # what it warns of, until the step is accepted
     if window is not None:
         window.follow(controller)
     for target in _with_instants(times, instants)[1:] if window is None else [times[-1]]:
@@ -1121,6 +1176,8 @@ def _march_adaptive(
             if limit is None:  # the co-simulation ends before the span
                 break
             new = controller.propose(now, limit)
+            if window is None:  # which may go back to its start, and is not slow for that
+                progress.warn_once(controller.dragging())
             dt = new - now
             weight = 1.0 if controller.statistics.accepted < startup else theta
             order = 1 if weight == 1 else 2
@@ -1130,6 +1187,8 @@ def _march_adaptive(
                 stepper.advance(new, dt, weight)
                 coarse = values()
                 restore(state, start)
+                if newton is not None:  # the whole step only estimates the error
+                    newton.early = None
                 stepper.advance(now + dt / 2, dt / 2, weight)
                 stepper.advance(new, dt / 2, weight)
             except SimulationError as error:
@@ -1157,6 +1216,8 @@ def _march_adaptive(
             if newton is not None:
                 newton.continuation = False
             if controller.judge(dt, error_estimate, order):
+                if newton is not None:
+                    newton.tell()
                 if window is not None:
                     now = window.accept(new, dt)
                     if window.finished:
@@ -1239,9 +1300,9 @@ class _System:
         from dolfinx import fem
 
         if self.blocked:
-            return fem.form(rows, entity_maps=self.entity_maps or None)
+            return fem.form(settled(rows), entity_maps=self.entity_maps or None)
         first = rows[0]
-        return fem.form(first[0] if isinstance(first, list) else first)
+        return fem.form(settled(first[0] if isinstance(first, list) else first))
 
     def compile_lhs(self, rows: list[Any]) -> Any:
         """Compile the matrix of the steps, through which their Dirichlet values are lifted."""
@@ -1539,7 +1600,8 @@ class ReactionWork:
         if self._form is None:
             import ufl
 
-            self._form = fem.form(ufl.action(self._residual, self._moved), entity_maps=self._maps)
+            moved = settled(ufl.action(self._residual, self._moved))
+            self._form = fem.form(moved, entity_maps=self._maps)
         work = float(comm.allreduce(fem.assemble_scalar(self._form), op=MPI.SUM))
         self.work += work
         return work
@@ -1642,15 +1704,15 @@ class GeneralizedAlphaStepper:
             effective += self.viscous_weight * viscous
             known += ufl.action(viscous, self.on_viscous)
         self.mixed = mixed
-        self.end_time = fem.Constant(mesh, default_scalar_type(0.0))  # t_{n+1}
+        self.end_time = clock(mesh)  # t_{n+1}
         loads = forms.L
         if mixed is not None:  # the constraint at the end of the step
             at_end = ufl.replace(forms.L, {time: self.end_time})
             known = mixed.split(known, self.stiffness_weight * at_end)
             loads = mixed.field_rows(loads)
         self.lhs = self.system.compile_lhs([[effective]])
-        self.rhs = fem.form(known)
-        self.load_time = fem.Constant(mesh, default_scalar_type(0.0))  # t_{n+1-alpha_f}
+        self.rhs = fem.form(settled(known))
+        self.load_time = clock(mesh)  # t_{n+1-alpha_f}
         self.step_residual = ufl.replace(
             ufl.action(effective, state) - known, {time: self.load_time}
         )
@@ -1667,13 +1729,13 @@ class GeneralizedAlphaStepper:
         if viscous is not None:
             initial -= ufl.action(viscous, velocity)
         self._initial = (mass, initial)
-        self.initial_rhs = fem.form(initial)
+        self.initial_rhs = fem.form(settled(initial))
         self.mass_form = fem.form(mass)
         self.kinetic = fem.form(0.5 * ufl.action(ufl.action(mass, velocity), velocity))
         self.strain = fem.form(0.5 * ufl.action(ufl.action(forms.a, state), state))
         self.increment = fem.Function(space)  # u_{n+1} - u_n
         self.mid_velocity = fem.Function(space)  # v_{n+1-alpha_f}
-        self.load_work = fem.form(ufl.action(loads, self.increment))
+        self.load_work = fem.form(settled(ufl.action(loads, self.increment)))
         dissipation = None
         if self.damping_mass:
             dissipation = self.damping_mass * ufl.action(
@@ -2049,11 +2111,11 @@ class NewtonAlphaStepper:
         linear_part = ufl.action(forms.a, u) - forms.L
         residual += ufl.replace(linear_part, middle) + internal_step
         self.mixed = mixed
-        self.end_time = fem.Constant(mesh, default_scalar_type(0.0))  # t_{n+1}
+        self.end_time = clock(mesh)  # t_{n+1}
         if mixed is not None:  # the constraint at the end of the step
             at_end = ufl.replace(spatial, {time: self.end_time})
             residual = mixed.split(residual, (1 - self.alpha_f) * at_end)
-        self.load_time = fem.Constant(mesh, default_scalar_type(0.0))  # t_{n+1-alpha_f}
+        self.load_time = clock(mesh)  # t_{n+1-alpha_f}
         self.step_residual = ufl.replace(residual, {time: self.load_time})
         """As in :class:`GeneralizedAlphaStepper` (to Newton's tolerance)."""
         self.newton = NewtonSolver(
@@ -2065,11 +2127,12 @@ class NewtonAlphaStepper:
             preconditioner=nearly_null,
             constraint=constraint,
         )
+        self.newton.tells = True
         if u is not state:
             copy_field(u, state)  # the energies at the start are those of the state
         self._initial = (mass, start)
         self.mass_form = fem.form(mass)
-        self.initial_rhs = fem.form(start)
+        self.initial_rhs = fem.form(settled(start))
         self.kinetic = fem.form(0.5 * ufl.action(ufl.action(mass, velocity), velocity))
         quadratic = 0.5 * ufl.action(ufl.action(forms.a, u), u)
         self.stored = fem.form(quadratic + energy if energy is not None else quadratic)
@@ -2084,9 +2147,9 @@ class NewtonAlphaStepper:
             internal = internal_step if follower is None else internal_step - follower
             if mixed is not None:
                 internal = mixed.field_rows(internal)
-            self.internal_work = fem.form(ufl.action(internal, self.increment))
+            self.internal_work = fem.form(settled(ufl.action(internal, self.increment)))
         self.accumulated = 0.0
-        self.load_work = fem.form(ufl.action(loads, self.increment))
+        self.load_work = fem.form(settled(ufl.action(loads, self.increment)))
         self.dissipation = None if dissipation is None else fem.form(dissipation)
         self.work = 0.0
         """Work of the loads and of the reactions of moving prescribed values since the start,
@@ -2217,6 +2280,7 @@ class NewtonAlphaStepper:
         self.end_time.value = new_time
         if self.unknown is not self.state:
             copy_field(self.unknown, self.state)
+        self.newton.time = new_time
         try:
             self.newton.solve()
         except SimulationError as error:
@@ -2465,6 +2529,9 @@ def _march_second_order(
 
     assert step.adaptive is not None
     marcher = marcher or stepper
+    newton = getattr(stepper, "newton", None)  # of a NewtonAlphaStepper
+    if newton is not None:
+        newton.holds = True  # what it warns of, until the step is accepted
     span = step.span
     controller = StepController.over(step.adaptive, span)
     if window is not None:
@@ -2488,9 +2555,13 @@ def _march_second_order(
             if limit is None:  # the co-simulation ends before the span
                 break
             new = controller.propose(now, limit)
+            if window is None:  # which may go back to its start, and is not slow for that
+                progress.warn_once(controller.dragging())
             dt = new - now
             start = [f.x.array.copy() for f in functions]
             totals = _totals(stepper)
+            if newton is not None:
+                newton.early = None
             try:
                 marcher.advance(new, dt)
             except SimulationError as error:
@@ -2518,6 +2589,8 @@ def _march_second_order(
             difference, size = (float(v) for v in norms)
             estimate = controller.relative_error(dt**2 * factor * difference, size)
             if controller.judge(dt, estimate, 2):
+                if newton is not None:
+                    newton.tell()
                 if window is not None:
                     now = window.accept(new, dt)
                     if window.finished:

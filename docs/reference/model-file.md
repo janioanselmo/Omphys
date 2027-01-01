@@ -133,6 +133,9 @@ views:                            # optional; what to look at in the results, se
 
 The boundary-condition key is `boundaries`, not `on`: YAML 1.1 reads `on` as `true`.
 
+Limits of a file: UTF-8 text, at most 100 lists or maps inside one another, at most 100 000 values
+repeated by aliases, units of at most 200 characters, and no power of a power in a unit.
+
 ## Physics on part of the regions
 
 `physics.<label>.regions` lists the regions where the physics' equation,
@@ -1297,6 +1300,12 @@ level, add `absolute_tolerance` (both apply: `absolute + tolerance * max`).
 `time_steps_rejected`, `time_steps_failed` and the smallest and largest
 accepted steps, `time_step_min_s` and `time_step_max_s`.
 
+Without a `min_step` a run may go on for hours with steps that hardly move. It says so, once in
+each step of the study, when at least a third of the last 200 attempts were rejected or failed and,
+at their pace, the rest of the span would take more than 100 000 attempts. The run goes on: stop it
+and look for data or a rate that change abruptly at that time, or give a larger tolerance or a
+`min_step`.
+
 Steps also end where the data of the step bend or jump in time: the points of a table, and the
 instants of `if`, `abs`, `min` and `max` in an expression of `t`. At most 200 are taken for each value,
 the ones that change it most first; the validation warns if more than 5 % of its range is left out. A
@@ -1316,6 +1325,7 @@ Each step may set `solver:`; omitted keys keep their defaults.
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
 | `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver where the matrix is symmetric, and the floor of each physics' check in a coupled group; none of them has one when it is not given (until 1.6.0 it was `1e-10`, which left small fields unsolved) |
 | `max_iterations` | `25` | Newton iterations per solve (per time step in a transient step) |
+| `picard_iterations` | `0` | Most Picard iterations before Newton's method, in a stationary step of a flow solved on its own: the velocity that carries the momentum is that of the last one. For a Reynolds number at which the run is slow or does not converge; 100 is a good value. Refused where no flow would take them (ADR 0033) |
 | `line_search` | `backtracking` | `backtracking` shortens each Newton step until the residual falls (PETSc `bt`); `basic` always takes the full step |
 
 `direct` asks for the memory that MUMPS estimates before it factorises, plus 20 %. Where the terms
@@ -1352,6 +1362,16 @@ while the residual fell by less than 1e-4, the run warns (`RuntimeWarning`)
 that it is loose for the problem. The iterative linear solver and the checks of a
 coupled group follow the same rule; a physics whose residual is at the round-off
 of its own terms is accepted.
+
+A step below 1e-8 of the solution usually means that the residual is at round-off. Where it is not, the
+run warns, once in each step of a study:
+
+- *Newton's method stopped too soon*: the field hardly changes any more, but fluxes and balances may be
+  wrong. Look for a source, a property or a rate that changes almost at once within a very narrow range
+  of the field, and make it more gradual.
+- *Newton's method did not solve the equations*: no step lowered the residual and the field stayed where it
+  was. Do not trust the results from there on; try a smaller time step, a closer initial value or a finer
+  mesh.
 
 ### Iterative solver of a flow
 
@@ -1548,7 +1568,7 @@ physics:
 - `follows_surface` (the default): it turns with the surface, as the pressure of a fluid.
 - `fixed`: it keeps its direction, as a dead load. The factor and the frequencies may be too high for a wall under a
   fluid: a long thin pipe pressed from outside buckles, and its first frequency reaches zero, at `3 E' I / R³`, and
-  `fixed` gives `4 E' I / R³`. `omphys validate` and the run warn of it. Versions up to 1.6.0 had only this one.
+  `fixed` gives `4 E' I / R³`. `omphys validate` and the run warn of it. Versions up to 1.6.2 had only this one.
 
 Without the option (`automatic`) the pressure follows the surface, and the validation and the run say so in a note.
 
@@ -1617,7 +1637,8 @@ The eigensolver is set under the step's `solver` (ADR 0051, section 5):
 (`omphys_<study>[_step<n>]_<physics>_`) before the solve, so it reaches the
 eigensolver, its spectral transformation and their linear solver
 (`st_pc_factor_mat_solver_type: mumps`, `eps_ncv: 40`); the values may be
-words, numbers or `true`/`false`. The settings used (problem, tolerance,
+words, numbers or `true`/`false`. Only names that start with `eps_`, `pep_` or `st_` are taken, and
+none that writes or loads a file, as `eps_view`. The settings used (problem, tolerance,
 iteration limit, options, converged pairs) are copied to `manifest.json` under
 `engine.eigensolver`, one entry per physics and step, so the run can be
 repeated. In an eigenvalue step `max_iterations` is the eigensolver's, not
@@ -1696,14 +1717,15 @@ are axisymmetric; vector fields on plane 2D models have in-plane modes only.
 is sampled, at each instant written to the XDMF file. A probe is either
 
 - `point: [x, y, z]`, or
-- `line: {from: [...], to: [...], points: N}`, `N >= 2` equally spaced points,
+- `line: {from: [...], to: [...], points: N}`, `N` equally spaced points (2 to 1 000 000),
   both ends included.
 
 Coordinates are lengths with a unit (a bare number is refused), one per
 coordinate of the space: `[x]` in 1d, `[x, y]` in 2d, `[r, z]` in
 `2d_axisymmetric` (with `r >= 0`) and `[x, y, z]` in 3d. Names follow the
-rules of other names and are unique. A point outside the mesh is reported
-when the run starts, before solving (the mesh is not known before); a point
+rules of other names and are unique. A point outside the box around a
+primitive or shapes is reported by `omphys validate`; any other point outside the mesh, when the
+run starts, before solving; a point
 outside the regions of a physics on part of them is left empty for that
 physics. The
 values go to `<study>_<physics>_probes.csv` and `manifest.json`; see
@@ -1737,7 +1759,7 @@ views:
 | `table` | `table`: `boundary_quantities`, `region_quantities`, `modes`, `modal_masses` or `probes` |
 
 A name that the results do not have is not an error of the model: the interface says it when the view is
-opened. Omphys 1.5.0 and older refuse a file with `views`; take the block out for them. 1.6.0 refuses
+opened. Omphys 1.5.0 and older refuse a file with `views`; take the block out for them. 1.6 refuses
 `pictures_per_second`.
 
 ## Output
@@ -1751,6 +1773,16 @@ with their `study`, `step` and `file`. Manifests of Omphys 1.0.1 and earlier hav
 `step` and `files` in `fields`; there, the entries of a field follow the order of the steps.
 The velocity and the acceleration of a step with inertia have no entry: their files are the
 displacement's with `_velocity` and `_acceleration` added to the name.
+
+`model.space` is the space of the geometry, as the model writes it: `1d`, `2d`, `2d_axisymmetric` or
+`3d`. Runs of Omphys 1.6 and before do not have it.
+
+With `vtk` among the formats, `names` says where the named parts are: the numbers of the `regions`, the `boundaries` and, if
+there are any, the `interfaces`, and the `file` with their mesh nodes, `<model>_names.npz` (read it with `numpy.load`).
+`points` has the coordinates in m (n x 3). `boundary_nodes` and `boundary_tags` are pairs: a row of `points` and the number of
+a boundary or interface that has it; `region_nodes` and `region_tags` are the same for the regions, and are empty with a
+single region. A node where two parts meet is in two pairs. The mesh is that of the results, refined if `mesh.adaptive`
+refined it. Runs of Omphys 1.6 and before do not have it.
 
 `output.formats` chooses the file formats every solved field is written in,
 at the same instants (each transient output and the end; the instant of a
@@ -3760,8 +3792,16 @@ more than one step solves it.
   [Couplings between physics](#couplings-between-physics).
 - Periodic constraints: see [Periodic conditions](#periodic-conditions).
 - Probes: either `point` or `line`; coordinates are lengths, as many as the
-  space has, `r >= 0` on axisymmetric models; a line has at least 2 points and
-  distinct ends. Whether a point is inside the mesh is checked by `omphys run`.
+  space has, `r >= 0` on axisymmetric models; a line has 2 to 1 000 000 points and
+  distinct ends. With a primitive or shapes, a probe outside the box around the
+  geometry is refused; whether a point is inside the mesh is checked by `omphys run`.
+- Places in a CAD, STL, FreeCAD or mesh file (`plane`, `line`, `box`): coordinates are
+  lengths with a unit, and two regions or two boundaries never take the same name or place.
+  A name that is nowhere in a STEP file is refused; in other files the run finds it.
+- Warnings for values that are probably in the wrong unit: a `mesh.max_size` that asks a single
+  primitive for more than about 100 million cells, and a transient step with more than
+  10 million instants.
+- A warning for a pattern of `sweep.results` that no result of the model can match.
 
 Problems inside one part (a condition, a material) are reported with file,
 line and field. Cross-reference problems are reported once every part is valid.
@@ -3770,7 +3810,10 @@ Two more checks need the mesh or the result, so the run makes them (ADR 0086):
 
 - A stationary step of heat, bioheat, electric currents, species or `pde` is refused where nothing
   fixes the value of the field in a connected part of the domain: give a value, a convection, a
-  reaction or a contact with a part that has one, or solve a transient step.
+  reaction or a contact with a part that has one. So is a transient step of a physics that stores
+  nothing in time (electric currents, a `pde` without a time derivative), unless a condition there
+  may be turned on later, by the time or by an event. For the others, a transient step is a way out
+  too.
 - The notes of the run say when a result is out of its model: below absolute zero, out of the range
   of its data, a Reynolds number above 2300 in an internal flow, large displacements or strains in
   a linear solid, elements of degree 1 in a solid.

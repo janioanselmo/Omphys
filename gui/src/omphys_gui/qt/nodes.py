@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
-from PySide6.QtCore import QObject, QPoint, Qt, Signal
+from PySide6.QtCore import QItemSelectionModel, QObject, QPoint, Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -282,7 +282,7 @@ MORE = "more"
 """A button of a step for several kinds of node, less used."""
 
 STEP_BUTTONS: Mapping[Step, tuple[tuple[str, ...], ...]] = {
-    Step.GEOMETRY: (("geometry",), (PARAMETERS,)),
+    Step.GEOMETRY: ((PARAMETERS,),),
     Step.MATERIALS: (("materials",),),
     Step.PHYSICS: (("physics",), (CONDITIONS, SOURCES), ("couplings", MORE)),
     Step.MESH: (),
@@ -452,7 +452,6 @@ class ModelPanel(QWidget):
     def _words(self, block: str) -> tuple[str, str]:
         """Return what the button that adds a kind of node says, and what it does."""
         words = {
-            "geometry": (self.tr("Add geometry"), self.tr("Add to the geometry")),
             PARAMETERS: (self.tr("Add parameter"), self.tr("Add a parameter")),
             "materials": (self.tr("Add material"), self.tr("Add a material")),
             "physics": (self.tr("Add physics"), self.tr("Add a physics")),
@@ -484,9 +483,7 @@ class ModelPanel(QWidget):
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         button.setMinimumWidth(30)  # on a low screen the forms keep their place
-        if block == "geometry":
-            button.setMenu(self._geometry)
-        elif block == PARAMETERS:
+        if block == PARAMETERS:
             button.clicked.connect(
                 lambda _checked=False: self._menus.add_requested.emit(PARAMETERS, None)
             )
@@ -548,7 +545,7 @@ class ModelPanel(QWidget):
             self._menus.fill(menu)
             return
         if path == ("geometry",):
-            text = self._words("geometry")[1]
+            text = self.tr("Add to the geometry")
             self._menus.submenu(menu, text, "geometry").addActions(self._geometry.actions())
         place = (str(path[0]), "*") if len(path) == 2 else tuple(map(str, path))
         for block in _CHILDREN.get(place, ()):
@@ -568,7 +565,10 @@ class ModelPanel(QWidget):
 
     def _context(self, place: QPoint) -> None:
         index = self._tree.indexAt(place)
-        if index.isValid():
+        if index.isValid() and self._tree.selectionModel().isSelected(index):  # of several, maybe
+            flag = QItemSelectionModel.SelectionFlag.NoUpdate
+            self._tree.selectionModel().setCurrentIndex(index, flag)
+        elif index.isValid():
             self._tree.setCurrentIndex(index)
         menu = QMenu(self)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)

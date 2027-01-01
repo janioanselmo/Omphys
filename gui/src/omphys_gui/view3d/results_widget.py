@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QElapsedTimer, QEvent, QObject, QSignalBlocker, Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence
+from PySide6.QtGui import QKeySequence, QResizeEvent
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -44,9 +44,11 @@ from omphys_gui.model.results import (
     ResultsError,
     RunResults,
     TypeTitles,
+    bytes_of,
     open_results,
 )
 from omphys_gui.model.shown_units import SI, Measured, Scale, ShownUnits, by_size
+from omphys_gui.model.transforms import dimension
 from omphys_gui.model.units import Offer, unit_sign
 from omphys_gui.model.video import SWING_PICTURES, VideoOutcome, view_angle
 from omphys_gui.model.views import SPEED, Instant
@@ -59,9 +61,13 @@ from omphys_gui.qt.tool_groups import ToolGroups
 from omphys_gui.qt.unit_settings import choose_unit, chosen_units
 from omphys_gui.qt.video import VideoDialog, VideoRow
 from omphys_gui.qt.workers import LatestTask
-from omphys_gui.view3d.bar import LONG, end_texts
+from omphys_gui.view3d.bar import LONG
 from omphys_gui.view3d.canvas import Canvas
+from omphys_gui.view3d.compare_view import Comparison
+from omphys_gui.view3d.ends import Ends, find_ends
 from omphys_gui.view3d.framing import Framing
+from omphys_gui.view3d.named import NamedNodes, named_nodes
+from omphys_gui.view3d.reading import probe_place
 from omphys_gui.view3d.reading_row import Readings
 from omphys_gui.view3d.results import (
     BAR_BOTTOM,
@@ -75,6 +81,7 @@ from omphys_gui.view3d.results import (
     Section,
     SectionKind,
     automatic_scale,
+    cut_of,
     find_marks,
     load_deformable,
     load_frame,
@@ -84,6 +91,7 @@ from omphys_gui.view3d.results import (
     values,
 )
 from omphys_gui.view3d.results_pages import LinePage, LineRequest, ProbePage, QuantityPage
+from omphys_gui.view3d.summary import bar_text, steps_text, summary_text
 
 MEMORY_KEPT_KIB = 512 * 1024
 """Frames kept in memory, so an animation and going back and forth do not read them again."""
@@ -104,6 +112,10 @@ CLICK_PX = 4
 
 END_ROOM = 60
 """Of the number beside each end of the colour bar, in points."""
+
+READ_AT_ONCE = 20_000_000
+"""Bytes of all the steps of a field that are read without being asked for, to say when it is
+highest: a few seconds of a thread, as the files are text."""
 
 EQUAL_VALUES = 10
 """How many equal values are drawn, until another number is written."""
@@ -178,8 +190,17 @@ class RangeScan(QObject):
         """The number of the latest request."""
         return self._task.number
 
-    def start(self, field: ResultField, known: Mapping[Path, Any]) -> None:
-        """Read a field's frames, except those in ``known``."""
+    def start(
+        self,
+        field: ResultField,
+        known: Mapping[Path, Any],
+        sides: Mapping[str, tuple[str, ...]],
+        named: NamedNodes | None,
+    ) -> None:
+        """Read a field's frames, except those in ``known``.
+
+        ``sides`` and ``named`` say where its boundaries and regions are.
+        """
         self.stop()
         stop = self._stop = threading.Event()
         number = self._task.number + 1  # the one request() gives
@@ -193,7 +214,7 @@ class RangeScan(QObject):
                 return False
             return True
 
-        self._task.request(lambda: scan_range(field, known, seen))
+        self._task.request(lambda: scan_range(field, known, seen, sides, named))
 
     def stop(self) -> None:
         """Give the reading up, after the frame it is at."""
@@ -270,6 +291,8 @@ class ResultsView(QWidget):
         self._scan.progress.connect(self._scanned)
         self._scan.finished.connect(self._range_found)
         self._scanning = ""
+        self._ends: tuple[Any, tuple[object, ...], Ends | None] | None = None
+        """The mesh and the way of seeing it that the ends were last found for, and them."""
         self._cache: OrderedDict[Path, Any] = OrderedDict()
         self._finder = LatestTask("omphys-marks", self)
         self._finder.finished.connect(self._marks_found)
@@ -408,7 +431,6 @@ class ResultsView(QWidget):
             (self.video_button, self.tr("Save a picture or a video")),
             (self.report_button, self.tr("Write a report of these results")),
             (self.check_button, self.tr("Check the mesh of these results")),
-            (self.play_button, self.tr("Play the steps, or the oscillation of the mode")),
             (self.time_slider, self.tr("Step shown, as a slider")),
             (self.speed_box, self.tr("Speed of the animation")),
             (self.fixed_box, self.tr("Same colours at all steps")),
@@ -428,6 +450,7 @@ class ResultsView(QWidget):
             (self.auto_button, self.tr("Automatic scale of the displacement")),
         ):
             widget.setAccessibleName(name)
+        self._name_play(False)
 
         self.canvas = Canvas(
             self,
@@ -442,6 +465,9 @@ class ResultsView(QWidget):
         self.framing = Framing(self.canvas, self._frame, self)
         """The button that shows the whole, the axes and the scale."""
         self.framing.moved.connect(self.changed.emit)
+        self.comparison = Comparison(self)
+        """The run before, beside the one shown."""
+        self.comparison.changed.connect(self._compared)
         self.line_page = LinePage(self)
         self.line_page.done.connect(self._shown)
         self.probe_page = ProbePage(self)
@@ -471,7 +497,11 @@ class ResultsView(QWidget):
         self.status = QLabel(self.tr("No results yet."), self)
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
-        self.status.setAccessibleName(self.tr("Values of the field shown"))
+        # No accessible name: it would be read in the place of the text.
+        self.status.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
 
         first = QHBoxLayout()
         first.addWidget(self.open_button)
@@ -492,7 +522,10 @@ class ResultsView(QWidget):
         layout.addWidget(self.report_row)
         layout.addWidget(self.notice)
         layout.addWidget(self.pages, 1)
-        layout.addWidget(self.readings.text)
+        said = QHBoxLayout()
+        said.addWidget(self.readings.text, 1)
+        said.addWidget(self.readings.keep_button, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(said)
         layout.addWidget(self.status)
         self.nothing = NoResults(self)
         self.nothing.run_requested.connect(self.run_requested)
@@ -576,6 +609,7 @@ class ResultsView(QWidget):
             self.count_box,
             self.readings.extremes_box,
             self.readings.point_edit,
+            self.readings.keep_button,
             self.play_button,
             self.time_slider,
             self.speed_box,
@@ -620,7 +654,9 @@ class ResultsView(QWidget):
                 LINES: _names(self.arrows_box, self.streamlines_box, self.equal_box)
                 if picture and (field.vector or solid)
                 else None,
-                READ: ", ".join(
+                READ: None
+                if self.comparison.on
+                else ", ".join(
                     filter(
                         None,
                         (
@@ -630,7 +666,7 @@ class ResultsView(QWidget):
                     )
                 ),
                 ANIMATION: (self.tr("Play") if self.playing else _names(self.fixed_box))
-                if len(field.frames) > 1 or (field.modes and moves)
+                if self.plays(field) and not self.comparison.on
                 else None,
             }
         )
@@ -784,12 +820,15 @@ class ResultsView(QWidget):
     def _forget(self) -> None:
         self.play_button.setChecked(False)
         self.results = None
+        self.comparison.leave()
         self.mesh = None
         self.busy = False
         self._loader.drop()  # a frame still being read is no longer wanted
         self._find_nothing()
         self._found = None
         self._stop_scan()
+        self._ends = None
+        self.status.setMinimumHeight(0)
         with QSignalBlocker(self.fixed_box):
             self.fixed_box.setChecked(False)
         self.ranges.clear()
@@ -827,6 +866,7 @@ class ResultsView(QWidget):
         self.line_page.shutdown()
         self.probe_page.shutdown()
         self.framing.close()
+        self.comparison.shut()
         self.canvas.shut()
         self.scene = None
 
@@ -839,6 +879,7 @@ class ResultsView(QWidget):
         self.field_box.setToolTip(str(tip or ""))
         self.play_button.setChecked(False)
         self._stop_scan()
+        self.status.setMinimumHeight(0)
         self._list_frames()
         self._frame_chosen()
         self._want_range()
@@ -894,7 +935,7 @@ class ResultsView(QWidget):
             if field.vector:
                 self.component_box.addItem(self.tr("magnitude"), None)
                 for index in range(min(field.components, 3)):
-                    self.component_box.addItem("xyz"[index], index)
+                    self.component_box.addItem(field.axes[index], index)
         with QSignalBlocker(self.time_slider):
             self.time_slider.setRange(0, len(field.frames) - 1)
 
@@ -987,7 +1028,7 @@ class ResultsView(QWidget):
         self.play_button.setChecked(False)
         self._loader.drop()
         self._find_nothing()
-        self._found = None
+        self._found = self._ends = None
         self._stop_scan()
         self.mesh, self.busy = None, False
         for box in (self.field_box, self.frame_box, self.component_box):
@@ -1052,6 +1093,8 @@ class ResultsView(QWidget):
         self.mesh = loaded.mesh
         if self._found is not None and self._found[0].mesh is not self.mesh:
             self._found = None  # so as not to keep that mesh in memory
+        if self._ends is not None and self._ends[0] is not self.mesh:
+            self._ends = None
         if self.mesh is not None:
             self._cache[frame.file] = self.mesh
             self._cache.move_to_end(frame.file)
@@ -1088,10 +1131,12 @@ class ResultsView(QWidget):
         if shown:
             bounds = self.mesh.bounds
             axes = max((a + 1 for a in range(3) if bounds[2 * a] < bounds[2 * a + 1]), default=0)
-        if self.axis_box.count() != axes and not self.busy:  # else the one chosen is lost
+        names = list(field.axes[:axes]) if field is not None else []
+        listed = [self.axis_box.itemText(i) for i in range(self.axis_box.count())]
+        if listed != names and not self.busy:  # else the one chosen is lost
             with QSignalBlocker(self.axis_box):
                 self.axis_box.clear()
-                self.axis_box.addItems(list("xyz"[:axes]))
+                self.axis_box.addItems(names)
         if axes and self._axis_asked is not None:
             with QSignalBlocker(self.axis_box):
                 self.axis_box.setCurrentIndex(min(self._axis_asked, axes - 1))
@@ -1151,8 +1196,17 @@ class ResultsView(QWidget):
         self._frame_chosen()
 
     # ------------------------------------------------------------------ animation
-    def _play_toggled(self, on: bool) -> None:
+    def _name_play(self, on: bool) -> None:
+        """Name the button by what it does next, on the screen and to a screen reader."""
         self.play_button.setText(self.tr("Pause") if on else self.tr("Play"))
+        self.play_button.setAccessibleName(
+            self.tr("Pause the steps, or the oscillation of the mode")
+            if on
+            else self.tr("Play the steps, or the oscillation of the mode")
+        )
+
+    def _play_toggled(self, on: bool) -> None:
+        self._name_play(on)
         field = self.field
         if field is None:
             return
@@ -1274,23 +1328,36 @@ class ResultsView(QWidget):
     def _fixed_toggled(self, on: bool) -> None:
         if on:
             self._want_range()
-        else:
+        elif self.field is None or not self._few_bytes(self.field):
             self._stop_scan()
         self._redraw()
 
     def _want_range(self) -> None:
-        """Start finding the range over all the instants, if it is asked for and not known."""
+        """Start finding the range over all the instants, if it is not known.
+
+        Only if it is asked for, or if there is little to read.
+        """
         field = self.field
         if (
             field is None
-            or not self.fixed_box.isChecked()
+            or self.results is None
             or not _has_instants(field)
             or field.stem in self.ranges
             or self._scanning == field.stem
+            or not (self.fixed_box.isChecked() or self._few_bytes(field))
         ):
             return
         self._scanning = field.stem
-        self._scan.start(field, dict(self._cache))
+        self._scan.start(
+            field,
+            dict(self._cache),
+            self.results.plain_sides(field),
+            named_nodes(self.results),
+        )
+
+    @staticmethod
+    def _few_bytes(field: ResultField) -> bool:
+        return _has_instants(field) and bytes_of(field) <= READ_AT_ONCE
 
     def _stop_scan(self) -> None:
         self._scanning = ""
@@ -1300,11 +1367,12 @@ class ResultsView(QWidget):
         field = self.field
         if number != self._scan.number or field is None:
             return
-        self._tell(
-            self.tr("Reading all the steps for their range: {0} of {1}...").format(
-                count, len(field.frames)
+        if self.fixed_box.isChecked():  # else nobody waits for it
+            self._tell(
+                self.tr("Reading all the steps for their range: {0} of {1}...").format(
+                    count, len(field.frames)
+                )
             )
-        )
         if (
             mesh is not None
             and frame.file not in self._cache
@@ -1319,10 +1387,16 @@ class ResultsView(QWidget):
         self._scanning = ""
         if isinstance(answer, FieldRange):
             self.ranges[field.stem] = answer
+            if not self.fixed_box.isChecked():
+                if self.mesh is not None and self.frame is not None and not self.finding:
+                    self._say_values(field, self.frame, self.display)
+                return
             self._redraw()
             if answer.problems:
                 self._tell(self.tr("Left out: {0}").format("; ".join(answer.problems)))
             return
+        if not self.fixed_box.isChecked():
+            return  # the text says that only the step shown was read
         self.play_button.setChecked(False)
         with QSignalBlocker(self.fixed_box):
             self.fixed_box.setChecked(False)
@@ -1426,7 +1500,7 @@ class ResultsView(QWidget):
             plotter = self.canvas.open()
             if plotter is None:
                 self._read_values()
-                return True
+                return not self.comparison.on or self.comparison.told(display)
             self.scene = ResultsScene(plotter, max(letter_scale(self), 1.0))
             if plotter.iren is not None:  # none in a plotter without a window
                 plotter.iren.add_observer("EndInteractionEvent", lambda *_: self.changed.emit())
@@ -1436,12 +1510,22 @@ class ResultsView(QWidget):
         if self.playing and field.modes:
             # They do not move with the shape.
             display = replace(display, arrows=False, streamlines=False, equal_values=0)
-        marks = self._marks(field, display)
+        pair = self.comparison.ready(display) if self.comparison.on else None
+        if self.comparison.on and pair is None:
+            return False
+        marks = self._marks(field, display) if pair is None else Marks()
         if marks is None:
             return False
         body = display.section.kind if display.section.kind in ("mirror", "turn") else ""
         if body != self._body:  # another shape: the point of view of the last would miss it
             self._body, self._camera_set = body, False
+        if pair is not None:
+            self.comparison.open(pair)
+            self._draw_axes()
+            self.comparison.draw(pair, keep_camera=self._camera_set, camera=self._camera_asked)
+            self.comparison.tell(pair)
+            self._camera_set, self._camera_asked = True, None
+            return True
         self._draw_axes()
         self.scene.show(
             self.mesh,
@@ -1466,8 +1550,44 @@ class ResultsView(QWidget):
             names = ("r", "z")
         self.framing.up = 1 if turned else 2  # the axis that it turns about is drawn upwards
         turns = turned or not flat
-        self.framing.show(self.scene.plotter, names, self.scene.paint, turns=turns)
-        self.framing.compass.taken = LONG + 2 * END_ROOM, BAR_HEIGHT + BAR_BOTTOM
+        plotter = self.comparison.corner if self.comparison.on else self.scene.plotter
+        self.framing.show(plotter, names, self.scene.paint, turns=turns)
+        under = (
+            (0.0, 0.0) if self.comparison.on else (LONG + 2 * END_ROOM, BAR_HEIGHT + BAR_BOTTOM)
+        )
+        self.framing.compass.taken = under
+
+    # ------------------------------------------------------------------ the run before
+    def _compared(self, on: bool) -> None:
+        """Pass to the two runs or back to the latest: what is only of one goes and comes back."""
+        self.play_button.setChecked(False)
+        for button in (
+            self.save_view_button,
+            self.report_button,
+            self.check_button,
+            self.video_button,
+        ):
+            button.setVisible(not on)
+        if self.results is None:
+            return
+        if on:
+            self.readings.forget()  # what was read is of one of the two; the place is kept
+            self.show_page(self.canvas)
+        if self.scene is not None and self.scene.camera_moved() is None:
+            self._camera_set = False  # as from the start, with room for what is seen now
+        self.status.setMinimumHeight(0)
+        self._offer_groups()
+        if not self.busy:  # else the frame does it once read
+            self._redraw()
+
+    def draw_again(self) -> None:
+        """Draw what was being made ready."""
+        if not self.busy:
+            self._redraw()
+
+    def say_problem(self, text: str) -> None:
+        """Say under the picture what went wrong."""
+        self._tell(text)
 
     def _frame(self) -> None:
         if self.scene is not None:
@@ -1484,6 +1604,9 @@ class ResultsView(QWidget):
         field = self.field
         if field is None or self.mesh is None or self.results is None:
             return ()
+        if self.comparison.on:  # it would be of one of the two
+            self.readings.forget()
+            return ()
         pins = self.readings.refresh(self.mesh, field, self.display, self.results.manifest)
         self._offer_groups()  # the place is written by now
         return () if self._swinging else pins
@@ -1497,11 +1620,20 @@ class ResultsView(QWidget):
 
     def read_at(self, x: float, y: float) -> None:
         """Read the value under a point of the picture (VTK's display coordinates)."""
-        if self.scene is None or self.busy or self.mesh is None or self._swinging:
+        off = self._swinging or self.comparison.on
+        if self.scene is None or self.busy or self.mesh is None or off:
             return
         spot = self.scene.spot_at(x, y)
         if spot is not None:
             self.readings.take(spot)
+
+    def probe_place(self) -> tuple[str, ...]:
+        """Return the place read as the ``point`` of a probe; empty if none is read."""
+        reading = self.readings.reading
+        if reading is None or self.mesh is None or self.results is None:
+            return ()
+        space = self.results.space
+        return probe_place(self.mesh, reading.spot, dimension(space) if space else 0)
 
     def _pressed(self, *_args: Any) -> None:
         x, y = self.canvas.plotter.iren.get_event_position()
@@ -1514,13 +1646,20 @@ class ResultsView(QWidget):
             self.read_at(x, y)
 
     def _say_values(self, field: ResultField, frame: Frame, display: Display) -> None:
-        """Write the range shown and the manifest's, so the numbers need no picture."""
+        """Say how high and how low the field is, and where, so that it needs no picture.
+
+        The tip has the range, with more digits, and the manifest's.
+        """
+        import numpy as np
+
         assert self.results is not None
         colours = values(self.mesh, field, display.component)
         shown = display.shown
         sign = unit_sign(shown.label(field.unit))
         unit = f" {sign}" if sign else ""
-        low, high = shown.value(float(colours.min())), shown.value(float(colours.max()))
+        known = colours[np.isfinite(colours)]
+        ends = (float(known.min()), float(known.max())) if len(known) else (math.nan, math.nan)
+        low, high = map(shown.value, ends)
         text = self.tr("{0}, {1}: {2}, {3:.6g} to {4:.6g}{5}").format(
             self.results.model,
             frame.label,
@@ -1540,7 +1679,7 @@ class ResultsView(QWidget):
         spacing = ""
         if display.equal_values:
             ends = value_range(self.mesh, field, display)
-            spacing = self.tr(". One equal value every {0:.4g}{1}").format(
+            spacing = " " + self.tr("One equal value every {0:.4g}{1}.").format(
                 (ends[1] - ends[0]) / (display.equal_values + 1), unit
             )
         if not display.section.plane:
@@ -1550,16 +1689,64 @@ class ResultsView(QWidget):
             sides = self.mesh.bounds[2 * axis], self.mesh.bounds[2 * axis + 1]
             length = by_size("m", max(map(abs, sides)))
             where = length.value(plane_position(self.mesh, display.section))
-            self.position_label.setText(f"{'xyz'[axis]} = {where:.4g} {unit_sign(length.unit)}")
-        texts = end_texts(low, high) if high > low else (f"{low:.4g}",) * 2
-        said = self.tr("Lowest {0}{2} \N{MIDDLE DOT} Highest {1}{2}").format(*texts, unit)
-        self._tell(said + spacing, text)
+            self.position_label.setText(
+                f"{field.axes[axis]} = {where:.4g} {unit_sign(length.unit)}"
+            )
+        said = self._summary(field, frame, display) + spacing
+        self._tell(*self.comparison.words(said, text))
+        # A step with less to say leaves the picture its size, or it would jump as they play.
+        room = self.status.heightForWidth(self.status.width())
+        self.status.setMinimumHeight(max(self.status.minimumHeight(), room))
+
+    def _summary(self, field: ResultField, frame: Frame, display: Display) -> str:
+        """Return what the result says in words: of what is seen, and of all the steps."""
+        picture = self.pages.currentWidget() is self.canvas
+        cut = picture and display.section.plane
+        part = self.tr("in the part shown") if cut else ""
+        if not picture:  # the page shows a line or some places: not to be taken for them
+            part = self.tr("in the whole geometry")
+        bounds, shown = self.mesh.bounds, display.shown
+        ends = self._ends_of(field, display.component, display.section if cut else None)
+        said = summary_text(field, display.component, frame, ends, shown, bounds, part=part)
+        if cut and ends is not None:
+            low, high = value_range(self.mesh, field, replace(display, shown=SI))
+            told = bar_text(field, ends, (low, high), shown, steps=display.span is not None)
+            return f"{said} {told}".rstrip()
+        if cut or not _has_instants(field):
+            return said
+        known = self.ranges.get(field.stem)
+        return f"{said}\n{steps_text(field, display.component, known, shown, bounds)}"
+
+    def _ends_of(
+        self, field: ResultField, component: int | None, cut: Section | None
+    ) -> Ends | None:
+        """Return the ends of the frame, or of what a plane leaves of it, found once."""
+        assert self.results is not None
+        seen = (field.stem, component, cut)
+        if self._ends is None or self._ends[0] is not self.mesh or self._ends[1] != seen:
+            found = find_ends(
+                self.mesh if cut is None else cut_of(self.mesh, cut),
+                field.name,
+                component,
+                sides=self.results.plain_sides(field),
+                named=named_nodes(self.results),
+                bounds=None if cut is None else self.mesh.bounds,
+                size_only=field.modes,
+            )
+            self._ends = self.mesh, seen, found
+        return self._ends[2]
 
     def _tell(self, text: str, detail: str = "") -> None:
         """Write the line under the picture, and what else there is to know in its tip."""
         self.status.setText(text)
         self.status.setToolTip(detail)
         self.status.setAccessibleDescription(detail)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802 (Qt's name)
+        """Give the text under the picture the room that it needs at the new width."""
+        self.status.setMinimumHeight(0)
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self, self.comparison.arrange)  # the figures have their size then
 
 
 def _names(*boxes: QCheckBox) -> str:

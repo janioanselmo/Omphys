@@ -5,6 +5,7 @@ tests in ``modules/heat`` drive it with the FEniCSx backend.
 """
 
 import math
+from collections.abc import Callable
 
 import pytest
 
@@ -22,8 +23,10 @@ from omphys.domain.study.adaptive import (
     INITIAL_FRACTION,
     MIN_FRACTION,
     MIN_ROUNDED,
+    REFUSED,
     SAFETY,
     SHRINK,
+    WATCHED,
 )
 
 
@@ -307,6 +310,69 @@ def test_it_says_where_the_limit_comes_from() -> None:
 
 
 # ----------------------------------------------------------------- statistics
+
+
+def _march(
+    limit: Callable[[float], float],
+    duration: float = 100.0,
+    attempts: int = 1000,
+    first: str = "1 us",
+    failure: bool = True,
+) -> tuple[list[str], StepController]:
+    """March where a step longer than ``limit(now)`` is refused, and return what is said of it."""
+    c = controller(interval=duration, duration=duration, initial_step=first, min_step="1e-30 s")
+    now, said = 0.0, []
+    for _ in range(attempts):
+        if now >= duration:
+            break
+        new = c.propose(now, duration)
+        message = c.dragging()
+        if message is not None:
+            said.append(message)
+        taken = new - now
+        if taken <= limit(now):
+            assert c.judge(taken, 1e-9, order=1)
+            now = new
+        elif failure:
+            c.fail(taken)
+        else:
+            c.judge(taken, 1.0, order=1)
+    return said, c
+
+
+@pytest.mark.parametrize("failure", [True, False], ids=["failed", "rejected"])
+def test_a_run_that_hardly_moves_says_so(failure: bool) -> None:
+    said, _ = _march(lambda now: 1e-6, failure=failure)
+    assert len(said) == 1000 - WATCHED
+    assert said[0].startswith("the adaptive time step hardly moves at t = ")
+    counted = "0 were rejected" not in said[0], " and 0 failed" not in said[0]
+    assert counted == (not failure, failure)
+    assert "more attempts. The run goes on. " in said[0]
+
+
+def test_a_small_step_alone_says_nothing() -> None:
+    """Steps of 1e-7 s in a span of 1e11 s, as in Robertson's problem, that are accepted."""
+    c = controller(duration=1e11, interval=1e11, initial_step="1e-7 s", min_step="1e-30 s")
+    now = 0.0
+    for _ in range(3 * WATCHED):
+        new = c.propose(now, 1e11)
+        assert c.dragging() is None
+        assert c.judge(new - now, 0.7e-3, order=1)
+        now = new
+    assert now < 1.0
+
+
+def test_jumps_say_nothing() -> None:
+    """Only a step of 1e-9 s crosses each whole second; the steps after it grow again."""
+    said, c = _march(lambda now: max(1.0 - now % 1, 1e-9), attempts=10**5, failure=False)
+    assert c.statistics.rejected > 100
+    assert said == []
+
+
+def test_refused_steps_that_move_say_nothing() -> None:
+    said, c = _march(lambda now: 0.1, attempts=10**5)
+    assert c.statistics.failed > REFUSED * (c.statistics.failed + c.statistics.accepted)
+    assert said == []
 
 
 def test_statistics_add() -> None:

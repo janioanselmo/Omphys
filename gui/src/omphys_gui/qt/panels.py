@@ -459,7 +459,6 @@ class SettingsPanel(QWidget):
         self.scroll_area.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # its fields take the keyboard
         self.scroll_area.setVisible(False)
         self.form: QWidget | None = None
-        self.builder: QWidget | None = None
         layout = QVBoxLayout(self)
         layout.addWidget(self.title)
         layout.addWidget(self.detail)
@@ -467,14 +466,6 @@ class SettingsPanel(QWidget):
         layout.addWidget(self.scroll_area, 1)
         layout.addStretch()  # keeps the text at the top where neither is shown
         self.setAccessibleName(self.tr("Settings"))
-
-    def add_builder(self, builder: QWidget) -> None:
-        """Put the panel that builds the geometry above the form, hidden until it is needed."""
-        self.builder = builder
-        builder.setVisible(False)
-        layout = self.layout()
-        assert isinstance(layout, QVBoxLayout)
-        layout.insertWidget(1, builder)
 
     def keep_in_sight(self, widget: QWidget) -> None:
         """Give a field of a form just built the keyboard, scrolling to it."""
@@ -766,13 +757,19 @@ class BesideDelegate(RowDelegate):
         beside, missing = index.data(BESIDE_ROLE), index.data(MISSING_ROLE)
         if not beside and not missing:
             return
-        margin = option.widget.style().pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin) + 1
+        style = option.widget.style()
+        margin = style.pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin) + 1
+        tick = (
+            0
+            if index.data(Qt.ItemDataRole.CheckStateRole) is None
+            else style.pixelMetric(QStyle.PixelMetric.PM_IndicatorWidth) + 2 * margin
+        )
         icon = (
             0
             if index.data(Qt.ItemDataRole.DecorationRole) is None
             else (option.decorationSize.width() + 2 * margin)
         )
-        start = margin + icon + self._width(option, index.data()) + self.GAP
+        start = margin + tick + icon + self._width(option, index.data()) + self.GAP
         place = option.rect.adjusted(start, 0, -margin, 0)
         if place.width() <= 0:
             return

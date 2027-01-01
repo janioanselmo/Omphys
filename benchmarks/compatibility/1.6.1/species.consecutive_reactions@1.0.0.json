@@ -1,0 +1,58 @@
+{
+ "model": {
+  "path": "examples/species/consecutive_reactions/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.1",
+  "key": "925ec50eff62c21f"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 100,
+  "vertices": 101
+ },
+ "run": {
+  "unknowns": 402,
+  "newton_iterations": 2,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   21.0,
+   5.1
+  ],
+  "same_mesh": true
+ },
+ "numbers": {
+  "field.steady.1.a.c_a [min]": [0.531604457782, "mol/m**3"],
+  "field.steady.1.a.c_a [max]": [2.0, "mol/m**3"],
+  "field.steady.1.b.c_b [min]": [0.0, "mol/m**3"],
+  "field.steady.1.b.c_b [max]": [1.54636721769, "mol/m**3"],
+  "boundary.steady.1.a.molar_flow [surface]": [-3.85611032067e-06, "mol/(m^2*s)"],
+  "boundary.steady.1.a.molar_flow [centre]": [0.0, "mol/(m^2*s)"],
+  "boundary.steady.1.b.molar_flow [surface]": [2.686753002e-06, "mol/(m^2*s)"],
+  "boundary.steady.1.b.molar_flow [centre]": [0.0, "mol/(m^2*s)"],
+  "probe.steady.1.a.c_a [across, min]": [0.531604457782, "mol/m**3"],
+  "probe.steady.1.a.c_a [across, max]": [2.0, "mol/m**3"],
+  "probe.steady.1.b.c_b [across, min]": [2.93886875015e-18, "mol/m**3"],
+  "probe.steady.1.b.c_b [across, max]": [1.54636721769, "mol/m**3"],
+  "history.steady_a.c_a [across, min]": [0.531604457782, "mol/m**3"],
+  "history.steady_a.c_a [across, max]": [2.0, "mol/m**3"],
+  "history.steady_a.c_a [across, mean]": [1.0403830859, "mol/m**3"],
+  "history.steady_a.c_a.rows [across]": [5.0, "1"],
+  "history.steady_b.c_b [across, min]": [2.93886875015e-18, "mol/m**3"],
+  "history.steady_b.c_b [across, max]": [1.54636721769, "mol/m**3"],
+  "history.steady_b.c_b [across, mean]": [1.0679121809, "mol/m**3"],
+  "history.steady_b.c_b.rows [across]": [5.0, "1"]
+ }
+}

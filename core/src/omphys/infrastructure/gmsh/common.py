@@ -24,9 +24,10 @@ from typing import Any
 from omphys.application.ports.documents import Location
 from omphys.application.ports.preview import FaceSides
 from omphys.application.ports.simulation import MeshedGeometry, SimulationError
+from omphys.application.use_cases.geometry_extent import Extent
 from omphys.domain.geometry import CellShape
 from omphys.domain.model import SimulationModel
-from omphys.infrastructure.engine import engine_missing
+from omphys.infrastructure.engine import engine_missing, start_engine
 from omphys.infrastructure.gmsh.curved import curved_sides, raise_order
 from omphys.infrastructure.gmsh.estimate import tell_cells
 from omphys.infrastructure.gmsh.following import curved_shape
@@ -81,6 +82,8 @@ class GmshPlan:
     unused : Mapping of str to callable, optional
         ``add(gmsh)`` of each shape that no region uses, by name: adds it to the current
         model and returns its entities. ``build`` leaves them out; the preview shows them.
+    extent : Extent, optional
+        Where the geometry lies, when it is known without building it.
     """
 
     dimension: int
@@ -90,6 +93,7 @@ class GmshPlan:
     ready_made: bool = False
     faces: Callable[[Any], tuple[FaceSides, ...]] | None = None
     unused: Mapping[str, Callable[[Any], Any]] = field(default_factory=dict)
+    extent: Extent | None = None
 
 
 def build_mesh(gmsh: Any, plan: GmshPlan, model: SimulationModel) -> dict[str, Any]:
@@ -168,6 +172,8 @@ def mesh_plan(plan: GmshPlan, model: SimulationModel) -> MeshedGeometry:
     try:
         import gmsh
         from mpi4py import MPI
+
+        start_engine()
     except (ImportError, OSError) as error:  # OSError: the wheel misses a system library
         raise engine_missing(error) from error
 

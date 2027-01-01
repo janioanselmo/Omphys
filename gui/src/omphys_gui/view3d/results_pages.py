@@ -204,18 +204,19 @@ class LinePage(QWidget):
 
     def _list_lines(self, mesh: Any) -> None:
         """Offer the axes through the middle of the geometry and the run's line probes."""
+        assert self._results is not None
+        results = self._results
         lines: list[tuple[str, tuple[Point, Point, int] | None]] = []
         followed: dict[str, str] = {}
         for axis in range(3):
             if (ends := views.axis_ends(mesh.bounds, axis)) is not None:
-                text = self.tr("Along {0}, through the middle").format("xyz"[axis])
+                text = self.tr("Along {0}, through the middle").format(results.axes[axis])
                 followed[text] = "xyz"[axis]
                 lines.append((text, (*ends, LINE_POINTS)))
         # The longest one first: a beam is looked at along its axis.
         lines.sort(key=lambda line: -max(b - a for a, b in zip(*line[1][:2], strict=True)))  # type: ignore[index]
-        assert self._results is not None
         names = []
-        for entry in self._results.manifest.get("probes") or ():
+        for entry in results.manifest.get("probes") or ():
             if entry.get("kind") == "line" and entry.get("probe") not in names:
                 names.append(entry["probe"])
                 text = self.tr("Probe {0}").format(entry["probe"])

@@ -1,0 +1,54 @@
+{
+ "model": {
+  "path": "examples/bio/muscle_slab/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.1",
+  "key": "83d2070f0d9beca4"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "warnings": [
+  "warning: tissue.temperature 307.413 to 309.64 K in material bio/muscle (regions muscle) left the range thermal_conductivity is given for (310.15 K only); its value is used all the same",
+  "warning: tissue.temperature 307.413 to 309.64 K in material bio/muscle (regions muscle) left the range blood_perfusion_rate is given for (310.15 K only); its value is used all the same"
+ ],
+ "mesh": {
+  "cells": 60,
+  "vertices": 61
+ },
+ "run": {
+  "unknowns": 121,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   66.1,
+   22.7
+  ],
+  "same_mesh": true
+ },
+ "numbers": {
+  "field.steady.1.tissue.temperature [min]": [307.413203213, "K"],
+  "field.steady.1.tissue.temperature [max]": [309.640113529, "K"],
+  "boundary.steady.1.tissue.heat_flow [surface]": [92.6320321295, "W/m^2"],
+  "boundary.steady.1.tissue.heat_flow [deep]": [0.0, "W/m^2"],
+  "probe.steady.1.tissue.temperature [surface]": [307.413203213, "K"],
+  "probe.steady.1.tissue.temperature [depth_10mm]": [308.78549166, "K"],
+  "probe.steady.1.tissue.temperature [deep]": [309.640113529, "K"],
+  "probe.steady.1.tissue.temperature [across, min]": [307.413203213, "K"],
+  "probe.steady.1.tissue.temperature [across, max]": [309.640113529, "K"],
+  "history.steady_tissue.temperature [across, min]": [307.413203213, "K"],
+  "history.steady_tissue.temperature [across, max]": [309.640113529, "K"],
+  "history.steady_tissue.temperature [across, mean]": [308.9558492, "K"],
+  "history.steady_tissue.temperature.rows [across]": [31.0, "1"]
+ }
+}

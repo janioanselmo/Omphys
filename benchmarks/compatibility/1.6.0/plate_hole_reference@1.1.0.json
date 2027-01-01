@@ -1,0 +1,65 @@
+{
+ "model": {
+  "path": "benchmarks/validation/plate_hole_reference/model.yaml",
+  "first": "v1.1.0",
+  "last": "v1.6.0",
+  "key": "69e8600a51349242"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 13316,
+  "vertices": 6815
+ },
+ "run": {
+  "unknowns": 53890,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   6.8
+  ]
+ },
+ "numbers": {
+  "field.main.1.solid.displacement [min]": [-6.8625386037e-06, "m"],
+  "field.main.1.solid.displacement [max]": [2e-05, "m"],
+  "field.main.1.solid.von_mises_stress [min]": [542931.031228, "Pa"],
+  "field.main.1.solid.von_mises_stress [max]": [82602914.4959, "Pa"],
+  "boundary.main.1.solid.reaction_force_x [symmetry_x]": [-712070.648796, "N/m"],
+  "boundary.main.1.solid.reaction_force_x [symmetry_y]": [0.0, "N/m"],
+  "boundary.main.1.solid.reaction_force_x [pulled]": [712070.648796, "N/m"],
+  "boundary.main.1.solid.reaction_force_x [hole]": [0.0, "N/m"],
+  "boundary.main.1.solid.reaction_force_y [symmetry_x]": [0.0, "N/m"],
+  "boundary.main.1.solid.reaction_force_y [symmetry_y]": [3.42497514794e-08, "N/m"],
+  "boundary.main.1.solid.reaction_force_y [pulled]": [0.0, "N/m"],
+  "boundary.main.1.solid.reaction_force_y [hole]": [0.0, "N/m"],
+  "probe.main.1.solid.displacement [hole_top, x]": [-4.64673607095e-19, "m"],
+  "probe.main.1.solid.displacement [hole_top, y]": [-4.77732218498e-06, "m"],
+  "probe.main.1.solid.displacement [hole_side, x]": [1.1586584296e-05, "m"],
+  "probe.main.1.solid.displacement [hole_side, y]": [6.79180056971e-24, "m"],
+  "probe.main.1.solid.displacement [ligament, x]": [-1.16678803678e-26, "m"],
+  "probe.main.1.solid.displacement [ligament, y]": [-5.87650760833e-06, "m"],
+  "probe.main.1.solid.displacement [near_hole, x]": [7.24816907565e-06, "m"],
+  "probe.main.1.solid.displacement [near_hole, y]": [-2.45101938263e-06, "m"],
+  "probe.main.1.solid.displacement [middle, x]": [1.16023752399e-05, "m"],
+  "probe.main.1.solid.displacement [middle, y]": [-1.29049708087e-06, "m"],
+  "probe.main.1.solid.displacement [free_corner, x]": [2e-05, "m"],
+  "probe.main.1.solid.displacement [free_corner, y]": [-2.77636164591e-06, "m"],
+  "probe.main.1.solid.von_mises_stress [hole_top]": [82467285.712, "Pa"],
+  "probe.main.1.solid.von_mises_stress [hole_side]": [30698213.8184, "Pa"],
+  "probe.main.1.solid.von_mises_stress [ligament]": [29144460.2969, "Pa"],
+  "probe.main.1.solid.von_mises_stress [near_hole]": [31548167.0244, "Pa"],
+  "probe.main.1.solid.von_mises_stress [middle]": [25888738.6929, "Pa"],
+  "probe.main.1.solid.von_mises_stress [free_corner]": [26846586.669, "Pa"]
+ }
+}

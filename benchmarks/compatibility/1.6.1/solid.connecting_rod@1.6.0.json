@@ -1,0 +1,49 @@
+{
+ "model": {
+  "path": "examples/solid/connecting_rod/model.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.1",
+  "key": "6821dab0fbaa6abf"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 4153,
+  "vertices": 1364
+ },
+ "run": {
+  "unknowns": 24300,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   46.6
+  ]
+ },
+ "numbers": {
+  "field.steady.1.solid.displacement [min]": [-1.05467678737e-05, "m"],
+  "field.steady.1.solid.displacement [max]": [4.98459597997e-05, "m"],
+  "field.steady.1.solid.von_mises_stress [min]": [2757.54290725, "Pa"],
+  "field.steady.1.solid.von_mises_stress [max]": [169504458.332, "Pa"],
+  "boundary.steady.1.solid.reaction_force_x [crank]": [-19999.536663, "N"],
+  "boundary.steady.1.solid.reaction_force_x [pin]": [19999.536663, "N"],
+  "boundary.steady.1.solid.reaction_force_y [crank]": [3.63275155617e-10, "N"],
+  "boundary.steady.1.solid.reaction_force_y [pin]": [0.0, "N"],
+  "boundary.steady.1.solid.reaction_force_z [crank]": [-5.39242206443e-10, "N"],
+  "boundary.steady.1.solid.reaction_force_z [pin]": [0.0, "N"],
+  "probe.steady.1.solid.displacement [mid_shank, x]": [1.43045701048e-05, "m"],
+  "probe.steady.1.solid.displacement [mid_shank, y]": [5.4471946076e-09, "m"],
+  "probe.steady.1.solid.displacement [mid_shank, z]": [2.45527467537e-09, "m"],
+  "probe.steady.1.solid.von_mises_stress [mid_shank]": [55552072.2706, "Pa"]
+ }
+}

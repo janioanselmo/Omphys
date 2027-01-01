@@ -163,6 +163,7 @@ def test_stationary_writes_a_pvd_next_to_the_xdmf_file(
     expected = (xdmf, xdmf.with_suffix(".h5"), xdmf.with_suffix(".bp"), *vtk)
     if report.result.info.get("notes"):  # dolfinx without ADIOS2: no .bp folder
         expected = (xdmf, xdmf.with_suffix(".h5"), *vtk)
+    expected += (out / "vtk_steady_names.npz",)
     assert report.result.files == expected
     assert all(f.exists() for f in report.result.files)
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
@@ -191,7 +192,7 @@ def test_transient_vtk_alone_has_the_xdmf_instants(
     assert report.result is not None
 
     vtk = _vtk_files(out, "main_heat", 4)
-    assert report.result.files == vtk  # no XDMF file
+    assert report.result.files == (*vtk, out / "vtk_transient_names.npz")  # no XDMF file
     assert not (out / "main_heat.xdmf").exists()
     assert all(f.is_file() for f in vtk)
 

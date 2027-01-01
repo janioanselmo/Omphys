@@ -6,11 +6,12 @@ comments, the order of the keys and the indentation the file already had (ADR 00
 answer 5: ``ruamel.yaml``). Saving a model nobody edited writes its text byte for byte.
 One known change on a rewrite: a flow list the file had folded over two lines is written on
 one line (same YAML). The comments after an anchor or an alias, which ruamel.yaml moves, are kept
-by :mod:`omphys_gui.model.anchor_comments`.
+by :mod:`omphys.interfaces.yaml_text`.
 """
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import io
 import re
@@ -25,7 +26,7 @@ from ruamel.yaml.error import YAMLError
 from ruamel.yaml.nodes import MappingNode, ScalarNode, SequenceNode
 from ruamel.yaml.tokens import CommentToken
 
-from omphys_gui.model import anchor_comments
+from omphys.interfaces import yaml_text
 from omphys_gui.model.language import tr
 from omphys_gui.model.safe_write import write_whole
 
@@ -59,6 +60,14 @@ _HEAD = re.compile(r"(?:[&!]\S*\s+)+")
 
 _COMMENT = re.compile(r"(?:^|\s)#")
 
+MERGE = "<<"
+"""The key that takes the entries of another map, written once with an anchor (``&name``)."""
+
+_MERGED = re.compile(r"(?:^|[\s{,])<<['\"]?\s*:")
+
+_COMMENT_PLACE = re.compile(r"line: (\d+), col: (\d+)")
+"""Of a comment, in an error of ``ruamel.yaml``, counted from 0."""
+
 _KEY_END = re.compile(r"(?:\s+[&!]\S+)*(?:\s+#.*)?\s*$")
 """What may come after the key of a block: an anchor, a tag, a comment."""
 
@@ -75,11 +84,14 @@ class SyntaxProblem:
         1-based line, when known.
     column : int or None
         1-based column, when known.
+    only_forms : bool
+        The text is right, and the check may pass: only the forms cannot take it.
     """
 
     message: str
     line: int | None = None
     column: int | None = None
+    only_forms: bool = False
 
 
 class DocumentError(Exception):
@@ -142,7 +154,7 @@ class ModelDocument:
         self._problem: SyntaxProblem | None = None
         self._style = _Style()
         self._bare = ""
-        self._notes: anchor_comments.Notes = {}
+        self._notes: yaml_text.Notes = {}
         self._anchors: frozenset[str] = frozenset()
         self.set_text(text)
 
@@ -200,14 +212,23 @@ class ModelDocument:
         Raises
         ------
         DocumentError
-            If the document has no file and no ``path`` is given.
+            If the document has no file and no ``path`` is given, or a file cannot hold the text.
         OSError
             If the file cannot be written; it is as it was.
         """
         target = Path(path) if path is not None else self.path
         if target is None:
             raise DocumentError(tr("the model has no file yet: choose where to save it"))
-        write_whole(target, self._text.encode("utf-8"))
+        try:
+            content = self._text.encode("utf-8")
+        except UnicodeEncodeError as error:
+            line = self._text.count("\n", 0, error.start) + 1
+            raise DocumentError(
+                tr("line {0} has half of a character, which a file cannot have: remove it").format(
+                    line
+                )
+            ) from error
+        write_whole(target, content)
         self.path = target
         self._saved_text = self._text
         return target
@@ -265,7 +286,10 @@ class ModelDocument:
         if self._data is None or "#" not in self._text:
             return ()
         copied = ModelDocument(self._text)
-        copied._write()
+        try:
+            copied._write()
+        except DocumentError:
+            return ()  # an edit is refused, and moves nothing
         kept = {"".join(line.split()) for line in copied.text.splitlines()}
         return tuple(
             number
@@ -276,42 +300,40 @@ class ModelDocument:
     def set_text(self, text: str) -> None:
         """Replace the whole text (the YAML tab); a text that cannot be read is kept as is."""
         self._text = text
-        try:
-            notes, self._anchors = anchor_comments.take(text, _yaml())
-            self._bare, self._notes = text, {}
-            if notes:
-                data, style = self._set_notes(text, notes)
-            else:
-                data, style = _load(text)
-        except YAMLError as error:
+        found = read_yaml(text, self._take)
+        if isinstance(found, SyntaxProblem):
             self._data = None
-            self._problem = _syntax_problem(error)
+            self._problem = found
             return
-        self._data = data
-        self._style = style
+        self._data, self._style = found
         self._problem = None
 
-    def _set_notes(self, text: str, notes: anchor_comments.Notes) -> tuple[Any, _Style]:
+    def _take(self, text: str) -> tuple[Any, _Style]:
+        notes, self._anchors = yaml_text.take(text, _yaml())
+        self._bare, self._notes = text, {}
+        return self._set_notes(text, notes) if notes else _load(text)
+
+    def _set_notes(self, text: str, notes: yaml_text.Notes) -> tuple[Any, _Style]:
         """Set apart the comments that keep their place in a rewrite; return the data to edit.
 
         The others are left to ruamel.yaml.
         """
         kept = notes
         for _ in range(2):  # again when some are not kept
-            bare = anchor_comments.without(text, kept)
+            bare = yaml_text.without(text, kept)
             data, style = _load(bare)
             written = _dump(data, style, self._anchors)
             placed = {
                 row: place
                 for row, note in kept.items()
-                if (place := anchor_comments.follow(bare, written, {row: note}))
+                if (place := yaml_text.follow(bare, written, {row: note}))
             }
             if len(placed) == len(kept):
                 break
             kept = {row: kept[row] for row in placed}
         self._bare = written
         self._notes = {row: note for place in placed.values() for row, note in place.items()}
-        if _load(anchor_comments.put(written, self._notes))[0] != data:
+        if _load(yaml_text.put(written, self._notes))[0] != data:
             # Never seen; the text is worth more than the place of its comments.
             self._notes = {}
             return _load(text)
@@ -331,7 +353,10 @@ class ModelDocument:
         """Return the line (from 1) of the text where ``path`` is, or its deepest part there."""
         if not path or self._data is None:
             return None
-        node = _load(self._text)[0]  # an edit leaves the lines of the data out of date
+        found = read_yaml(self._text, _load)  # an edit leaves the lines of the data out of date
+        if isinstance(found, SyntaxProblem):
+            return None
+        node = found[0]
         line = None
         for key in path:
             inside = _child(node, key)
@@ -351,6 +376,7 @@ class ModelDocument:
             If the text cannot be read, the path is empty or goes through a value
             that is not a map or a list.
         """
+        filled = self._take_after_empty(path)
         parent, key = self._parent(path, create=True)
         if isinstance(parent, list):
             if not isinstance(key, int) or not -len(parent) <= key <= len(parent):
@@ -373,25 +399,48 @@ class ModelDocument:
                 blank = _split_comment(parent, key)
             parent[key] = value
             _give_trailing_lines(parent, key, blank)
+        if filled is not None:
+            _give_trailing_lines(*filled)
         self._write()
+
+    def _take_after_empty(self, path: KeyPath) -> tuple[Any, str | int, CommentToken] | None:
+        """Detach the lines after the ``{}`` or ``[]`` that a value goes into: they go after it."""
+        for depth in range(len(path) - 1, 0, -1):
+            node = self.value(path[:depth], _MISSING)
+            if node is _MISSING:
+                continue
+            if not isinstance(node, CommentedMap | CommentedSeq) or len(node) > 0:
+                return None
+            holder, key = self._parent(path[:depth], create=False)
+            lines = _split_comment(holder, key)
+            return None if lines is None else (holder, key, lines)
+        return None
 
     def remove(self, path: KeyPath) -> None:
         """Remove the value at ``path`` (nothing happens if there is none).
 
-        The blank lines and comments after its block stay, also when it is the last one there.
+        The comment at the end of its line goes with it; those above it and after it stay.
 
         Raises
         ------
         DocumentError
-            If the text cannot be read or the path is empty.
+            If the text cannot be read, the path is empty or the value is written in another
+            entry (``<<``).
         """
         if self.value(path, _MISSING) is _MISSING:
+            return
+        parent, key = self._parent(path, create=False)
+        self._check_own(parent, path)
+        if _block(parent) and ("#" in self._text or len(parent) == 1) and self._cut_lines(path):
+            holder = self.value(path[:-1])
+            if not holder and isinstance(holder, CommentedMap | CommentedSeq):
+                holder.fa.set_block_style()  # what comes in later goes in lines of its own
             return
         self._forget_notes(path)
         parent, key = self._parent(path, create=False)
         last = _block(parent) and len(parent) > 1 and key in (_last_key(parent), -1)
         after = _take_trailing_lines(parent) if last else None
-        del parent[key]
+        _delete(parent, key)
         if after is not None:
             _give_trailing_lines(parent, _last_key(parent), after)
         self._write()
@@ -402,7 +451,8 @@ class ModelDocument:
         Raises
         ------
         DocumentError
-            If there is nothing at ``path``, it is not in a map, or the name is taken.
+            If there is nothing at ``path``, it is not in a map, it is written in another entry
+            (``<<``), or the name is taken.
         """
         parent, place = self._entry(path)
         old = path[-1]
@@ -412,8 +462,12 @@ class ModelDocument:
             return
         if name in parent:
             raise DocumentError(tr("there is {0} already").format(_dotted((*path[:-1], name))))
+        self._check_own(parent, path)
+        if _merges(parent):  # ruamel.yaml would take the entry to another place
+            self.edit_scalars([ScalarEdit(path, lambda _: _key_text(name), key=True)])
+            return
         value, comment = parent[old], parent.ca.items.pop(old, None)
-        del parent[old]
+        _delete(parent, old)
         parent.insert(place, name, value)
         if comment is not None:
             parent.ca.items[name] = comment
@@ -476,8 +530,8 @@ class ModelDocument:
             return False
         order = list(range(len(keys)))
         order.insert(target, order.pop(place))
-        spans = self._spans(parent)
-        if spans:
+        spans = list(self._spans(parent).values())
+        if len(spans) == len(keys) and not _merges(parent):
             lines = self._text.splitlines(keepends=True)
             if not lines[-1].endswith("\n"):
                 lines[-1] += "\n"
@@ -506,21 +560,54 @@ class ModelDocument:
         DocumentError
             If there is nothing at ``path``.
         """
-        parent, place = self._entry(path)
-        spans = self._spans(parent)
-        lines = self._text.splitlines(keepends=True)
-        # A block cannot be empty: its key holds {} or [] then.
-        if len(spans) > 1 or (len(spans) == 1 and self._empty_block(lines, path)):
-            start, end = spans[place]
-            while lines[start].lstrip().startswith("#") or not lines[start].strip():
-                start += 1
-            if self._take_text("".join((*lines[:start], *lines[end:]))):
-                return
-            parent, _ = self._entry(path)  # an anchor went and left its alias
+        parent, _ = self._entry(path)
+        self._check_own(parent, path)
+        if self._cut_lines(path):
+            return
         self._forget_notes(path)
-        del parent[path[-1]]  # in flow style too
+        parent, key = self._parent(path, create=False)
+        _delete(parent, key)  # in flow style too
         self._write()
         self.set_text(self._text)
+
+    def _cut_lines(self, path: KeyPath) -> bool:
+        """Take the lines of an entry out of the text; say whether it could be done."""
+        parent, place = self._entry(path)
+        spans = self._spans(parent)
+        key = path[-1] if isinstance(parent, CommentedMap) else place
+        if key not in spans:
+            return False
+        start, end = spans[key]
+        lines = self._text.splitlines(keepends=True)
+        while lines[start].lstrip().startswith("#") or not lines[start].strip():
+            start += 1
+        if len(spans) == 1 and not self._empty_block(lines, path):
+            # A block cannot be empty, and no key holds this one: it is in a list, or the model.
+            column = _entry_column(lines[start], parent, key)
+            empty = "{}" if isinstance(parent, CommentedMap) else "[]"
+            lines[start:end] = [f"{lines[start][:column]}{empty}\n"]
+            start = end = start + 1
+        elif len(spans) > 1 and (dashes := _dashes(lines[start], parent, key)):
+            following = lines[end] if end < len(lines) else ""
+            if following[: len(dashes)].strip() or not following[len(dashes) :].strip(" #\n"):
+                return False
+            if following[len(dashes)] in " #":  # a comment comes first
+                lines[start:end] = [f"{dashes.rstrip()}\n"]
+            else:
+                lines[start : end + 1] = [dashes + following[len(dashes) :]]
+            start = end = start + 1
+        return self._take_text("".join((*lines[:start], *lines[end:])))
+
+    def _check_own(self, parent: Any, path: KeyPath) -> None:
+        """Refuse to change an entry that another map lends to this one."""
+        if _merges(parent) and path[-1] not in dict(parent.non_merged_items()):
+            lender = next((merged for merged in parent.merge if path[-1] in merged), None)
+            place = _path_of(self._data, lender)
+            raise DocumentError(
+                tr("{0} comes from {1}: change it there").format(
+                    _dotted(path), _dotted(place) if place else MERGE
+                )
+            )
 
     def _take_text(self, text: str) -> bool:
         """Replace the text if the new one can be read; say whether it did."""
@@ -558,26 +645,31 @@ class ModelDocument:
             return parent, key % len(parent)
         return parent, list(parent).index(key)
 
-    def _spans(self, node: Any) -> list[tuple[int, int]]:
-        """Return the lines of each entry of a block, comments above included; else nothing."""
+    def _spans(self, node: Any) -> dict[str | int, tuple[int, int]]:
+        """Return the lines of each entry of a block, comments above included; else nothing.
+
+        In the order of the text, with the ``<<`` of a map among its own keys.
+        """
         if not _block(node):
-            return []
+            return {}
         mapping = isinstance(node, CommentedMap)
-        keys = list(node) if mapping else range(len(node))
         lines = self._text.splitlines()
-        if not mapping:
-            heads = _dash_rows(lines, node)
-        elif any(key not in node.lc.data for key in keys):  # keys that come from a merge (<<)
-            return []
+        heads: dict[str | int, int]
+        if mapping:
+            heads = _key_rows(lines, node)
         else:
-            heads = [node.lc.key(key)[0] for key in keys]
-        if len(set(heads)) != len(keys):
-            return []
-        indent = len(lines[heads[0]]) - len(lines[heads[0]].lstrip(" "))
-        spans = []
-        start = heads[0]
-        for place, head in enumerate(heads):
-            stop = heads[place + 1] if place + 1 < len(heads) else len(lines)
+            heads = dict(enumerate(_dash_rows(lines, node)))
+            if len(heads) != len(node):
+                return {}
+        if not heads or len(set(heads.values())) != len(heads):
+            return {}
+        heads = dict(sorted(heads.items(), key=lambda head: head[1]))
+        rows = list(heads.values())
+        own = next(key for key in heads if key != MERGE)
+        indent = _entry_column(lines[heads[own]], node, own)
+        spans = {}
+        start = rows[0]
+        for key, head, stop in zip(heads, rows, (*rows[1:], len(lines)), strict=True):
             end = head + 1
             for number in range(head + 1, stop):
                 content = lines[number].lstrip(" ")
@@ -589,7 +681,7 @@ class ModelDocument:
                 ):
                     break
                 end = number + 1
-            spans.append((start, end))
+            spans[key] = (start, end)
             start = end
         return spans
 
@@ -619,19 +711,35 @@ class ModelDocument:
             return
         fresh = ModelDocument(self._bare)
         parent, place = fresh._entry(path)
-        spans = fresh._spans(parent)
-        if spans:
-            self._bare, self._notes = anchor_comments.cut_lines(
-                self._bare, self._notes, range(*spans[place])
-            )
+        span = fresh._spans(parent).get(path[-1] if isinstance(parent, CommentedMap) else place)
+        if span is not None:
+            self._bare, self._notes = yaml_text.cut_lines(self._bare, self._notes, range(*span))
 
     def _write(self) -> None:
-        text = _dump(self._data, self._style, self._anchors)
-        if self._notes:
-            notes = anchor_comments.follow(self._bare, text, self._notes)
-            self._bare, self._notes = text, notes
-            text = anchor_comments.put(text, notes)
+        """Write the text again from the data.
+
+        Raises
+        ------
+        DocumentError
+            If the text could not be read; the document is as it was.
+        """
+        failure: Exception | None = None
+        try:
+            text = _dump(self._data, self._style, self._anchors)
+            if self._notes:
+                notes = yaml_text.follow(self._bare, text, self._notes)
+                self._bare, self._notes = text, notes
+                text = yaml_text.put(text, notes)
+        except Exception as error:  # noqa: BLE001 (ruamel.yaml raises of every kind)
+            text, failure = "", error
+        if failure is not None or not yaml_text.readable(text):  # what is saved can be opened
+            self.set_text(self._text)
+            raise DocumentError(
+                tr("this change would leave a file that cannot be read: make it in the YAML tab")
+            ) from failure
         self._text = text
+        if _MERGED.search(text):  # a map does not see what changed in the one it repeats
+            self.set_text(text)
 
 
 _MISSING = object()
@@ -643,6 +751,69 @@ def _child(node: Any, key: str | int) -> Any:
     if isinstance(node, Sequence) and not isinstance(node, str) and isinstance(key, int):
         return node[key] if -len(node) <= key < len(node) else _MISSING
     return _MISSING
+
+
+def _merges(node: Any) -> bool:
+    """Whether a map takes entries from another (``<<``)."""
+    return isinstance(node, CommentedMap) and len(node.merge) > 0
+
+
+def _path_of(node: Any, wanted: Any, path: KeyPath = ()) -> KeyPath | None:
+    """Return where a map itself, not one equal to it, is first in the data."""
+    if node is wanted:
+        return path
+    entries: Iterable[tuple[Any, Any]] = ()
+    if isinstance(node, Mapping):
+        entries = node.items()
+    elif isinstance(node, list):
+        entries = enumerate(node)
+    found = (_path_of(value, wanted, (*path, key)) for key, value in entries)
+    return next((place for place in found if place is not None), None)
+
+
+def _delete(node: Any, key: str | int) -> None:
+    with contextlib.suppress(KeyError):  # ruamel.yaml, after it, for a map that others repeat
+        del node[key]
+
+
+def _entry_column(line: str, node: Any, key: str | int) -> int:
+    """Return where an entry of a block starts in its first line."""
+    if isinstance(node, CommentedMap):
+        return int(node.lc.key(key)[1])
+    return line.index("-", node.lc.col)
+
+
+def _dashes(line: str, node: Any, key: str | int) -> str:
+    """Return what a first line has before the first entry of a block in a list: ``  - ``."""
+    before = line[: _entry_column(line, node, key)]
+    return before if before.strip() else ""
+
+
+def _key_text(name: str) -> str:
+    """Return a name as a key of a block, in quotes if it needs them."""
+    stream = io.StringIO()
+    _yaml().dump({name: 0}, stream)
+    return stream.getvalue().rpartition(":")[0]
+
+
+def _key_rows(lines: list[str], node: CommentedMap) -> dict[str | int, int]:
+    """Return the line of each key written in a block map, its ``<<`` too; nothing if unknown."""
+    own = [key for key, _ in node.non_merged_items()] if _merges(node) else list(node)
+    if any(key not in node.lc.data for key in own):
+        return {}
+    rows: dict[str | int, int] = {key: node.lc.key(key)[0] for key in own}
+    if _merges(node):
+        column = node.lc.col
+        for row in range(node.lc.line, len(lines)):
+            line = lines[row]
+            depth = len(line) - len(line.lstrip(" "))
+            if row > node.lc.line and line.strip() and depth < column and line[depth] != "#":
+                break
+            if re.match(r"(['\"]?)<<\1\s*:", line[column:]):
+                rows[MERGE] = row
+        if MERGE not in rows:
+            return {}
+    return rows
 
 
 def _dash_rows(lines: list[str], node: CommentedSeq) -> list[int]:
@@ -896,12 +1067,55 @@ def _content_lines(text: str) -> Iterator[tuple[int, str]]:
             yield len(line) - len(content), content
 
 
-def _syntax_problem(error: YAMLError) -> SyntaxProblem:
-    mark = getattr(error, "problem_mark", None) or getattr(error, "context_mark", None)
-    problem = getattr(error, "problem", None) or str(error)
-    if mark is None:
-        return SyntaxProblem(str(problem))
-    return SyntaxProblem(str(problem), mark.line + 1, mark.column + 1)
+def read_yaml[T](text: str, read: Callable[[str], T]) -> T | SyntaxProblem:
+    """Read a text with ``ruamel.yaml``, or say what is wrong with it, whatever it has.
+
+    Parameters
+    ----------
+    text : str
+        The YAML text.
+    read : callable
+        Reads it. It is not given a text that it would take too long to give up: the limits are
+        those of the reader of Omphys, which also says what is wrong where ``ruamel.yaml`` ends
+        in an error of Python (a date that does not exist, a number of thousands of digits).
+    """
+    if (early := yaml_text.early_problem(text)) is not None:
+        return _problem(early)
+    try:
+        return read(text)
+    except Exception as error:  # noqa: BLE001 (ruamel.yaml raises of every kind)
+        mark = getattr(error, "problem_mark", None) or getattr(error, "context_mark", None)
+        if isinstance(error, YAMLError) and mark is not None:
+            said = getattr(error, "problem", None) or str(error)
+            return SyntaxProblem(str(said), mark.line + 1, mark.column + 1)
+        found = yaml_text.problem(text)
+        return _not_editable(error) if found is None else _problem(found)
+
+
+def _problem(said: yaml_text.TextProblem) -> SyntaxProblem:
+    return SyntaxProblem(said.message, said.line, said.column)
+
+
+def _not_editable(error: Exception) -> SyntaxProblem:
+    """Describe a text that is right, but that ``ruamel.yaml`` cannot keep as it is."""
+    places = _COMMENT_PLACE.findall(str(error))
+    if isinstance(error, NotImplementedError) and places:
+        line, column = map(int, places[0])
+        return SyntaxProblem(
+            tr(
+                "the forms cannot keep the comment after a key whose value is on the next line: "
+                "move it to the line above the key"
+            ),
+            line + 1,
+            column + 1,
+            only_forms=True,
+        )
+    return SyntaxProblem(
+        tr("the forms cannot show this text, which can only be changed in the YAML tab"),
+        1,
+        1,
+        only_forms=True,
+    )
 
 
 def _dotted(path: KeyPath) -> str:

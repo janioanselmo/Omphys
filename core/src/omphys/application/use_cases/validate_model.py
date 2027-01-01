@@ -10,12 +10,11 @@ from typing import Any
 from pydantic import ValidationError
 
 from omphys.application.dto.convert import Problem, to_geometry_model, to_model, to_verification
-from omphys.application.dto.keys import described_errors, is_label
+from omphys.application.dto.keys import described_errors, in_document
 from omphys.application.dto.migration import MigrationResult
 from omphys.application.dto.parameters import PARAMETERS_KEY, Resolution, resolve_parameters
 from omphys.application.dto.schema import (
     GEOMETRY_ONLY_KEYS,
-    ExternalFieldDoc,
     GeometryOnlyDoc,
     ModelDoc,
 )
@@ -34,6 +33,7 @@ from omphys.application.ports.documents import (
 )
 from omphys.application.ports.simulation import SimulationError
 from omphys.application.use_cases.migrating_reader import migration_warnings
+from omphys.application.use_cases.sweep_results import idle_results
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import Quantity, angular_frequency_message
 from omphys.domain.sweep import ModelParameter, Sweep
@@ -136,15 +136,25 @@ def schema_problems(error: ValidationError, document: SourceDocument) -> tuple[P
     (``did you mean materials?``) and, for a small block, all of them (RNF-11);
     one mistake gives one problem (:func:`~omphys.application.dto.keys.described_errors`).
     """
-    problems = []
-    for raw, message in described_errors(error.errors()):
-        # Pydantic adds the union member name (e.g. 'transient') to the location; drop it.
-        members = {"stationary", "transient", ExternalFieldDoc.__name__}
-        location = tuple(p for p in raw if p not in members)
-        # A validator's label (``function-after[_check(), PropertyDoc]``) is not a key either.
-        location = tuple(p for p in location if not is_label(p))
-        problems.append(Problem(message, location, document.line_of(location), document.origin))
-    return tuple(problems)
+    found: dict[Location, list[str]] = {}
+    for raw, message in described_errors(error.errors(), data=document.data):
+        location = in_document(raw, document.data)
+        if message not in found.setdefault(location, []):
+            found[location].append(message)
+    return tuple(
+        Problem(message, location, document.line_of(location), document.origin)
+        for location, messages in found.items()
+        for message in ([VALUE_EXPECTED] if set(messages) == VALUE_KINDS else messages)
+    )
+
+
+VALUE_KINDS = {
+    "Input should be a valid string",
+    "Input should be a valid integer",
+    "Input should be a valid number",
+}
+"""What Pydantic says of a list or a block where a value with its unit goes, one for each kind."""
+VALUE_EXPECTED = "expected a value with its unit, such as 5 mm, or a number"
 
 
 def validate_model(
@@ -299,6 +309,8 @@ def _validate_document(
             *_shadowed_fields(model, resolution.parameters),
             *_angular_frequencies(model, resolution),
         )
+        if resolution.sweep is not None:
+            warnings.extend(idle_results(model, resolution.sweep))
 
     def locate(problem: Problem) -> Problem:
         line = document.line_of(problem.location) if problem.location else None

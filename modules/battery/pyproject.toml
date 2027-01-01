@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys-battery"
-version = "1.6.0"
+version = "1.6.3"
 description = "Omphys application module (preview): lithium-ion cells that heat regions of a thermal model."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -32,7 +32,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]
-dependencies = ["omphys>=1.6,<2", "omphys-heat>=1.6,<2"]
+dependencies = ["omphys>=1.6.3,<2", "omphys-heat>=1.6.3,<2"]
 
 # The solver of the cell, needed by `omphys run` and not by `omphys validate` (ADR 0065). PyBaMM is
 # BSD-3-Clause; it brings CasADi and KLU, which are LGPL. The range is the one tested here:

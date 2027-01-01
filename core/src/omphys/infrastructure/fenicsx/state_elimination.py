@@ -64,6 +64,7 @@ from typing import Any
 
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.study import Transient
+from omphys.infrastructure.fenicsx.clocks import clock, settled
 from omphys.infrastructure.fenicsx.components import components_over
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.expressions import UflScope, to_ufl
@@ -101,11 +102,11 @@ class _PointSystem:
             return fem.Constant(self.mesh, default_scalar_type(value))
 
         start = float(self.variables[0].context.time.value)
-        self.last = constant(start)
+        self.last = clock(self.mesh, start)
         """Time of the start of the solve, :math:`t_n`, in s."""
         for variable in self.variables:
             variable.anchor = self.last
-        self.clock = constant(start)
+        self.clock = clock(self.mesh, start)
         """Time the rates are evaluated at, in s."""
         self.step = constant(1.0)
         """Length of the solve, in s."""
@@ -200,7 +201,7 @@ class _PointSystem:
 
         def compiled(value: Any, variable: UserStateVariable) -> Any:
             points = variable.function.function_space.element.interpolation_points
-            return fem.Expression(expand_derivatives(replace(value) + nothing), points)
+            return fem.Expression(settled(expand_derivatives(replace(value) + nothing)), points)
 
         pairs = list(zip(self.variables, self.rates, self.slopes, strict=True))
         self._rates = [compiled(rate, v) for v, rate, _ in pairs]

@@ -45,11 +45,11 @@ from PySide6.QtWidgets import (
     QTabWidget,
     QToolBar,
     QToolButton,
-    QTreeView,
     QVBoxLayout,
     QWidget,
 )
 
+from omphys.interfaces import yaml_text
 from omphys_gui.model import (
     builder,
     exchange_edit,
@@ -66,6 +66,7 @@ from omphys_gui.model.drawing import kinds as drawing_kinds
 from omphys_gui.model.drawing import write as write_drawing
 from omphys_gui.model.examples import open_example
 from omphys_gui.model.forms import (
+    REMOVE,
     SWEEP_PATH,
     DocumentEdit,
     apply_edit,
@@ -77,7 +78,6 @@ from omphys_gui.model.freecad import Choice
 from omphys_gui.model.geometry import (
     IMPORT_FILTER,
     PICK_KINDS,
-    PRIMITIVES,
     SHAPE_KINDS,
     Pick,
     Preview,
@@ -89,8 +89,6 @@ from omphys_gui.model.geometry import (
     declared,
     every_copy,
     import_source,
-    primitive_source,
-    primitives_for,
     propose,
     set_source,
     shape_of,
@@ -119,6 +117,7 @@ from omphys_gui.model.outline import OutlineNode, find, outline, words_of
 from omphys_gui.model.outline_edit import OUTLINE
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
 from omphys_gui.model.run import EngineSettings, runner_config, sweep_plan
+from omphys_gui.model.run_folders import NotKept
 from omphys_gui.model.run_model_file import model_of
 from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.search import Entry, everything
@@ -126,6 +125,7 @@ from omphys_gui.model.steps import Step, first_node, states, step_of
 from omphys_gui.model.sweep import FAILED
 from omphys_gui.model.titles import choice_text, field_title, in_words, plain
 from omphys_gui.model.transforms import axes as axes_of
+from omphys_gui.model.unit_table import System
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
 from omphys_gui.model.validation import (
     SEVERITY_WORDS,
@@ -135,9 +135,9 @@ from omphys_gui.model.validation import (
     node_marks,
     with_preview,
 )
-from omphys_gui.qt import old_versions
+from omphys_gui.qt import language, old_versions
 from omphys_gui.qt.assistant import AssistantPage
-from omphys_gui.qt.builder import BuilderPanel
+from omphys_gui.qt.builder import PATH_ROLE, GeometryRows, ModelTree, is_part, path_of
 from omphys_gui.qt.conditions import Conditions
 from omphys_gui.qt.engine_setup import EngineSetup, this_setup
 from omphys_gui.qt.faces import FacesDialog
@@ -149,7 +149,6 @@ from omphys_gui.qt.gallery import GalleryPage
 from omphys_gui.qt.geometry_bar import GeometryBar
 from omphys_gui.qt.icon import app_icon, icon, identify_to_windows
 from omphys_gui.qt.interfaces import InterfacesDialog
-from omphys_gui.qt.language import add_language_menu
 from omphys_gui.qt.language import install as install_language
 from omphys_gui.qt.materials import MaterialDialog, MaterialHead
 from omphys_gui.qt.mesh_check import MeshCheck
@@ -170,9 +169,17 @@ from omphys_gui.qt.panels import (
     severity_colour,
     with_file_name,
 )
+from omphys_gui.qt.preferences import (
+    PreferencesDialog,
+    choose_appearance,
+    stored_appearance,
+    use_appearance,
+)
 from omphys_gui.qt.ready_bar import OfferBar
 from omphys_gui.qt.report import ReportMaker
-from omphys_gui.qt.run import EngineDialog, RunWorker, model_arguments
+from omphys_gui.qt.run import EnginePanel, RunWorker, model_arguments
+from omphys_gui.qt.run_band import RunBand
+from omphys_gui.qt.run_folders import ENDING_S, RunKeeper
 from omphys_gui.qt.saved_views import SavedViews
 from omphys_gui.qt.search import SearchDialog
 from omphys_gui.qt.side import SidePanel
@@ -180,7 +187,7 @@ from omphys_gui.qt.start import StartPage
 from omphys_gui.qt.steps import StepBar
 from omphys_gui.qt.sweep import SweepPanel
 from omphys_gui.qt.sweep_form import SweepEditor, ask_parameter
-from omphys_gui.qt.unit_settings import add_units_menu, use_stored_system
+from omphys_gui.qt.unit_settings import choose_system, use_stored_system
 from omphys_gui.qt.update_bar import UpdateBar
 from omphys_gui.qt.updates import Updates
 from omphys_gui.qt.updating import Updating, this_program
@@ -201,9 +208,6 @@ if TYPE_CHECKING:
     from omphys.interfaces.api import DocumentReport
 from omphys_runner.engine import host_path
 from omphys_runner.progress import ProgressEvent, RunError, RunWarning
-
-PATH_ROLE = Qt.ItemDataRole.UserRole + 1
-"""Item data role of the tree holding the node's key path (JSON: Qt makes tuples lists)."""
 
 LABEL_ROLE = Qt.ItemDataRole.UserRole + 2
 """Item data role holding the node's label without its marker."""
@@ -299,6 +303,8 @@ class MainWindow(QMainWindow):
         self._result_generation = -1
         self._validator = ValidationWorker(self) if live_validation else None
         self._save_settings = engine_settings is None
+        self.write_vtk = _setting_on(VTK_KEY)
+        """Whether a run adds ``vtk`` to what the model writes, for the results view."""
         self.engine_settings = engine_settings or _load_engine_settings()
         self.run_popen: Callable[..., Any] | None = None
         """Process factory of runs (``subprocess.Popen``); tests put a fake engine here."""
@@ -348,7 +354,7 @@ class MainWindow(QMainWindow):
         self._hidden_at_start: list[QWidget] = []
 
         self.tree_model = QStandardItemModel(self)
-        self.tree = QTreeView(self)
+        self.tree = ModelTree(self)
         self.tree.setModel(self.tree_model)
         self.tree.setHeaderHidden(True)
         self.tree.setIndentation(14)  # the icons take room; the levels stay apart
@@ -369,13 +375,9 @@ class MainWindow(QMainWindow):
         self.model_panel.move_requested.connect(self.move_selected)
 
         self.settings = SettingsPanel(self)
-        self.builder = BuilderPanel(self)
-        self.builder.selection_changed.connect(self._show_tools)
-        self.builder.rename_requested.connect(self.rename_in_geometry)
-        self.builder.remove_requested.connect(self.remove_from_geometry)
-        self.builder.entry_selected.connect(self.select_path)
+        self.builder = GeometryRows(self.tree)
+        self.builder.selection_changed.connect(self._parts_selected)
         self.builder.hidden_changed.connect(self._hide_shapes)
-        self.settings.add_builder(self.builder)
         self.yaml_editor = QPlainTextEdit(self)
         self.yaml_editor.setFont(monospace())
         self.yaml_editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -409,6 +411,7 @@ class MainWindow(QMainWindow):
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
         self.results_view.run_requested.connect(self.run_model)
+        self.results_view.readings.keep_button.clicked.connect(lambda _on=False: self.keep_probe())
         if self._index is not None:
             self.results_view.set_titles(self._index.type_title)
         self.results_pages = QTabWidget(self)
@@ -419,6 +422,10 @@ class MainWindow(QMainWindow):
         self.middle.addWidget(self.view)
         self.middle.addWidget(self.results_pages)
         self.mesh_check = MeshCheck(self)
+        self._runs = RunKeeper(self)
+        self._runs.placed.connect(self._run_placed)
+        self._runs.recovered.connect(self._runs_recovered)
+        self._ended: RunOutcome | None = None
         self.saved_views = SavedViews(
             self.results_view,
             lambda: self._document,
@@ -494,6 +501,9 @@ class MainWindow(QMainWindow):
             self,
         )
         self.model_bar.requested.connect(self.open_model_of_results)
+        self.run_band = RunBand(self.results_view, self._runs.folders, self)
+        """What changed since the run before, over the results."""
+        self.results_pages.currentChanged.connect(lambda _place: self._show_band())
         middle = QWidget(self)
         over = QVBoxLayout(middle)
         over.setContentsMargins(0, 0, 0, 0)
@@ -501,6 +511,7 @@ class MainWindow(QMainWindow):
         over.addWidget(self.update_bar)
         over.addWidget(self.ready_bar)
         over.addWidget(self.model_bar)
+        over.addWidget(self.run_band)
         over.addWidget(self._pages, 1)
         self.setCentralWidget(middle)
 
@@ -689,6 +700,12 @@ class MainWindow(QMainWindow):
     def _show_findings(self, findings: tuple[Finding, ...]) -> None:
         """Show the check's findings, with what the geometry preview found besides."""
         self._checked = findings
+        problem = self._document.syntax_problem
+        if problem is not None and (
+            problem.only_forms or not any(f.severity is Severity.ERROR for f in findings)
+        ):  # else the check has said the same
+            wrong = Finding(Severity.ERROR, problem.message, (), problem.line, problem.column)
+            findings = (wrong, *findings)
         if self._only_results:  # there is no model yet: nothing lacks in it
             findings = ()
         if self._document.data is not None:
@@ -714,7 +731,7 @@ class MainWindow(QMainWindow):
         self._show_states()
         if self.form is not None:
             self.form.mark(findings)
-        self._show_builder()
+        self._show_tools()
         self._show_run_state()
         self._show_ready()
 
@@ -736,6 +753,8 @@ class MainWindow(QMainWindow):
             detail = str(item.data(DETAIL_ROLE) or "")
             help_text = str(item.data(HELP_ROLE))
             severity = self._marks.get(path) if path is not None else None
+            if path is not None and path[:-1] == builder.SHAPES:
+                help_text += "\n" + self.tr("Unticked, the view hides it")
             if severity is None:
                 item.setText(label)
                 item.setToolTip(help_text)
@@ -747,7 +766,10 @@ class MainWindow(QMainWindow):
             item.setData(missing, MISSING_ROLE)
             item.setText(label if missing else f"{SEVERITY_MARKS[severity]} {label}")
             word = tr(SEVERITY_WORDS[severity])
-            item.setToolTip(f"{help_text}\n{self.tr('{0} here or below').format(word)}")
+            said = self.tr("{0} here or below").format(word)
+            if path is not None and is_part(path):  # nothing is below: say what it is
+                said = "\n".join(f.help for f in self._findings if f.path[: len(path)] == path)
+            item.setToolTip(f"{help_text}\n{said}")
             item.setAccessibleText(f"{label} {detail}, {word}".strip())
             colour = None if missing else severity_colour(severity, self.tree.palette())
             item.setData(
@@ -767,7 +789,7 @@ class MainWindow(QMainWindow):
         self._works()
 
     def _other_units(self) -> None:
-        """Offer and show the units of the *Units* menu; the model stays as it is."""
+        """Offer and show the units chosen in *Preferences*; the model stays as it is."""
         self._show_selected(force=True)
         self._show_units()
 
@@ -869,6 +891,12 @@ class MainWindow(QMainWindow):
             text = self.tr("These are the results of {0}, and its model is not open.")
         offered = self._only_results and not self.at_start
         self.model_bar.say(text.format(results.model) if results and offered else "")
+        self._show_band()
+
+    def _show_band(self) -> None:
+        """Say what changed since the run before only where its fields are seen."""
+        results = self.middle.currentWidget() is self.results_pages
+        self.run_band.show_here(results and not self.at_start and self.page is self.results_view)
 
     # ------------------------------------------------------------------ start page
     @property
@@ -965,7 +993,18 @@ class MainWindow(QMainWindow):
                 return False
         try:
             document = ModelDocument.open(path)
-        except (OSError, UnicodeDecodeError) as error:
+        except UnicodeDecodeError as error:
+            problem = yaml_text.file_problem(Path(path))
+            said = (
+                f"{path}: {error}"
+                if problem is None
+                else self.tr("{0}, line {1}: {2}").format(
+                    path, problem.line, in_language(problem.message)
+                )
+            )
+            self.report_error(self.tr("Cannot open {0}").format(said))
+            return False
+        except OSError as error:
             self.report_error(self.tr("Cannot open {0}: {1}").format(path, error))
             return False
         self.set_document(document)
@@ -978,6 +1017,8 @@ class MainWindow(QMainWindow):
                 ).format(", ".join(map(str, rows)))
             )
         _remember(Path(path))
+        if document.path is not None and not self.running:
+            self._runs.recover(document.path.parent, str(document.value(("name",))))
         return True
 
     def save(self) -> bool:
@@ -998,7 +1039,7 @@ class MainWindow(QMainWindow):
         self._flush_text()
         try:
             written = self._document.save(path)
-        except OSError as error:
+        except (OSError, DocumentError) as error:
             self.report_error(self.tr("Cannot save {0}: {1}").format(path, error))
             return False
         self.log.write(self.tr("Saved {0}").format(written))
@@ -1014,6 +1055,7 @@ class MainWindow(QMainWindow):
         self.view.stop_drawing()
         self._run_broke = False
         self.results_view.clear()
+        self.run_band.forget()
         self.sweep_panel.clear()
         self.study_panel.clear()
         self._show_sweep_tab(on=False)
@@ -1108,11 +1150,8 @@ class MainWindow(QMainWindow):
         self._text_timer.stop()
         self._nodes = self._outline()
         self._fill_tree()
-        problem = self._document.syntax_problem
-        if problem is not None:  # at once; the check that follows says the same
-            self._show_findings(
-                (Finding(Severity.ERROR, problem.message, (), problem.line, problem.column),)
-            )
+        if self._document.syntax_problem is not None:  # at once, before the check that follows
+            self._show_findings(())
         self._show_selected(force=True)
         self._update_title()
         self._schedule_validation()
@@ -1128,6 +1167,8 @@ class MainWindow(QMainWindow):
             self._show_step(step_of(node.path))  # first: a hidden row cannot be scrolled to
             self.tree.setCurrentIndex(index)
             self.tree.scrollTo(index)
+            if len(self.builder.selection) > 1:
+                self.builder.select([node.path])
 
     # ------------------------------------------------------------------ steps
     @property
@@ -1202,6 +1243,7 @@ class MainWindow(QMainWindow):
         """Show the results in their step, and the geometry in the others."""
         results = self._step is Step.RESULTS
         self.middle.setCurrentWidget(self.results_pages if results else self.view)
+        self._show_band()
 
     def _show_whole_tree(self, on: bool) -> None:
         QSettings().setValue(WHOLE_TREE_KEY, on)
@@ -1234,6 +1276,8 @@ class MainWindow(QMainWindow):
             field = self.form.widget_of(row.path) if self.form is not None else None
             if field is not None:
                 self.settings.keep_in_sight(field)
+            elif row.path in (builder.SOURCE, builder.SHAPES):
+                self.geometry_bar.buttons["create"].setFocus(Qt.FocusReason.OtherFocusReason)
         if row.line is not None:
             block = self.yaml_editor.document().findBlockByLineNumber(row.line - 1)
             cursor = self.yaml_editor.textCursor()
@@ -1247,7 +1291,8 @@ class MainWindow(QMainWindow):
         selected = self._selected
         self._filling = True
         try:
-            self._fill_tree_items(selected)
+            with self.builder.filling():
+                self._fill_tree_items(selected)
         finally:
             self._filling = False
         self._selected = self._current_path()
@@ -1301,15 +1346,7 @@ class MainWindow(QMainWindow):
             return
         same, self._shown = self._shown == self._selected, self._selected
         self._show_side(by_hand=self._side_open if same else None)
-        path = self._selected or ()
-        in_geometry = _in_geometry(path)
-        self.model_panel.enable(
-            rename=in_geometry or nodes.can_rename(path),
-            remove=in_geometry or nodes.can_remove(path),
-            duplicate=nodes.can_duplicate(path),
-            up=nodes.can_move(self._document.data, path, -1),
-            down=nodes.can_move(self._document.data, path, 1),
-        )
+        self._enable_actions()
         node = None
         if self._selected is not None:
             node = next(
@@ -1343,8 +1380,25 @@ class MainWindow(QMainWindow):
             form.mark(self._findings)
         self.settings.show_node(node, value, form, help_text)
         self._show_sweep_size()
-        self._show_builder()
+        self._show_tools()
         self._highlight_form_names()
+
+    def _enable_actions(self) -> None:
+        """Say what can be done with what is selected in the tree."""
+        path = self._selected or ()
+        several = len(self.builder.selection) > 1
+        self.model_panel.enable(
+            rename=(is_part(path) and not several) or nodes.can_rename(path),
+            remove=is_part(path) or nodes.can_remove(path),
+            duplicate=nodes.can_duplicate(path),
+            up=nodes.can_move(self._document.data, path, -1),
+            down=nodes.can_move(self._document.data, path, 1),
+        )
+
+    def _parts_selected(self) -> None:
+        """Say what can be done with the shapes, regions and boundaries selected now."""
+        self._enable_actions()
+        self._show_tools()
 
     def _material_head(
         self, path: KeyPath, library: str, material: LibraryMaterial | None
@@ -1404,25 +1458,14 @@ class MainWindow(QMainWindow):
             else self.tr("The view shows every shape")
         )
 
-    def _show_builder(self) -> None:
-        """Show the shapes of the geometry above its form, where it is made of them."""
-        path = self._selected or ()
-        on = (
-            path[:1] == ("geometry",)
+    @property
+    def _building(self) -> bool:
+        """Whether what is selected is of a geometry that is made of shapes, or may be."""
+        return (
+            (self._selected or ())[:1] == ("geometry",)
             and self._document.data is not None
             and builder.builds(self._document)
         )
-        self.builder.setVisible(on)
-        if not on:
-            self._show_tools()
-            return
-        geometry = find(self._nodes, ("geometry",))
-        self.builder.show_geometry(
-            geometry.children if geometry is not None else (), self._findings
-        )
-        if path not in self.builder.selection:
-            self.builder.select([path])
-        self._show_tools()
 
     def _show_tools(self) -> None:
         """Show the tools of the geometry in its step, with what each can do now."""
@@ -1434,8 +1477,13 @@ class MainWindow(QMainWindow):
             self.view.stop_drawing()
             self.view.place(None)
             return
-        space = self._document.value(("geometry", "space"))
-        self.geometry_bar.show_primitives(shapes_for(space))
+        space, source = (self._document.value(("geometry", key)) for key in ("space", "source"))
+        files = [self.import_action]
+        if freecad.document_file(source, self._document.base_folder) is not None:
+            files.append(self.document_action)
+        if source and not builder.builds(self._document):
+            files.append(self.restart_action)
+        self.geometry_bar.show_primitives(shapes_for(space), files)
         self.geometry_bar.show_draws(drawing_kinds(space))
         if self.view.drawing is not None:
             self.geometry_bar.show_tools(geometry_tools.while_drawing())
@@ -1480,11 +1528,14 @@ class MainWindow(QMainWindow):
     def _form_edited(self, path: KeyPath, value: Any) -> None:
         if self._index is None:
             return
+        before = self._document.text
         try:
             reshaped = apply_edit(self._document, self._index, path, value)
         except DocumentError as error:
+            if self._document.text != before:
+                self._document.set_text(before)  # no half-made edit
             self.report_error(str(error))
-            if exchange_edit.is_data(path):  # the name that it still has comes back
+            if value is REMOVE or exchange_edit.is_data(path):  # what it still has comes back
                 QTimer.singleShot(0, lambda: self._reshape(path))
             return
         self._sync_text()
@@ -1496,7 +1547,7 @@ class MainWindow(QMainWindow):
         self._update_title()
         self._schedule_validation()
         self._maybe_preview()
-        self._show_builder()
+        self._show_tools()
         self._highlight_form_names()
         if reshaped:
             QTimer.singleShot(0, lambda: self._reshape(path))
@@ -1701,15 +1752,10 @@ class MainWindow(QMainWindow):
                 *(panel.rename_action, panel.remove_action),
             ]
         )
-        import_action = QAction(icon("geometry"), self.tr("&Import geometry file..."), self)
-        import_action.setShortcut(QKeySequence("Ctrl+I"))
-        import_action.triggered.connect(lambda _checked=False: self.import_geometry())
-        geometry_menu.addAction(import_action)
-        primitive_menu = geometry_menu.addMenu(self.tr("&Primitive"))
-        for name, (spaces, _) in PRIMITIVES.items():
-            action = QAction(_shape_text(name, spaces), self)
-            action.triggered.connect(lambda _checked=False, name=name: self.set_primitive(name))
-            primitive_menu.addAction(action)
+        self.import_action = QAction(icon("geometry"), self.tr("&Import geometry file..."), self)
+        self.import_action.setShortcut(QKeySequence("Ctrl+I"))
+        self.import_action.triggered.connect(lambda _checked=False: self.import_geometry())
+        geometry_menu.addAction(self.import_action)
         shape_menu = geometry_menu.addMenu(self.tr("&Add shape"))
         for name, (spaces, _) in SHAPE_KINDS.items():
             action = QAction(_shape_text(name, spaces), self)
@@ -1721,6 +1767,8 @@ class MainWindow(QMainWindow):
         self.document_action = QAction(self.tr("&Choose from FreeCAD document..."), self)
         self.document_action.triggered.connect(lambda _checked=False: self.choose_from_document())
         geometry_menu.addAction(self.document_action)
+        self.restart_action = QAction(self.tr("&Remove this geometry and build another"), self)
+        self.restart_action.triggered.connect(lambda _checked=False: self.restart_geometry())
         geometry_menu.addSeparator()
         self.preview_action = QAction(self.tr("&Update preview"), self)
         self.preview_action.setShortcut(QKeySequence(Qt.Key.Key_F6))
@@ -1741,9 +1789,6 @@ class MainWindow(QMainWindow):
         view_menu.addSeparator()
         for dock in (self.tree_dock, self.problems_dock, self.log_dock):
             view_menu.addAction(dock.toggleViewAction())
-        view_menu.addSeparator()
-        self.units_menu = add_units_menu(view_menu, self, self._other_units)
-        add_language_menu(view_menu, self)
 
         run_menu = self.menuBar().addMenu(self.tr("&Run"))
         self.run_action = QAction(icon("run"), self.tr("&Run model"), self)
@@ -1754,7 +1799,7 @@ class MainWindow(QMainWindow):
         self.abort_action.setEnabled(False)
         self.abort_action.triggered.connect(self.abort_run)
         engine_action = QAction(self.tr("&Engine settings..."), self)
-        engine_action.triggered.connect(self.edit_engine_settings)
+        engine_action.triggered.connect(lambda _checked=False: self.edit_engine_settings())
         self.check_action = QAction(icon("check"), self.tr("&Check model"), self)
         self.check_action.setShortcut(QKeySequence(Qt.Key.Key_F7))
         self.check_action.setToolTip(self.tr("Check the model now and show what it lacks"))
@@ -1774,20 +1819,22 @@ class MainWindow(QMainWindow):
         self.results_action.triggered.connect(lambda _checked=False: self.open_results())
         run_menu.addAction(self.results_action)
         self.mesh_check.add_to_menu(run_menu)
-        self.vtk_action = QAction(self.tr("Write &VTK files for the results view"), self)
-        self.vtk_action.setCheckable(True)
-        self.vtk_action.setChecked(_setting_on(VTK_KEY))
-        self.vtk_action.setToolTip(
-            self.tr("Before a run, add vtk to the model's output.formats if it is not there")
-        )
-        self.vtk_action.toggled.connect(lambda on: QSettings().setValue(VTK_KEY, on))
-        run_menu.addAction(self.vtk_action)
         run_menu.addSeparator()
         run_menu.addAction(engine_action)
         self._make_bar(in_bar)
 
         self._leave_start_with(edit_menu, geometry_menu, view_menu, run_menu)
-        self.engine_setup.add_to_menu(run_menu)  # after it: it is not about the model
+        # After it: what follows is not about the model.
+        self.preferences_action = QAction(self.tr("&Preferences..."), self)
+        self.preferences_action.setShortcut(QKeySequence("Ctrl+,"))
+        self.preferences_action.setMenuRole(QAction.MenuRole.PreferencesRole)
+        self.preferences_action.setToolTip(
+            self.tr("Language, units, appearance, updates and the engine")
+        )
+        self.preferences_action.triggered.connect(lambda _checked=False: self.edit_preferences())
+        edit_menu.addSeparator()
+        edit_menu.addAction(self.preferences_action)
+        self.engine_setup.add_to_menu(run_menu)
 
         help_menu = self.menuBar().addMenu(self.tr("&Help"))
         self.guide_action = QAction(icon("help"), self.tr("&Guide in the browser"), self)
@@ -1896,8 +1943,8 @@ class MainWindow(QMainWindow):
             self.view.clear()
             self.view.show_state(
                 self.tr(
-                    "The model has no geometry source: import a file, choose a primitive or "
-                    "add a shape (Add geometry)."
+                    "There is no geometry yet: Create, above, makes a shape or imports a file. "
+                    "Then join, cut and place the shapes."
                 )
             )
             return
@@ -1957,6 +2004,18 @@ class MainWindow(QMainWindow):
         self.select_path(("geometry", "source"))
         return True
 
+    def restart_geometry(self) -> bool:
+        """Take the source of the geometry out, so that shapes can be made; the names stay."""
+        try:
+            self._document.remove(builder.SOURCE)
+        except DocumentError as error:
+            self.report_error(str(error))
+            return False
+        self.log.write(self.tr("Geometry removed: Create makes another"))
+        self._document_changed()
+        self.select_path(("geometry",))
+        return True
+
     def _read_freecad(self) -> None:
         """Read the FreeCAD document of the geometry in a thread, if it is another or changed."""
         source = self._document.value(("geometry", "source"))
@@ -2014,7 +2073,8 @@ class MainWindow(QMainWindow):
                 self.tr("The FreeCAD document is still being read, or cannot be: see the log.")
                 if self._report_key is not None
                 else self.tr(
-                    "The geometry is not a FreeCAD document (Edit > Geometry > Import...)."
+                    "The geometry is not a FreeCAD document "
+                    "(Edit > Geometry > Import geometry file...)."
                 )
             )
             return False
@@ -2043,26 +2103,6 @@ class MainWindow(QMainWindow):
         """Ask what to take from a FreeCAD document (a dialog; tests replace it)."""
         dialog = DocumentDialog(solids, faces, self)
         return dialog.chosen() if dialog.exec() == QDialog.DialogCode.Accepted else ([], [])
-
-    def set_primitive(self, name: str) -> bool:
-        """Make a Gmsh primitive the geometry source (with a starting size to edit)."""
-        space = self._document.value(("geometry", "space"))
-        if name not in primitives_for(space):
-            self.report_error(
-                self.tr("A {0} does not fit a {1} model; it fits {2}.").format(
-                    name, space, ", ".join(PRIMITIVES[name][0])
-                )
-            )
-            return False
-        try:
-            set_source(self._document, primitive_source(name))
-        except DocumentError as error:
-            self.report_error(str(error))
-            return False
-        self.log.write(self.tr("Geometry source: primitive {0}").format(name))
-        self._document_changed()
-        self.select_path(("geometry", "source"))
-        return True
 
     def add_shape(self, primitive: str) -> bool:
         """Add a shape to the geometry, with a starting size to edit (ADR 0066)."""
@@ -2365,7 +2405,7 @@ class MainWindow(QMainWindow):
         """Rename the selected node and what names it, asking the new name."""
         path, index = self._selected or (), self._index
         if not nodes.can_rename(path):
-            return self.rename_in_geometry(path) if _in_geometry(path) else False
+            return self.rename_in_geometry(path) if is_part(path) else False
         if index is None:
             self.report_error(self.tr("The modules are still being read: try again soon."))
             return False
@@ -2416,7 +2456,11 @@ class MainWindow(QMainWindow):
         """Remove the selected node; what names it stays, and the check marks it."""
         path = self._selected or ()
         if not nodes.can_remove(path):
-            return self.remove_from_geometry([path]) if _in_geometry(path) else False
+            return (
+                self.remove_from_geometry(self.builder.selection or [path])
+                if is_part(path)
+                else False
+            )
         node = find(self._nodes, path)
         label = node.label if node is not None else str(path[-1])
         return self._build(
@@ -2755,7 +2799,7 @@ class MainWindow(QMainWindow):
         editor = self._pick_target(pick)
         if editor is None:
             self.log.write(self.tr("Picked {0}").format(pick.text))
-            if self.builder.isVisibleTo(self.settings) and pick.facet and not pick.boundary:
+            if self._building and pick.facet and not pick.boundary:
                 self._name_new_boundary(pick)
             return
         kind = editor.spec.picks
@@ -2979,7 +3023,7 @@ class MainWindow(QMainWindow):
         if result is None or not self.engine_setup.require() or not self.meshing.may_run():
             return False
         sweep = self._document.value(("sweep",)) is not None
-        if not sweep and self.vtk_action.isChecked():
+        if not sweep and self.write_vtk:
             self._request_vtk()
         if (self._document.path is None or self._document.modified) and not self.save():
             return False
@@ -2988,14 +3032,28 @@ class MainWindow(QMainWindow):
         jobs, processes = 1, self.engine_settings.processes
         if sweep:
             jobs, processes = sweep_plan(self.engine_settings, result.points)
-        arguments = model_arguments(path, sweep=sweep, jobs=jobs)
+        output = None if sweep else self._folder_for_the_run(path)
+        arguments = model_arguments(path, sweep=sweep, jobs=jobs, output=output)
         panel = self.sweep_panel if sweep else None
         if not self._start(arguments, path.parent, jobs, processes, panel):
+            self._runs.end(well=False)
             return False
         if sweep:
             self._show_sweep_tab(on=True)
             self._to_the_results(self.sweep_panel)
         return True
+
+    def _folder_for_the_run(self, path: Path) -> str | None:
+        """Return a folder of its own for a run, so that it spoils no results if it fails."""
+        model = str(self._document.value(("name",)))
+        folder = self._runs.begin(path.parent, model, self._document.text)
+        if self._runs.not_kept is NotKept.NO_ROOM:
+            self.log.write(self.tr("There is no disk space to keep the previous run."))
+        elif self._runs.not_kept is not None:
+            self.log.write(
+                self.tr("The previous run cannot be kept: this one is written over its results.")
+            )
+        return folder
 
     def _ready_to_run(self) -> ValidationResult | None:
         """Return the check of a model that can run now; ``None`` (the user is told) if not."""
@@ -3151,7 +3209,7 @@ class MainWindow(QMainWindow):
             return False
         try:
             written = study.save()
-        except OSError as error:
+        except (OSError, DocumentError) as error:
             self.report_error(self.tr("Cannot save {0}: {1}").format(study.path, error))
             return False
         self.log.write(self.tr("Saved {0}").format(written))
@@ -3238,16 +3296,48 @@ class MainWindow(QMainWindow):
                 _store_engine_settings(self.engine_settings)
 
     def edit_engine_settings(self) -> None:
-        """Show the engine settings (and check the engine)."""
+        """Show the preferences open at the engine, where it can be checked too."""
+        self.edit_preferences(at_engine=True)
+
+    def edit_preferences(self, *, at_engine: bool = False) -> None:
+        """Show the preferences, and use them if the user says so."""
+        dialog = self.preferences()
+        dialog.show_engine(at_engine)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.use_preferences(dialog)
+
+    def preferences(self) -> PreferencesDialog:
+        """Make the dialog of the preferences, with those in use."""
         try:
             engine = engine_file.read()
         except engine_file.EngineFileError:
             engine = None
-        dialog = EngineDialog(self.engine_settings, engine, str(self._document.base_folder), self)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.engine_settings = dialog.settings()
+        return PreferencesDialog(
+            EnginePanel(self.engine_settings, engine, str(self._document.base_folder)),
+            vtk=self.write_vtk,
+            daily=self.updates.daily,
+            no_updates=self.updates.refusal(),
+            parent=self,
+        )
+
+    def use_preferences(self, dialog: PreferencesDialog) -> None:
+        """Keep and use what changed in the preferences."""
+        if (code := dialog.language_box.currentData()) != language.stored():
+            language.store(code)
+        if (appearance := dialog.appearance_box.currentData()) != stored_appearance():
+            choose_appearance(appearance)
+        if (vtk := dialog.vtk_box.isChecked()) != self.write_vtk:
+            self.write_vtk = vtk
+            QSettings().setValue(VTK_KEY, vtk)
+        if (settings := dialog.engine.settings()) != self.engine_settings:
+            self.engine_settings = settings
             if self._save_settings:
-                _store_engine_settings(self.engine_settings)
+                _store_engine_settings(settings)
+        if choose_system(System(dialog.units_box.currentData())):
+            self._other_units()
+        daily = dialog.daily_box
+        if daily.isEnabled() and daily.isChecked() != self.updates.daily:
+            self.updates.choose(daily.isChecked())
 
     def _run_item(self, item: object) -> None:
         if isinstance(item, OutputLine):
@@ -3268,6 +3358,36 @@ class MainWindow(QMainWindow):
         self._show_run_state()
 
     def _run_finished(self, outcome: RunOutcome) -> None:
+        cancelled = self._runner.cancelled or outcome.process.cancelled
+        if self._runs.end(well=outcome.ok and not cancelled):
+            self._ended = outcome  # its results are taking their place
+        else:
+            self._run_in_place(outcome)
+
+    def _run_placed(self, folder: Path) -> None:
+        """Go on with a run that ended well, now that its results are in their place."""
+        outcome, self._ended = self._ended, None
+        if outcome is None:
+            return
+        if not self._runs.in_its_place(folder):
+            self.log.write(
+                self.tr(
+                    "Another program is using the results of the run before: the new ones are in "
+                    "{0} until it lets them go."
+                ).format(folder)
+            )
+        manifest = str(folder / MANIFEST_FILE)
+        self._run_in_place(replace(outcome, manifest=manifest, output_dir=str(folder)))
+
+    def _runs_recovered(self) -> None:
+        """Say that the latest results took their place, and show them there if they were seen."""
+        self.log.write(self.tr("The results of the last run are in their place now."))
+        results = self.results_view.results
+        if results is not None and not results.folder.exists():
+            latest = self._document.base_folder / "results" / results.model
+            self._show_results(latest / MANIFEST_FILE)
+
+    def _run_in_place(self, outcome: RunOutcome) -> None:
         self.last_outcome = outcome
         cancelled = self._runner.cancelled or outcome.process.cancelled
         self._run_broke = self._run_document is self._document and not outcome.ok and not cancelled
@@ -3290,7 +3410,7 @@ class MainWindow(QMainWindow):
             self.run_label.setText(self.tr("finished"))
             shown = (SWEEP_FILE, UQ_FILE)
             if outcome.manifest and ours and Path(outcome.manifest).name not in shown:
-                problem = self._show_results(Path(outcome.manifest))
+                problem = self._show_results(Path(outcome.manifest), new=True)
             if ours and not problem and outcome.manifest and not self.at_start:
                 if busy and self._step is not Step.RESULTS:
                     self.statusBar().showMessage(
@@ -3300,6 +3420,9 @@ class MainWindow(QMainWindow):
                     self._to_the_results(self.results_pages.currentWidget())
         elif cancelled:
             self.log.write(self.tr("Run aborted."))
+            self._say_older(
+                self.tr("The run was stopped. These results are from before the last change.")
+            )
             self.run_label.setText(self.tr("aborted"))
         else:
             for error in outcome.errors:
@@ -3310,10 +3433,22 @@ class MainWindow(QMainWindow):
                 )
                 self.run_label.setText(self.tr("finished, with failed points"))
                 return
+            self._say_older(
+                self.tr("The run failed. These results are from before the last change.")
+            )
             code = outcome.process.code
             self.log.write(self.tr("Run failed (exit code {0}).").format(code))
             self.run_label.setText(self.tr("failed"))
             self._open_log()
+
+    def _say_older(self, text: str) -> None:
+        """Say over the results that they are not of the run that has just ended."""
+        results = self.results_view.results
+        kept = self._run_panel is None and self._runs.not_kept is None  # else it wrote over them
+        if results is None or not kept or self._run_document is not self._document:
+            return
+        if results.model == str(self._document.value(("name",))):
+            self.run_band.say_instead(text)
 
     def _open_log(self) -> None:
         """Show the log of a run that failed, behind the start page if that is what is seen."""
@@ -3436,6 +3571,39 @@ class MainWindow(QMainWindow):
             )
         return self.open_results(manifest)
 
+    def keep_probe(self) -> bool:
+        """Add the place read in the results to the probes of the model, and go to it."""
+        results, point = self.results_view.results, self.results_view.probe_place()
+        if results is None or not point:
+            return False
+        there: list[bool] = []
+
+        def edit() -> KeyPath:
+            space = self._document.value(("geometry", "space"))
+            other = results.space and space != results.space
+            if self._document.data is not None and (
+                other or self._document.value(("name",)) != results.model
+            ):
+                raise DocumentError(
+                    self.tr(
+                        "These results are of the model {0}: open it to keep the probe."
+                    ).format(results.model)
+                )
+            before = self._document.text
+            path = nodes.add_probe(self._document, point)
+            there.append(self._document.text == before)
+            return path
+
+        if not self._build(edit, self.tr("Probe at {0}").format(", ".join(point))):
+            return False
+        text = (
+            self.tr("The model has a probe there already.")
+            if there[0]
+            else self.tr("Probe added. Run the model to have its values.")
+        )
+        self.statusBar().showMessage(text)
+        return True
+
     def ask_results_path(self) -> Path | None:
         """Ask for the manifest of a run (a dialog; tests replace it)."""
         base = self._document.base_folder
@@ -3446,13 +3614,17 @@ class MainWindow(QMainWindow):
         )
         return Path(name) if name else None
 
-    def _show_results(self, path: Path) -> str:
-        """Show the results in ``path``; return why they cannot be shown, or ``""``."""
+    def _show_results(self, path: Path, *, new: bool = False) -> str:
+        """Show the results in ``path``; return why they cannot be shown, or ``""``.
+
+        ``new``: they are of the run that has just ended.
+        """
         if path.name == UQ_FILE or (path / UQ_FILE).is_file():
             return self._show_indices(path)
         sweep = path.is_dir() and not (path / MANIFEST_FILE).is_file()
         if path.name == SWEEP_FILE or (sweep and (path / SWEEP_FILE).is_file()):
             return self._show_sweep(path)
+        both = new and self.results_view.comparison.on
         try:
             results = self.results_view.open(path)
             self.results_pages.setCurrentWidget(self.results_view)
@@ -3463,6 +3635,9 @@ class MainWindow(QMainWindow):
         for note in results.notes:
             self.log.write(self.tr("Results: {0}").format(note))
         self.saved_views.results_opened()
+        full = new and self._runs.not_kept is NotKept.NO_ROOM
+        without = self.tr("There is no disk space to keep the previous run.") if full else ""
+        self.run_band.follow(self._index, again=both, instead=without)
         self._show_states()
         return ""
 
@@ -3511,6 +3686,7 @@ class MainWindow(QMainWindow):
         pages.setFocusPolicy(Qt.FocusPolicy.TabFocus if several else Qt.FocusPolicy.NoFocus)
 
     def _run_failed(self, message: str) -> None:
+        self._runs.end(well=False)
         self._run_broke = self._run_document is self._document
         self._run_ended()
         self.run_label.setText(self.tr("failed"))
@@ -3545,6 +3721,10 @@ class MainWindow(QMainWindow):
             self._previewer.shutdown()
             self.meshing.shutdown()
             self.mesh_check.shutdown()
+            if self._run_active:
+                self._runner.wait(ENDING_S)
+            self._runs.shutdown()
+            self.run_band.shutdown()
             self._reader.shutdown()
             self.study_panel.shutdown()
             self.view.close_view()
@@ -3556,11 +3736,6 @@ class MainWindow(QMainWindow):
 
 def _titles(form: FormWidget | None) -> tuple[str, ...]:
     return tuple(e.spec.title for e in form.editors.values()) if form is not None else ()
-
-
-def _in_geometry(path: KeyPath) -> bool:
-    """Whether a node is a shape, a region or a boundary of a geometry of shapes."""
-    return path[:-1] in (builder.SHAPES, builder.REGIONS, builder.BOUNDARIES)
 
 
 def _shape_text(name: str, spaces: Sequence[str]) -> str:
@@ -3580,6 +3755,8 @@ def _item(node: OutlineNode, icon_of: Callable[[KeyPath], str]) -> QStandardItem
     item.setData(node.label, LABEL_ROLE)
     item.setData(node.detail, DETAIL_ROLE)
     help_text = with_file_name(node.detail or node.label, node.in_file)
+    if is_part(node.path) and node.detail != node.label:  # a narrow tree cuts the name
+        help_text = f"{node.label}: {node.detail}"
     item.setData(help_text, HELP_ROLE)
     item.setData(node.type_beside, BESIDE_ROLE)
     item.setToolTip(help_text)
@@ -3629,13 +3806,6 @@ def _store_engine_settings(settings: EngineSettings) -> None:
     QSettings().setValue(SETTINGS_KEY, json.dumps(settings.to_dict()))
 
 
-def path_of(data: Any) -> KeyPath | None:
-    """Return the key path stored in a tree item, or ``None``."""
-    if not isinstance(data, str):
-        return None
-    return tuple(json.loads(data))
-
-
 def application() -> QApplication:
     """Return the running Qt application, making one when there is none."""
     app = QApplication.instance()
@@ -3647,4 +3817,5 @@ def application() -> QApplication:
     app.setOrganizationName("Omphys")
     app.setWindowIcon(app_icon())
     install_language(app)
+    use_appearance(stored_appearance())
     return app

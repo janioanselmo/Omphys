@@ -72,7 +72,6 @@ def window(
     monkeypatch.setattr(main, "confirm_abort", lambda: True)
     main.errors = []  # type: ignore[attr-defined]
     monkeypatch.setattr(main, "report_error", main.errors.append)  # type: ignore[attr-defined]
-    main.vtk_action.blockSignals(True)  # do not touch the user's settings
     assert main.open_file(model)
     qtbot.waitUntil(lambda: main.last_result is not None, timeout=30_000)
     assert main.last_result is not None and main.last_result.ok
@@ -297,7 +296,7 @@ def test_views_are_drawn_again_after_a_run(
     shutil.copytree(DATA / "heated_plate", folder)
     for _run in range(2):
         window.run_popen = _engine_that_solved(str(folder / "manifest.json"))
-        window.vtk_action.setChecked(False)
+        window.write_vtk = False
         assert window.run_model()
         qtbot.waitUntil(lambda: not window.running, timeout=30_000)
         _settled(window, qtbot)

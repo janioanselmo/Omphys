@@ -1,0 +1,66 @@
+{
+ "model": {
+  "path": "examples/multiphysics/exothermic_slab/model.yaml",
+  "first": "v1.3.0",
+  "last": "v1.6.0",
+  "key": "426bc043152bd9ae"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 40,
+  "vertices": 41
+ },
+ "run": {
+  "unknowns": 243,
+  "newton_iterations": 5,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   10.0
+  ]
+ },
+ "numbers": {
+  "field.steady.1.c_e.c_e [min]": [40.9195384109, "mol/m**3"],
+  "field.steady.1.c_e.c_e [max]": [100.0, "mol/m**3"],
+  "field.steady.1.c_p.c_p [min]": [0.0, "mol/m**3"],
+  "field.steady.1.c_p.c_p [max]": [73.8505769864, "mol/m**3"],
+  "field.steady.1.heat.temperature [min]": [500.0, "K"],
+  "field.steady.1.heat.temperature [max]": [511.816092318, "K"],
+  "boundary.steady.1.c_e.molar_flow [surface]": [-0.0904944578113, "mol/(m^2*s)"],
+  "boundary.steady.1.c_e.molar_flow [centre]": [0.0, "mol/(m^2*s)"],
+  "boundary.steady.1.c_p.molar_flow [surface]": [0.0904944578113, "mol/(m^2*s)"],
+  "boundary.steady.1.c_p.molar_flow [centre]": [0.0, "mol/(m^2*s)"],
+  "boundary.steady.1.heat.heat_flow [surface]": [5429.66746868, "W/m^2"],
+  "boundary.steady.1.heat.heat_flow [centre]": [0.0, "W/m^2"],
+  "probe.steady.1.c_e.c_e [across, min]": [40.9195384109, "mol/m**3"],
+  "probe.steady.1.c_e.c_e [across, max]": [100.0, "mol/m**3"],
+  "probe.steady.1.c_p.c_p [across, min]": [3.04721134454e-16, "mol/m**3"],
+  "probe.steady.1.c_p.c_p [across, max]": [73.8505769864, "mol/m**3"],
+  "probe.steady.1.heat.temperature [across, min]": [500.0, "K"],
+  "probe.steady.1.heat.temperature [across, max]": [511.816092318, "K"],
+  "history.steady_c_e.c_e [across, min]": [40.9195384109, "mol/m**3"],
+  "history.steady_c_e.c_e [across, max]": [100.0, "mol/m**3"],
+  "history.steady_c_e.c_e [across, mean]": [60.0795042489, "mol/m**3"],
+  "history.steady_c_e.c_e.rows [across]": [5.0, "1"],
+  "history.steady_c_p.c_p [across, min]": [3.04721134454e-16, "mol/m**3"],
+  "history.steady_c_p.c_p [across, max]": [73.8505769864, "mol/m**3"],
+  "history.steady_c_p.c_p [across, mean]": [49.9006196888, "mol/m**3"],
+  "history.steady_c_p.c_p.rows [across]": [5.0, "1"],
+  "history.steady_heat.temperature [across, min]": [500.0, "K"],
+  "history.steady_heat.temperature [across, max]": [511.816092318, "K"],
+  "history.steady_heat.temperature [across, mean]": [507.98409915, "K"],
+  "history.steady_heat.temperature.rows [across]": [5.0, "1"]
+ }
+}

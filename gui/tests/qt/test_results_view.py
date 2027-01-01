@@ -165,8 +165,7 @@ def window(
     errors: list[str] = []
     monkeypatch.setattr(main, "report_error", errors.append)
     main.errors = errors  # type: ignore[attr-defined]
-    main.vtk_action.blockSignals(True)  # do not touch the user's settings
-    main.vtk_action.setChecked(True)
+    main.write_vtk = True
     assert main.open_file(folder / "model.yaml")
     qtbot.waitUntil(lambda: main.last_result is not None, timeout=30_000)
     return main
@@ -218,8 +217,10 @@ def test_a_run_ends_with_its_results(window: MainWindow, qtbot: QtBot) -> None:
     wait(qtbot, window.results_view)
     assert "20 to 48.853 \N{DEGREE SIGN}C" in window.results_view.status.toolTip()
     degrees = "\N{DEGREE SIGN}C"
-    said = f"Lowest 20 {degrees} \N{MIDDLE DOT} Highest 48.85 {degrees}"
-    assert window.results_view.status.text() == said
+    said = window.results_view.status.text()
+    assert said.startswith(
+        f"Temperature: highest 48.85 {degrees} at x = 0 mm, y = 0 mm; lowest 20 "
+    )
     assert "Results of heated_plate" in window.log.toPlainText()
     window.new_model()  # another model: these are not its results
     assert window.results_view.results is None
@@ -292,7 +293,7 @@ def test_a_unit_box_in_use_keeps_the_step(window: MainWindow, qtbot: QtBot, keys
 def test_the_field_the_run_began_in_does_not_keep_the_step(
     window: MainWindow, qtbot: QtBot
 ) -> None:
-    window.vtk_action.setChecked(False)  # else the form is built again before the run
+    window.write_vtk = False  # else the form is built again before the run
     line = _run_with_a_field(window, qtbot, focus_first=True)
     assert line.hasFocus()
     window.run_popen.finish(qtbot)  # type: ignore[attr-defined]
@@ -301,7 +302,7 @@ def test_the_field_the_run_began_in_does_not_keep_the_step(
 
 
 def test_the_field_the_run_began_in_may_be_gone(window: MainWindow, qtbot: QtBot) -> None:
-    window.vtk_action.setChecked(False)
+    window.write_vtk = False
     line = _run_with_a_field(window, qtbot, focus_first=True)
     window.select_path(("physics", "heat", "boundary_conditions", 1))
     qtbot.waitUntil(lambda: not isValid(line), timeout=5_000)  # its form was deleted
@@ -360,7 +361,7 @@ def test_results_that_cannot_be_shown_keep_the_step(window: MainWindow, qtbot: Q
 
 def test_the_model_is_left_alone_when_vtk_is_turned_off(window: MainWindow, qtbot: QtBot) -> None:
     before = window.document.text
-    window.vtk_action.setChecked(False)
+    window.write_vtk = False
     window.run_popen = _engine_that_solved("results/nowhere/manifest.json")
     assert window.run_model()
     assert window.document.text == before

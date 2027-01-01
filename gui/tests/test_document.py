@@ -109,6 +109,67 @@ def test_syntax_error_keeps_the_text_and_blocks_edits() -> None:
     assert document.value(("name",)) == "closed"
 
 
+NOT_YAML_ERRORS = {
+    "a number that is none": ("a: 1\nb: !!float abc\n", 2, "cannot read 'abc' as a number"),
+    "5000 digits": ("a: " + "9" * 5000 + "\n", 1, "as a number"),
+    "no such date": ("a: 1\nb: 2026-13-45\n", 2, "as a date"),
+    "deep": ("a: " + "[" * 3000 + "]" * 3000 + "\n", 1, "inside one another"),
+    "deep, never closed": ("a: " + "[" * 20000, 1, "inside one another"),
+    "a list inside itself": ("a: &x\n  - *x\n", 2, "no end"),
+    "half of a character": ('a: "\\ud800"\n', 1, "half of a character"),
+    "a control character": ("a: 1\nb: \x07\n", 2, "U+0007"),
+    "a comment before the value": ("a: 1\nb: # note\n  2\n\nc: 3\n", 2, "move it"),
+}
+
+
+@pytest.mark.parametrize("name", NOT_YAML_ERRORS)
+def test_any_text_that_cannot_be_read_is_kept_and_its_place_told(name: str) -> None:
+    text, line, said = NOT_YAML_ERRORS[name]
+    document = ModelDocument("name: before\n")
+    document.set_text(text)
+    assert document.text == text
+    assert document.data is None
+    problem = document.syntax_problem
+    assert problem is not None
+    assert said in problem.message
+    assert problem.line == line
+    assert problem.column is not None
+
+
+def test_aliases_of_aliases_are_refused_before_they_fill_the_memory() -> None:
+    rows = ["a0: &a0 [1, 1, 1, 1]"]
+    rows += [f"a{i}: &a{i} [{', '.join([f'*a{i - 1}'] * 10)}]" for i in range(1, 12)]
+    problem = ModelDocument("\n".join(rows)).syntax_problem
+    assert problem is not None
+    assert "aliases" in problem.message
+
+
+def test_a_text_that_no_file_can_hold_is_not_written(tmp_path: Path) -> None:
+    file = tmp_path / "model.yaml"
+    file.write_text("name: good\n", encoding="utf-8")
+    document = ModelDocument.open(file)
+    document.set_text("name: good\nother: \ud800\n")
+    with pytest.raises(DocumentError, match="line 2"):
+        document.save()
+    assert file.read_text(encoding="utf-8") == "name: good\n"
+
+
+def test_an_edit_that_cannot_be_written_leaves_the_document_as_it_was(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = ModelDocument("name: before  # note\n")
+
+    def fails(*_: object) -> str:
+        raise NotImplementedError("overlap in comment")
+
+    monkeypatch.setattr("omphys_gui.model.document._dump", fails)
+    with pytest.raises(DocumentError):
+        document.set_value(("name",), "after")
+    assert document.text == "name: before  # note\n"
+    assert document.value(("name",)) == "before"
+    assert document.comments_at_risk() == ()
+
+
 def test_new_model_is_unsaved_and_has_the_main_sections() -> None:
     document = ModelDocument()
     assert document.text == NEW_MODEL
