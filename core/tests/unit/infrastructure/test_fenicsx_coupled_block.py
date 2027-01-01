@@ -15,9 +15,11 @@ from typing import Any
 import pytest
 
 from omphys.application.ports.simulation import SimulationError
+from omphys.infrastructure.fenicsx import progress
 from omphys.infrastructure.fenicsx.coupled import (
     ROW_RETRIES,
     CouplingStatistics,
+    RowBalance,
     _Block,
     _data_scales,
     _row_scales,
@@ -56,12 +58,16 @@ class _FakeBlock(_Block):
         states: Sequence[Any],
         data: Sequence[float] = (),
         noise: Sequence[float] = (0.0, 0.0),
+        loads: Sequence[float] = (math.inf, math.inf),
+        moves: Sequence[Sequence[float]] = (),
     ) -> None:
         self.members = [SimpleNamespace(label="electric"), SimpleNamespace(label="heat")]  # type: ignore[misc]
         self.zero = list(zero)
         self.now = list(start)
         self.data = list(data)
         self.noise = list(noise)
+        self.loads = list(loads)
+        self.moves = list(moves)
         self.newton = _Newton(self, states)  # type: ignore[assignment]
 
     def row_norms(self, at_zero: bool = False, linearised: bool = False) -> list[float]:
@@ -72,6 +78,16 @@ class _FakeBlock(_Block):
 
     def round_off(self) -> list[float]:
         return list(self.noise)
+
+    def balances(self, rtol: float) -> list[RowBalance]:
+        rows = zip(self.now, self.loads, self.noise, strict=True)
+        return [RowBalance(residual, load, noise) for residual, load, noise in rows]
+
+    def _owned_values(self) -> list[Any]:
+        return []
+
+    def _moved(self, before: Sequence[Any]) -> list[float]:
+        return list(self.moves.pop(0)) if self.moves else [1.0, 1.0]
 
 
 def test_row_scales_fall_back_to_the_current_residual() -> None:
@@ -188,3 +204,60 @@ def test_the_data_are_not_asked_for_when_the_start_is_enough() -> None:
     block = _FakeBlock([NAN, 1.0], [100.0, 1.0], states=[[1e-7, 1e-12]])
     block.solve(rtol=1e-8, atol=1e-10, statistics=CouplingStatistics())
     assert block.newton.calls == [True]
+
+
+def _said(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What the run warns of, from here on."""
+    said: list[str] = []
+    monkeypatch.setattr(progress, "warn_once", lambda message, about="": said.append(message))
+    return said
+
+
+def test_small_equations_are_judged_without_the_prescribed_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """1 V prescribed, equations of 1e-8 A: 9e-9 A is below 1e-8 V, and not solved."""
+    said = _said(monkeypatch)
+    states = [[9e-9, 1e-12], [1e-11, 1e-12], [1e-17, 1e-12]]
+    block = _FakeBlock([1.0, 1.0], [1e-8, 1.0], states, loads=[1e-8, 1.0])
+    statistics = CouplingStatistics()
+    block.solve(rtol=1e-8, atol=0.0, statistics=statistics)
+    assert block.newton.calls == [True, False, False]
+    assert block.newton.continuation is True
+    assert block.newton.full_steps is False
+    assert statistics.iterations == 6
+    assert not said
+
+
+@pytest.mark.parametrize(
+    ("loads", "noise"),
+    [([0.0, 1.0], [0.0, 0.0]), ([1e-20, 1.0], [2e-20, 0.0]), ([1e-8, 1.0], [1e-9, 0.0])],
+    ids=["no load", "a load that is round-off", "a residual that is round-off"],
+)
+def test_nothing_to_judge_is_left_as_it_is(loads: list[float], noise: list[float]) -> None:
+    block = _FakeBlock([1.0, 1.0], [1.0, 1.0], [[9e-10, 1e-12]], noise=noise, loads=loads)
+    block.solve(rtol=1e-8, atol=0.0, statistics=CouplingStatistics())
+    assert block.newton.calls == [True]
+
+
+def test_fields_that_no_longer_move_are_solved(monkeypatch: pytest.MonkeyPatch) -> None:
+    said = _said(monkeypatch)
+    states = [[9e-9, 1e-12]] * 2
+    block = _FakeBlock([1.0, 1.0], [1.0, 1.0], states, loads=[1e-8, 1.0], moves=[[1e-12, 0.0]])
+    block.solve(rtol=1e-8, atol=0.0, statistics=CouplingStatistics())
+    assert block.newton.calls == [True, False]
+    assert not said
+
+
+@pytest.mark.parametrize("runs", [[None], [[9e-9, 1e-12]] * ROW_RETRIES], ids=["fails", "stays"])
+def test_small_equations_that_stay_unsolved_warn(
+    runs: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run goes on, as it did, and names the physics and what to do."""
+    said = _said(monkeypatch)
+    block = _FakeBlock([1.0, 1.0], [1.0, 1.0], [[9e-9, 1e-12], *runs], loads=[1e-8, 1.0])
+    block.solve(rtol=1e-8, atol=0.0, statistics=CouplingStatistics())
+    assert block.newton.calls == [True] + [False] * len(runs)
+    [message] = said
+    assert "electric 0.9." in message
+    assert "coupling_strategy: segregated" in message

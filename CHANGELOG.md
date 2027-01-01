@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- GUI: *Edit → Preferences...* (Ctrl+,) has the language, the units, the appearance (new: as the system, light or dark), the
+  daily check for versions, the VTK files of the results and the engine, on one page. The choices made before stay.
+- GUI: the form of the mesh has a table of the zones with smaller cells: where, the size and the transition.
 - GUI: after a run, a line over the results says what changed in the model since the run before ("height 25 mm → 40 mm"), and
   *See side by side* shows both: the same field, time, section and point of view, one range of colours, and how much the
   highest and the lowest value changed. The run before is kept in `results/<model>_previous` (ADR 0088).
@@ -82,6 +85,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- GUI: the model tree is the only list of shapes, regions and boundaries: it says what each is made of, its ticks show or hide
+  a shape, and Ctrl or Shift selects several for the tools above the view. *Create* also imports a file, and *Names in the
+  geometry* folds into a line.
+- GUI: *View → Units*, *View → Language*, *Run → Write VTK files for the results view* and *Help → Check for new versions once
+  a day* are now in *Edit → Preferences...*. *Run → Engine settings...* opens it at the engine.
+- GUI: the forms no longer show the version of the file, the level of the mesh (the buttons above the view choose it), nor the
+  source of a geometry that is empty or made of shapes.
 - **Behaviour change:** a transient step of a physics that stores nothing in time (electric
   currents, a `pde` without a time derivative) is refused, as a stationary one, where nothing fixes
   the value of the field in a connected part of the domain. A condition that the time, an event or
@@ -122,8 +132,17 @@ All notable changes to this project are documented here. The format follows
   is larger (#743).
 - GUI: a flat geometry is framed with room round it for the symbols.
 
+### Removed
+
+- GUI: the button *Add geometry* and the menu *Edit → Geometry → Primitive*: *Create*, above the view, makes the same shapes.
+
 ### Fixed
 
+- A monolithic group could leave one physics unsolved, without a word, when its equations are far smaller than its
+  prescribed values: electrostatics (any permittivity), species with the diffusivity of a liquid, currents in an insulator
+  (1e-8 S/m and below), next to heat. Fields were 0.4 to 4 % off in our cases, and 11 % in one. The equations of each physics
+  are now also judged without the prescribed values, and solved on where needed; a run warns if they do not get there. Since
+  0.1.0. Segregated groups, a physics on its own and the groups with a flow that we measured were right (ADR 0029).
 - A model file with odd content no longer ends `omphys validate` or `omphys migrate` in a Python
   error, an endless wait or full memory: impossible dates, numbers too large, files that are not
   UTF-8, control characters, a list inside itself, very deep nesting, aliases of aliases, units

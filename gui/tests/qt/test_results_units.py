@@ -232,13 +232,19 @@ def test_a_table_has_a_unit_for_each_quantity(view: ResultsView, qtbot: QtBot) -
     assert first() == pytest.approx(before * {"Hz": 1e-6, "kHz": 1e-3}[unit])
 
 
+def _use(window: MainWindow, system: str) -> None:
+    """Choose a system of units in the preferences."""
+    dialog = window.preferences()
+    dialog.units_box.setCurrentIndex(dialog.units_box.findData(system))
+    window.use_preferences(dialog)
+
+
 def test_a_system_of_units_shows_the_whole_window(qtbot: QtBot) -> None:
     window = MainWindow(load_schema=False, live_validation=False, render_3d=False)
     qtbot.addWidget(window)
     _open(window.results_view, qtbot, "ramped_wall")
     window.sweep_panel.open(DATA / "wall_sweep")
-    imperial = window.units_menu.actions()[2]
-    imperial.trigger()
+    _use(window, "imperial")
     assert "to 158 \N{DEGREE SIGN}F" in window.results_view.status.toolTip()  # 70 degC
     plot = window.sweep_panel.plot.plot
     assert plot is not None and (plot.x_unit, plot.y_unit) == ("in", "degF")
@@ -246,12 +252,13 @@ def test_a_system_of_units_shows_the_whole_window(qtbot: QtBot) -> None:
     box.activated.emit(box.findText("More units..."))
     _pick(box, "K")  # holds for the temperatures of every view
     assert "to 343.15 K" in window.results_view.status.toolTip()
-    window.units_menu.actions()[0].trigger()
+    _use(window, "everyday")
     assert "to 343.15 K" in window.results_view.status.toolTip()
     assert window.sweep_panel.against_unit_box.currentText() == "mm"
     other = MainWindow(load_schema=False, live_validation=False, render_3d=False)
     qtbot.addWidget(other)
-    assert other.units_menu.actions()[0].isChecked()
+    dialog = other.preferences()
+    assert dialog.units_box.currentText() == "Everyday (\N{DEGREE SIGN}C, mm, MPa)"
 
 
 def test_settings_that_cannot_be_read_are_none(monkeypatch: pytest.MonkeyPatch) -> None:

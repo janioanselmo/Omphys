@@ -81,7 +81,7 @@ class UpdateBar(QFrame):
                 "Check for new versions, at most once a day?\n"
                 "Omphys asks GitHub for the list of the latest version. It sends nothing about "
                 "you or your models; GitHub sees your network address, as in any visit. "
-                "The menu Help changes this at any time."
+                "Edit, Preferences changes this at any time."
             )
         )
         self.asking = True

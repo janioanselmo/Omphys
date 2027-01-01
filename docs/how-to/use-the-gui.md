@@ -110,11 +110,12 @@ Up to version 1.4 the window had other menus. Where each command is now:
 | *Model → Search...* | *Add* in the bar of actions, or *Edit → Add → Search...* (Ctrl+K) |
 | *Model → Material, Physics, Study...* | the buttons of the step, or *Edit → Add* |
 | *Model → Move up, Move down, Rename..., Remove* | above the tree, *Edit*, or a right click on the item |
-| *Geometry → Import, Primitive, Add shape...* | *Add geometry* in the step *Geometry*, or *Edit → Geometry* |
+| *Geometry → Import, Primitive, Add shape...* | *Create*, above the view in the step *Geometry*, or *Edit → Geometry* |
 | *Geometry → Update preview* | *Edit → Geometry* (F6) |
 | the whole tree | *View → Whole model tree* |
 | the *Problems* and *Log* panels, always open | the count at the foot, or *View → Problems*, *View → Log* |
 | *File*, *Run* and *Help* | the same places; *Help* has this guide too |
+| *View → Units* and *Language*, *Run → Write VTK files*, *Help → Check for new versions once a day* | *Edit → Preferences...* (Ctrl+,) |
 
 ## Step by step
 
@@ -125,9 +126,9 @@ without that command.
 (guide-geometry)=
 ### Step 1: Geometry
 
-Say what the body is. *Add geometry* offers a simple shape (rectangle, box, cylinder...), several
-shapes to combine, or a file from a CAD program. Then give its size in the form, on the right. The
-tools above the view create and draw shapes too, join and cut them, and move, rotate, mirror and repeat them.
+Say what the body is. *Create*, above the view, offers a simple shape (rectangle, box, cylinder...)
+or imports a file from a CAD program; several shapes can be combined. Then give its size in the form, on the right. The
+other tools above the view draw shapes, join and cut them, and move, rotate, mirror and repeat them.
 
 - A **region** is a part of the body, with a material. A simple shape has one.
 - A **boundary** is a face (in 2D, an edge) where something happens: heat enters, a support holds
@@ -191,7 +192,10 @@ numbers change ([Check the mesh](#guide-mesh-check)).
 A solid that bends also needs elements of degree 2, whatever the level. A solid added in the window has them; in
 a model that has degree 1, or says none, the line above the view says to change it: *Discretization* in its physics.
 
-*By hand* gives the sizes to you: *Max size* is the largest cell. Typing one in the settings does the same. More:
+*By hand* gives the sizes to you: *Max size* is the largest cell. Typing one in the settings does the same.
+
+*Refinements* is a table of the zones with smaller cells: regions, boundaries or a box, the size there, and the length
+over which the cells grow. A zone with a `distance` is shown as YAML. More:
 [Automatic levels](../reference/model-file.md#mesh-level) and
 [Mesh size](../reference/model-file.md#mesh-size).
 
@@ -287,7 +291,7 @@ Any other unit that Omphys understands can be typed; one of another quantity is 
 - A frequency takes no rpm nor rad/s, which are 2π apart from Hz.
 - Gauge and absolute pressures are not converted: the field says which one it takes, where it matters.
 
-*View > Units* chooses what is offered first and shown: *Everyday* (°C, mm, MPa), *SI only* (K, m, Pa) or
+*Units*, in *Edit → Preferences...*, chooses what is offered first and shown: *Everyday* (°C, mm, MPa), *SI only* (K, m, Pa) or
 *Imperial* (°F, in, psi). It changes no model, and a unit chosen beside a value stays.
 
 A field of one number takes a decimal comma: `1,5` becomes `1.5`, as the model file writes it, in every language
@@ -324,9 +328,9 @@ The buttons work on the shapes, regions and boundaries of the geometry too. Each
 or a Gmsh mesh file the model's `geometry.source`; the path is written relative to the model
 when the file is in its folder. A BREP or STL file has no unit: `unit: mm` is written, to be
 checked. A CAD file that replaces another keeps the names' mapping (`regions`, `boundaries`,
-`interfaces`). *Edit → Geometry → Primitive* starts a Gmsh primitive (interval, rectangle, disk,
-annulus, box, cylinder, sphere) with a size to edit in its form; only those that fit the
-model's `space` are accepted. *Edit → Geometry → Add shape* starts a geometry of several shapes: see
+`interfaces`). *Create*, above the view, starts a geometry of shapes; only those
+that fit the model's `space` are offered. For a geometry from a file, its menu has
+*Remove this geometry and build another*. See
 [Build the geometry from shapes](#build-the-geometry-from-shapes). A FreeCAD document (`.FCStd`) is
 imported in the same way: see [Use a FreeCAD document](#use-a-freecad-document).
 
@@ -337,8 +341,8 @@ model that does not validate yet (no material, physics or study, or a wrong one)
 from its `geometry` and `mesh` alone (`omphys mesh --geometry-only`), and the view says
 *geometry only*; when the geometry itself is wrong, the view says why there is no preview,
 with the place in the file in the *Problems* list. *Colour by*
-shows the regions, boundaries or interfaces; cells without a name are grey. The list under
-the view has every region, boundary and interface, and the outer faces (2D: edges) without a
+shows the regions, boundaries or interfaces; cells without a name are grey. *Names in the geometry*, under
+the view, opens the list of names; the line says how many faces have none. The list has every region, boundary and interface, and the outer faces (2D: edges) without a
 boundary name: selecting a name shows it in the view (in 3D the whole face is coloured, with a wide line round it), and Enter with several selected (Ctrl or
 Shift) adds them all to the form, as a rectangle on the view does. The lines of the mesh are drawn only in the step *Mesh*.
 
@@ -529,14 +533,15 @@ because it could be two different numbers.
 - In a repeated shape the handles are of the first copy; the others follow when the geometry is built.
 - Without the mouse, use the row above the view or the form.
 
-With *Geometry* selected in the tree, a panel above the form lists the **shapes**, **regions**
-and **boundaries** of the geometry ([ADR 0066](../adr/0066-geometry-builder.md)); they are
-nodes of the tree too. All it does is written in `geometry` in the model file, which stays the
+The model tree lists the **shapes**, **regions** and **boundaries** of the geometry
+([ADR 0066](../adr/0066-geometry-builder.md)), with what each is made of. The tick of a shape shows or hides it
+in the view, and changes nothing in the file. Ctrl or Shift and a click select several, in the order that the
+tools use. All that the tools do is written in `geometry` in the model file, which stays the
 only source: the same can be written by hand, as in
 [Build a geometry from shapes](build-a-geometry-from-shapes.md).
 
 - **Create** offers the shapes that fit the model's `space`, with a starting size to edit
-  in the form (*Add geometry → Add shape* does the same). Lengths take parameters (`$L`, `$(L/2)`); a size or a position is a line with
+  in the form (*Edit → Geometry → Add shape* does the same). Lengths take parameters (`$L`, `$(L/2)`); a size or a position is a line with
   commas: `4 cm, $w, 1 cm`. The first shape of a model is also its first region. The next ones
   are marked with a warning, *not used by any region*, until one uses them: the view shows them
   translucent, in orange, and the list under it as *Shapes in no region*. They have no faces to
@@ -913,8 +918,8 @@ large pictures are better as an MP4.
 **The files it reads.** The view reads the VTK files (`.pvd`), not XDMF, the engine's default:
 the VTK library installed with the GUI has no reader for the XDMF files Omphys writes. So,
 before a run, the GUI adds `vtk` to the model's `output.formats`, keeps the formats already
-there, saves the model and says so in the log. *Run → Write VTK files for the results view*
-turns this off; the model is then left as it is. An empty list (`formats: []`, no field files)
+there, saves the model and says so in the log. The box *Write VTK files for the results view*, in
+*Edit → Preferences...*, turns this off; the model is then left as it is. An empty list (`formats: []`, no field files)
 is always left alone, and so is a model with a `sweep:` block: write `output: {formats: [vtk]}`
 in it to look at its points.
 
@@ -989,7 +994,7 @@ in WSL).
 
 ## The engine
 
-*Run → Engine settings...* says how to reach the engine: the engine file an installer
+*Run → Engine settings...* (the same as *Edit → Preferences...*, *Engine*) says how to reach the engine: the engine file an installer
 wrote (`%APPDATA%\Omphys\engine.json` on Windows, see
 [Use Omphys on Windows](use-on-windows.md)), or by hand the mode (`native`, `wsl`, `docker`),
 the `omphys` command, the WSL distribution and micromamba environment, or the Docker image;
@@ -1093,7 +1098,7 @@ save or close the model.
 
 The second time it opens, Omphys asks, in a bar under the actions, whether to check for new versions.
 Until you say yes, nothing is sent. If you close it without an answer, it asks once more the next time, and then never
-again, without checking; *Help → Check for new versions once a day* turns the checks on and off at any time.
+again, without checking; *Edit → Preferences...* turns the checks on and off at any time.
 
 - **When:** at most once a day, after the window opened, without holding it. If there is no network or
   the answer is not right, nothing appears.
@@ -1169,8 +1174,8 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
 - **Small screens:** at 1366 × 768 the forms fit without scrolling sideways, up to 125 %
   scaling; at 150 % the widest ones (a list of materials) still scroll, and the *Results* and
   *Sweep* tabs scroll down with the window. The panels can be closed (*View*) or made narrower.
-- **Language:** the interface follows the language of the system, English or Portuguese; *View > Language* chooses
-  one, from the next start. In Portuguese, the guide and a few messages of *Problems* are still in English; the tooltip of a translated one has what
+- **Language:** the interface follows the language of the system, English or Portuguese; *Edit → Preferences...* chooses
+  one, from the next start, and also light or dark colours. In Portuguese, the guide and a few messages of *Problems* are still in English; the tooltip of a translated one has what
   the check said in English, the same as in `omphys validate`. The YAML text, the units and the way
   of writing numbers are the same in every language. The search finds a title in both.
 - **Installer:** the Windows `.exe` comes with 1.3.0, unsigned for now

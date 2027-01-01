@@ -48,7 +48,7 @@ _ROWS_SHOWN = 8
 """Rows beyond which the table scrolls."""
 
 
-class _RowsEditor(FieldEditor):
+class RowsEditor(FieldEditor):
     """A table with lists in its cells, a button in each row and one that adds a row.
 
     Each change is one edit of the document (:class:`DocumentEdit`), after which the table shows
@@ -71,6 +71,7 @@ class _RowsEditor(FieldEditor):
         super().__init__(spec, parent)
         self._read = read
         self._findings: tuple[Finding, ...] = ()
+        self._changes: tuple[KeyPath, ...] = (BOUNDARIES,)
         self._rows: tuple[Any, ...] = ()
         self.table = QTableWidget(self)
         self.table.setAccessibleName(spec.title)
@@ -119,6 +120,7 @@ class _RowsEditor(FieldEditor):
         return box
 
     def set_value(self, value: Any) -> None:
+        """Show what the model holds now."""
         super().set_value(value)
         self._show()
 
@@ -200,6 +202,7 @@ class _RowsEditor(FieldEditor):
             elif not (line.hasFocus() and line.isModified()):  # what is being typed stays
                 box.setCurrentIndex(box.findData(now))
                 box.setEditText(now)
+                line.setCursorPosition(0)  # a long text shows from its start
         box.setAccessibleName(name)
 
     def _remover(self, number: int, name: str) -> None:
@@ -273,8 +276,9 @@ class _RowsEditor(FieldEditor):
                 document.set_text(before)  # no half-made edit
                 raise
 
-        reshapes = source_kind(self._read(("geometry", "source"))) == "freecad"
-        self.committed.emit(DocumentEdit(attempt, reshapes, (BOUNDARIES,)))
+        kind = source_kind(self._read(("geometry", "source")))
+        reshapes = bool(self._changes) and kind == "freecad"  # its names have fields
+        self.committed.emit(DocumentEdit(attempt, reshapes, self._changes))
         self._show()
 
     # ------------------------------------------------------------------ of each table
@@ -295,7 +299,7 @@ class _RowsEditor(FieldEditor):
         raise NotImplementedError
 
 
-class SidesEditor(_RowsEditor):
+class SidesEditor(RowsEditor):
     """The sides of a primitive: a boundary, of the model or new, and the side it takes."""
 
     def __init__(
@@ -342,7 +346,7 @@ class SidesEditor(_RowsEditor):
         geometry_tables.remove_side(document, row)
 
 
-class InterfacesEditor(_RowsEditor):
+class InterfacesEditor(RowsEditor):
     """The interfaces: a name and the two regions, in the order that a flow counts."""
 
     def __init__(
