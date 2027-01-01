@@ -264,6 +264,9 @@ residual over its change when the free values change in their last digit:
 | sink, segregated group, both forms integrated with degree 12 | 6 of the 7 | 0: failed | | |
 | exchange of 8e23 W/(m³ K) at 310 K, all three | 16 | 0: right | up to 200 | 0.1 at most |
 
+One more of the 23 runs of one physics ended "ok" between 300 and 320 K without having been solved: the field was
+still that of the instant before, with the residual of its start, 5.2e51. It now fails too.
+
 **Decision.** A solution is refused if its residual
 
 - is above that of the zero field (that at the start, where this one is zero or not finite); and
