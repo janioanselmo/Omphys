@@ -11,7 +11,7 @@
 Two defaults of the model file gave wrong numbers that nobody asked for (ADR 0086):
 
 - a solid without `discretization.degree` had elements of degree 1. In a beam at the mesh level `normal`
-  the deflection was off by 11 %, and by up to 76 % in other bodies that bend;
+  the deflection was off by 11 %, and in those of ADR 0086 by 37 % to 76 %;
 - `angle: 45` was read as 45 rad, which is 2578 degrees.
 
 Version 1.7 only tells of them. Decisions of the author: on 2026-12-31, that in 2.0 the solid has degree 2
