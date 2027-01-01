@@ -218,8 +218,10 @@ def test_a_run_ends_with_its_results(window: MainWindow, qtbot: QtBot) -> None:
     wait(qtbot, window.results_view)
     assert "20 to 48.853 \N{DEGREE SIGN}C" in window.results_view.status.toolTip()
     degrees = "\N{DEGREE SIGN}C"
-    said = f"Lowest 20 {degrees} \N{MIDDLE DOT} Highest 48.85 {degrees}"
-    assert window.results_view.status.text() == said
+    said = window.results_view.status.text()
+    assert said.startswith(
+        f"Temperature: highest 48.85 {degrees} at x = 0 mm, y = 0 mm; lowest 20 "
+    )
     assert "Results of heated_plate" in window.log.toPlainText()
     window.new_model()  # another model: these are not its results
     assert window.results_view.results is None

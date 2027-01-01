@@ -9,10 +9,35 @@ from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import Finding, Severity
-from omphys.domain.shared import Identifier
+from omphys.domain.shared import Identifier, did_you_mean
 from omphys.domain.study import TimeScheme, Transient
 from omphys_battery.domain.settings import BatterySettings, CellSettings
 from omphys_heat.domain import HEAT_TRANSFER
+
+PARAMETER_SETS = (
+    "Ai2020",
+    "Bonkile2024",
+    "Chayambuka2022",
+    "Chen2020",
+    "Chen2020_composite",
+    "ECM_Example",
+    "Ecker2015",
+    "Ecker2015_graphite_halfcell",
+    "MSMR_Example",
+    "Marquis2019",
+    "Mohtat2020",
+    "MolicelP45B_AboutEnergy2026",
+    "NCA_Kim2011",
+    "OKane2022",
+    "OKane2022_graphite_SiOx_halfcell",
+    "ORegan2022",
+    "Prada2013",
+    "Ramadass2004",
+    "Sulzer2019",
+    "Xu2019",
+)
+"""The sets that PyBaMM 26.12 has. A name out of them is only suspicious: a package of the user may
+add its own (entry points ``pybamm_parameter_sets``), and the run asks PyBaMM itself."""
 
 
 def cell_findings(model: SimulationModel) -> Iterable[Finding]:
@@ -53,6 +78,7 @@ def cell_findings(model: SimulationModel) -> Iterable[Finding]:
     for interface, cell in zip(setup.interfaces, setup.settings.cells, strict=True):
         yield from _heat_findings(model, interface)
         yield from _current_findings(cell, step)
+        yield from _set_findings(cell)
 
 
 def _heat_findings(model: SimulationModel, interface: CoSimulationInterface) -> Iterable[Finding]:
@@ -90,6 +116,20 @@ def _heat_findings(model: SimulationModel, interface: CoSimulationInterface) -> 
             "more than once; keep one source per region"
         )
         yield Finding(msg, (*path, "read"))
+
+
+def _set_findings(cell: CellSettings) -> Iterable[Finding]:
+    """Warn of a parameter set that PyBaMM does not have, which the run would refuse."""
+    name = cell.parameters
+    if name in PARAMETER_SETS:
+        return
+    msg = (
+        f"PyBaMM has no parameter set {name!r}, and the run stops without it, unless a package of "
+        "yours adds it"
+    )
+    if hint := did_you_mean(name, PARAMETER_SETS):
+        msg = f"{msg}; {hint}"
+    yield Finding(msg, ("interfaces", cell.name, "parameters"), Severity.WARNING)
 
 
 def _current_findings(cell: CellSettings, step: Transient) -> Iterable[Finding]:

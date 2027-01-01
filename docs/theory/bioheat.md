@@ -152,6 +152,8 @@ Integration tests in `modules/bio/tests/integration/`, each run serially and wit
 | --- | --- | --- |
 | `test_bioheat_mms.py` | MMS, 2D square, perfusion, metabolism, Dirichlet and convection | L2 rate P1 2.10, P2 3.10 (expected 2 and 3) |
 | | the same with an `advection` source | L2 rate P1 2.04, P2 3.11 |
+| | the same in a cube, still and moving (31/12/2026) | L2 rate P1 2.09 and 1.94, P2 2.95 and 2.98 |
+| | the same in a cylinder, `2d_axisymmetric`, still and moving (31/12/2026) | L2 rate P1 2.10 and 2.07, P2 3.11 and 3.13 |
 | `test_bioheat_analytic.py` | decay rates of a perfused bar moving at $v L/\alpha = 8$, 40 P2 cells ([ADR 0051](../adr/0051-eigenvalue-study.md)) | $\lambda_n = h_v/(\rho c_p) + \alpha (n\pi/L)^2 + v^2/(4\alpha)$ to 1e-6 |
 | `test_bioheat_analytic.py` | slab 20 mm, surface at 34 °C (P2, 0.5 mm) | max error 1e-9 K; surface heat flow equal to $-k\theta_0 m \tanh(mL)$ to 1e-6 |
 | | deep tissue, $mL = 12$ | within 1e-6 K of $\theta_0 e^{-mx}$ over the half next to the surface |
@@ -160,6 +162,7 @@ Integration tests in `modules/bio/tests/integration/`, each run serially and wit
 | | long transient | reaches $T_{eq}$ to 1e-9 K |
 | | sine decay, Crank-Nicolson, 2 s steps | max error 1.5e-5 K on an amplitude of 2 K |
 | `test_bio_muscle_slab_example.py` | `examples/bio/muscle_slab` with library values | closed form to 1e-6 K at 31 points; surface flow 92.63 W/m² |
+| `test_bioheat_analytic.py`, `test_bioheat_damage.py` (31/12/2026) | tissue that only the blood cools or warms, adaptive steps, three tolerances | the error of $T$ and that of $\Omega$ follow the tolerance to the power 0.49 and 0.50 (backward Euler; expected 1/2), 0.63 and 0.67 (Crank-Nicolson; expected 2/3) |
 | `test_bioheat_damage.py` | Arrhenius damage at constant 50 °C, 600 s (P1, P2 nodal; P1 cellwise; two steps; coupled with `joule_heating`) | $\Omega = A e^{-E_a/RT} t$ = 0.5758 to 1e-11 (relative) |
 | | linear ramp 37 → 57 °C over 600 s, steps 60/30/15 s | relative errors 0.157, 0.040, 0.010: order 1.97, 1.99 |
 | `test_bioheat_lesion_volume.py` | uniform 52 °C, 600 s, two layers of 10 mm with $A$ and $A/100$ | lesion = the first layer (0.01 m) to 1e-12; second layer 0 cellwise, under one cell nodal; 0 before $\Omega$ reaches 1; also coupled |
