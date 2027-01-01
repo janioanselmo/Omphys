@@ -721,6 +721,16 @@ cylinder in a square duct, with NGSolve on coarse meshes; the finer ones are run
   it, which leaves two parts, each with its own level: the pressure to 10⁻⁸;
 - a later heat step that reads the velocity: as with the parabola given as an expression, to 10⁻⁹.
 
+**A liquid that conducts a current** (`test_flow_electric.py`): a manufactured solution of the
+currents, the flow and the heat, which read each other (a conductivity that depends on the
+temperature and on the velocity, the Joule heat, the buoyancy, and the heat carried by the flow),
+with both strategies: $L^2$ rates 2.99 (velocity), 2.05 (pressure), 3.01 (temperature, P2) and
+3.04 (potential, P2). And an electromagnetic pump and brake, in which the force of the current moves
+the liquid and the motion $\mathbf{u} \times \mathbf{B}$ opposes the current, with the potential and
+the current density as two `pde` physics: the closed solution to $10^{-8}$, also where the motion
+takes 90 % of the current. There use `monolithic`, or `segregated` with the `aitken`
+acceleration: plain sweeps do not converge. No physics or coupling has that motion term ready yet.
+
 ## Not yet
 
 The iterative solver in the segregated loop or with periodic sides, eigenvalue
