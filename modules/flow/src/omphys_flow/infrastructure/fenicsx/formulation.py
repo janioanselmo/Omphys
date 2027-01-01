@@ -232,7 +232,12 @@ class FlowFenicsxFormulation:
                 w = fields[0]
                 return [rho * ufl.dot(ufl.dot(ufl.grad(w), w), v) * dx, None]
 
+            def carried(held: list[Any]) -> list[list[Any | None]]:
+                moved = rho * ufl.dot(ufl.dot(ufl.grad(u), held[0]), v) * dx
+                return [[moved, None], [None, None]]
+
             forms.nonlinear = convection
+            forms.picard = carried
             forms.advice = ADVICE
         if context.step.solver.linear_solver is LinearSolver.ITERATIVE:
             forms.schur = self._schur(context, setup, Q)

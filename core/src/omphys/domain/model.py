@@ -1563,6 +1563,32 @@ class SimulationModel:
             and not self._beyond_iterative(setup, step)
         )
 
+    def _picard_refusals(self, step: Step, in_step: Sequence[Identifier]) -> tuple[str, ...]:
+        """Refuse Picard iterations that no physics of the step would take (ADR 0033).
+
+        They start the solve of a physics whose interface says so (``picard``), on its own in a
+        stationary step; a step that asks for them in vain would seem to have taken them.
+        """
+        if not step.solver.picard_iterations:
+            return ()
+        if not isinstance(step, Stationary):
+            return (
+                "solver.picard_iterations starts the solve of a stationary step; remove it: a "
+                "time step starts from the instant before (ADR 0033)",
+            )
+        able = [label for label in in_step if self.physics_setup(label).interface.picard]
+        if not able:
+            return (
+                "solver.picard_iterations is for a flow, and the step solves "
+                f"{_listing(in_step)}; remove it (ADR 0033)",
+            )
+        if all(self.solved_with(label, step) is not None for label in able):
+            return (
+                f"solver.picard_iterations is for a flow solved on its own, and {_listing(able)} "
+                "is in a coupled group; remove it (ADR 0033)",
+            )
+        return ()
+
     def _iterative_refusals(self, setup: PhysicsSetup, step: Step) -> list[Located]:
         """Refuse the iterative solver where a step asks for it and it is not available."""
         if (
@@ -2711,6 +2737,10 @@ class SimulationModel:
         problems.extend(
             (f"{where}: {message}", (*path, "physics"))
             for message in self._broken_refusals(step, plan)
+        )
+        problems.extend(
+            (f"{where}: {message}", (*path, "solver", "picard_iterations"))
+            for message in self._picard_refusals(step, in_step)
         )
         if isinstance(step, EigenStep):
             readers = [

@@ -92,6 +92,8 @@ def test_solver_settings_defaults() -> None:
         ({"absolute_tolerance": math.inf}, "absolute_tolerance"),
         ({"max_iterations": 0}, "max_iterations"),
         ({"max_iterations": 2.0}, "max_iterations"),
+        ({"picard_iterations": -1}, "picard_iterations"),
+        ({"picard_iterations": 2.0}, "picard_iterations"),
     ],
 )
 def test_solver_settings_invariants(kw: dict[str, object], message: str) -> None:
