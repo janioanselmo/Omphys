@@ -149,17 +149,64 @@ def test_a_residual_at_round_off_is_not_told(fail: Fail, monkeypatch: pytest.Mon
     assert not [w for w in caught if "stopped too soon" in str(w.message)]
 
 
-def test_a_time_step_that_was_not_solved_is_told(fail: Fail) -> None:
-    """The line search fails on a step of 1e100 times the field, and PETSc calls it small."""
+def test_a_time_step_that_was_not_solved_fails(fail: Fail) -> None:
+    """The line search fails on a step of 1e100 times the field, and PETSc calls it small.
+
+    The run went on from the field of 50 s, and failed at 60 s only, or ended there if asked to.
+    """
     from mpi4py import MPI
 
     if MPI.COMM_WORLD.size > 1:
         pytest.skip("what the failed line search gives depends on the round-off")
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        fail("unsolved")
-    [text] = [str(w.message) for w in caught if "Newton's method" in str(w.message)]
-    assert "did not solve the equations at t = 55 s: " in text
+        said = fail("unsolved")
+    assert "at t = 55 s: Newton's method did not converge (PETSc reason -6)" in said
+    assert "try a closer initial value" in said and "a smaller time step" in said
+    assert "look for a source, a property or a rate that takes huge values" in said
+    assert "State variable dose (physics heat)" in said
+    assert not [w for w in caught if "Newton's method" in str(w.message)]
+
+
+def test_a_field_hidden_by_rows_at_round_off_is_solved(
+    write_model: Callable[[str, str], Path], shared_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A few huge rows are at round-off, so no step lowers the norm of all of them.
+
+    The field was accepted as it was at 4, 6 and 8 s. It is that of a run without a line search.
+    """
+    import numpy as np
+    from mpi4py import MPI
+
+    if MPI.COMM_WORLD.size > 1:
+        pytest.skip("which solves are at round-off depends on the partition")
+    ends = []
+    march = nonlinear.NewtonSolver.solve
+
+    def kept(self: nonlinear.NewtonSolver) -> int:
+        before = np.concatenate(nonlinear.snapshot(self.u))
+        iterations = march(self)
+        ends.append((before, np.concatenate(nonlinear.snapshot(self.u))))
+        return iterations
+
+    monkeypatch.setattr(nonlinear.NewtonSolver, "solve", kept)
+    fields = {}
+    for search in ("backtracking", "basic"):
+        ends.clear()
+        text = MODEL.format(
+            name=f"hidden_{search}",
+            size=5,
+            rate=ARRHENIUS,
+            more="",
+            read="exp(-dose)",
+            solver=f"line_search: {search}",
+            step="",
+        ).replace("end: 60 s, step: 5 s", "end: 8 s, step: 2 s")
+        report = run(write_model(f"hidden_{search}", text), shared_dir / f"hidden_{search}")
+        assert report.ok, report.problems
+        before, fields[search] = ends[-1]
+        assert np.abs(fields[search] - before).max() > 0.1
+    assert np.allclose(fields["backtracking"], fields["basic"], rtol=1e-12, atol=0)
 
 
 def test_a_dose_that_is_not_finite_is_named(fail: Fail) -> None:

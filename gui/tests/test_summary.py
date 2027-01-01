@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -24,7 +25,14 @@ from omphys_gui.model.results import (  # noqa: E402
 from omphys_gui.model.shown_units import SI, Scale  # noqa: E402
 from omphys_gui.view3d.bar import end_texts  # noqa: E402
 from omphys_gui.view3d.ends import Ends, Place, find_ends  # noqa: E402
-from omphys_gui.view3d.results import FieldRange, Section, cut_of, scan_range  # noqa: E402
+from omphys_gui.view3d.named import NamedNodes, named_nodes  # noqa: E402
+from omphys_gui.view3d.results import (  # noqa: E402
+    FieldRange,
+    Section,
+    cut_of,
+    load_frame,
+    scan_range,
+)
 from omphys_gui.view3d.summary import bar_text, steps_text, summary_text  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data"
@@ -244,6 +252,133 @@ def test_the_boundaries_are_named_only_where_the_model_says_it() -> None:
     assert _with_source(None) == {}
 
 
+# ---------------------------------------------------------------------- the nodes of the names
+def _named(mesh: Any, regions: bool = True, **more: Any) -> NamedNodes:
+    """A square of two regions that meet at x = 0.5 m, with a boundary that is no side of it."""
+    points = np.asarray(mesh.points, dtype=float)
+    x, y, _ = points.T
+    boundaries = {"hot_wall": points[x == 0], "lid": points[(y == 1) & (x >= 0.5)], **more}
+    two = {"copper": points[x <= 0.5], "steel": points[x >= 0.5]}
+    return NamedNodes(boundaries, two if regions else {})
+
+
+def _said_named(mesh: Any, named: NamedNodes | None = None, **how: Any) -> str:
+    named = _named(mesh) if named is None else named
+    ends = find_ends(mesh, "temperature", None, named=named, **how)
+    return summary_text(_field(), None, STEADY, ends, SI, how.get("bounds", mesh.bounds))
+
+
+def test_a_boundary_is_known_by_its_nodes() -> None:
+    mesh = _square(lambda x, _y: 10.0 - x)
+    assert "highest 10 K everywhere on hot_wall; lowest 9 K in several" in _said_named(mesh)
+    mesh = _square(lambda x, y: np.where((y == 1) & (x >= 0.5), 2.0, x * y))
+    assert "highest 2 K everywhere on lid;" in _said_named(mesh)
+    mesh = _square(lambda x, y: -np.hypot(x - 0.75, y - 1.0))
+    assert "highest 0 K at x = 0.75 m, y = 1 m (on lid);" in _said_named(mesh)
+
+
+def test_away_from_the_boundaries_the_region_is_told() -> None:
+    mesh = _square(lambda x, y: np.hypot(x - 0.25, y - 0.5))
+    assert "lowest 0 K at x = 0.25 m, y = 0.5 m (in copper)." in _said_named(mesh)
+    mesh = _square(lambda x, y: np.where((x == 0.75) & (y < 1) & (y > 0), 0.0, 1.0 + x))
+    assert "lowest 0 K in several places in steel, one at x = 0.75 m, y = " in _said_named(mesh)
+
+
+def test_a_region_of_one_value_is_told_whole() -> None:
+    mesh = _square(lambda x, _y: np.minimum(x, 0.5))
+    assert "highest 0.5 K everywhere in steel;" in _said_named(mesh)
+
+
+def test_where_regions_meet_only_the_place_is_told() -> None:
+    mesh = _square(lambda x, y: np.hypot(x - 0.5, y - 0.5))
+    assert _said_named(mesh).endswith("lowest 0 K at x = 0.5 m, y = 0.5 m.")
+    alone = _named(mesh, regions=False)  # one region: its name tells nothing
+    mesh = _square(lambda x, y: np.hypot(x - 0.25, y - 0.5))
+    assert _said_named(mesh, alone).endswith("lowest 0 K at x = 0.25 m, y = 0.5 m.")
+
+
+def test_where_boundaries_meet_the_place_comes_with_both() -> None:
+    mesh = _square(lambda x, y: np.hypot(x, y - 1.0))
+    top = np.asarray(mesh.points)[np.asarray(mesh.points)[:, 1] == 1]
+    said = _said_named(mesh, _named(mesh, top=top))
+    assert said.endswith("lowest 0 K at x = 0 m, y = 1 m (on hot_wall, top).")
+
+
+def test_a_boundary_that_goes_on_out_of_the_field_is_not_all_told() -> None:
+    mesh = _square(lambda x, _y: 10.0 - x)
+    longer = np.vstack((np.asarray(mesh.points)[:5] * 0.0 + (0.0, 2.0, 0.0), [[0.0, 0.0, 0.0]]))
+    wall = np.vstack((np.asarray(mesh.points)[np.asarray(mesh.points)[:, 0] == 0], longer))
+    said = _said_named(mesh, _named(mesh, hot_wall=wall))
+    assert "highest 10 K in several places on hot_wall;" in said
+
+
+def test_an_element_is_of_the_region_that_has_all_its_nodes() -> None:
+    mesh = _square(lambda x, _y: x)
+    mesh.clear_data()
+    mesh.cell_data["temperature"] = np.arange(16.0)
+    said = _said_named(mesh)
+    assert "highest 15 K in the element at x = 0.875 m, y = 0.875 m (in steel);" in said
+    assert said.endswith("lowest 0 K in the element at x = 0.125 m, y = 0.125 m (in copper).")
+
+
+def test_places_without_a_value_do_not_shift_the_names() -> None:
+    mesh = _square(lambda x, y: np.where(y < 0.1, math.nan, np.hypot(x - 0.25, y - 0.5)))
+    assert "lowest 0 K at x = 0.25 m, y = 0.5 m (in copper). Some" in _said_named(mesh)
+
+
+def test_a_cut_keeps_the_names_of_the_nodes_it_leaves() -> None:
+    mesh = _square(lambda x, y: np.hypot(x - 0.25, y - 0.5))
+    cut = cut_of(mesh, Section("clip", 0, 0.9))
+    said = _said_named(cut, _named(mesh), bounds=mesh.bounds)
+    assert said.endswith("lowest 0 K at x = 0.25 m, y = 0.5 m (in copper).")
+    mesh = _square(lambda x, _y: 10.0 - x)
+    cut = cut_of(mesh, Section("clip", 1, 0.5))
+    said = _said_named(cut, _named(mesh), bounds=mesh.bounds)
+    assert "highest 10 K everywhere" not in said  # a part of the wall was cut off
+
+
+def test_the_names_that_a_run_wrote() -> None:
+    results = open_results(DATA / "hot_water_pipe")
+    [field] = results.fields
+    mesh = load_frame(field, field.frames[0])
+
+    def said() -> str:
+        named = named_nodes(results)
+        ends = find_ends(mesh, field.name, None, sides=results.plain_sides(field), named=named)
+        return summary_text(field, None, field.frames[0], ends, SI, mesh.bounds)
+
+    assert said() == (
+        "Temperature: highest 333.01 K everywhere on water; "
+        "lowest 297.83 K in several places on insulated_surface."
+    )
+
+
+@pytest.mark.parametrize("broken", ["older", "missing", "garbled", "other arrays", "odd entry"])
+def test_a_run_without_its_names_opens_as_before(tmp_path: Path, broken: str) -> None:
+    folder = tmp_path / "run"
+    shutil.copytree(DATA / "hot_water_pipe", folder)
+    file = folder / "hot_water_pipe_names.npz"
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    if broken == "older":
+        del manifest["names"]
+    elif broken == "missing":
+        file.unlink()
+    elif broken == "garbled":
+        file.write_bytes(file.read_bytes()[:400])
+    elif broken == "other arrays":
+        np.savez(file, points=np.zeros((2, 3)))
+    else:
+        manifest["names"] = ["water"]
+    (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    results = open_results(folder)
+    assert not results.notes and named_nodes(results) is None
+    [field] = results.fields
+    mesh = load_frame(field, field.frames[0])
+    ends = find_ends(mesh, field.name, None, sides=results.plain_sides(field))
+    said = summary_text(field, None, field.frames[0], ends, SI, mesh.bounds)
+    assert "highest 333.01 K in several places, one at r = 10 mm, z = " in said
+
+
 # ---------------------------------------------------------------------- in Portuguese
 @pytest.fixture
 def portuguese() -> Iterator[None]:
@@ -260,3 +395,13 @@ def test_the_words_in_portuguese() -> None:
         f"Temperatura: maior valor 30 {degrees} em toda a extensão de right; "
         f"menor valor 20 {degrees} em toda a extensão de left."
     )
+
+
+@pytest.mark.usefixtures("portuguese")
+def test_the_words_of_a_region_in_portuguese() -> None:
+    mesh = _square(lambda x, y: np.hypot(x - 0.25, y - 0.5))
+    assert _said_named(mesh).endswith(
+        "menor valor 0 K em x = 0.25 m, y = 0.5 m (na região copper)."
+    )
+    mesh = _square(lambda x, _y: np.minimum(x, 0.5))
+    assert "maior valor 0.5 K em toda a região steel;" in _said_named(mesh)

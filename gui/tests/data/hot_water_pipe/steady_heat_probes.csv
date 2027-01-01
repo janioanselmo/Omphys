@@ -1,0 +1,3 @@
+time [s],probe,index,r [m],z [m],temperature [K]
+0.0,bare,0,0.011,0.108,332.7137352789322
+0.0,insulated,0,0.03,0.03,297.82556802971925

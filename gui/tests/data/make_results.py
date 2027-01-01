@@ -1,8 +1,8 @@
-"""Make the results the GUI's tests read: four examples solved on coarse meshes, sweeps, studies.
+"""Make the results the GUI's tests read: five examples solved on coarse meshes, sweeps, studies.
 
 Run it where the FEM engine is: ``python gui/tests/data/make_results.py [model ...]`` (all of
 them by default). It writes one folder per model here, with the manifest, the VTK files and
-the probe tables only. The reference image of the heated
+the probe tables and the nodes of the names only. The reference image of the heated
 plate is written by ``gui/tests/qt/test_results_scene.py`` (see its docstring).
 """
 
@@ -25,6 +25,7 @@ MODELS: dict[str, tuple[tuple[str, str], ...]] = {
         ("step: 5 s", "step: 30 s"),
         ("output_every: 12", "output_every: 2"),
     ),
+    "thermal/hot_water_pipe": (("max_size: 2 mm", "max_size: 4 mm"),),
     "solid/cantilever": (("max_size: 25 mm", "max_size: 50 mm"),),
     "solid/cantilever:jumps": (
         ("max_size: 25 mm", "max_size: 50 mm"),
@@ -100,7 +101,7 @@ def keep(source: Path, target: Path) -> None:
         elif (
             file.name in {"manifest.json", "sweep.json", "sweep.csv"}
             or file.suffix in {".pvd", ".pvtu", ".vtu"}
-            or file.name.endswith("_probes.csv")
+            or file.name.endswith(("_probes.csv", "_names.npz"))
         ):
             shutil.copyfile(file, target / file.name)
 

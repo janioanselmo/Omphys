@@ -70,7 +70,6 @@ from omphys.infrastructure.fenicsx.coupled import (
     _row_scales,
 )
 from omphys.infrastructure.fenicsx.fields import (
-    LOOSE_STEP,
     WITHOUT_CONTINUATION,
     attach_constant,
     group_size_note,
@@ -79,7 +78,7 @@ from omphys.infrastructure.fenicsx.fields import (
 )
 from omphys.infrastructure.fenicsx.fields_member import FieldsMember
 from omphys.infrastructure.fenicsx.mixed_member import ROUND_OFF, MixedMember
-from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver
+from omphys.infrastructure.fenicsx.nonlinear import LOOSE_STEP, NewtonSolver
 from omphys.infrastructure.fenicsx.regular import pin_newton
 from omphys.infrastructure.fenicsx.saddle import (
     GroupBlocks,

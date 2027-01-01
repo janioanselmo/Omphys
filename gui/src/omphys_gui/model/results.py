@@ -237,7 +237,8 @@ class RunResults:
     def plain_sides(self, field: ResultField) -> dict[str, tuple[str, ...]]:
         """Return the boundaries that are whole sides of the box around a field, by their names.
 
-        The files of a run do not say where its boundaries are. The model that the manifest keeps
+        The files of the fields do not say where its boundaries are; a run of after Omphys 1.6
+        says it in a file apart (:mod:`omphys_gui.view3d.named`). The model that the manifest keeps
         does for an interval, a rectangle or a box, whose sides (``xmin``) are where the geometry
         ends; for any other geometry, and for a physics of a part of it, there are none.
         """

@@ -177,3 +177,57 @@ Rejected: an error, because some of those runs are right to a few digits; a tigh
 whole, which only moves the limit (1e-12 did not help an electrostatic field in a transient step);
 scaling the rows before Newton's method, which changes its line search and so the iterates of every
 group.
+
+## Addendum: a solve that made no step fails (2027-01-01)
+
+The addendum on small steps left open whether a solve that PETSc accepts without an iteration should
+fail. Decision (Jânio, 2027-01-01): it should, when the field was not computed.
+
+**The cause.** PETSc asks whether the step was below `stol` of the field after a failed line search too.
+A search that fails does not store its own norms, so the question is answered with those of the last one
+that worked. If that one ended the previous solve by its step, as every solve at a steady state does, the
+next solve is accepted wherever it starts. Shown with PETSc 3.25.6 alone, on two equations whose
+Jacobian has the wrong sign: a new SNES gives `DIVERGED_LINE_SEARCH`; the same one, after a solve
+that ended well, `CONVERGED_SNORM_RELATIVE` with 0 iterations and a step of 1.1 times the field still to
+make. It can only happen at the first iteration, since a small step before it would have ended the solve.
+
+**Measured**, on slabs in 1D with a fixed step, backtracking line search (`x` is the field):
+
+| Case | Residual left | Its round-off | Step still to make | What the run did |
+| --- | --- | --- | --- | --- |
+| dose, 4 cells, 55 s (steps of 5 s) | 2.4e125 | 3e113 | 6e100 `x` | warned, failed at 60 s |
+| the same, 48 s (steps of 4 s) | 1.6e77 | 2e65 | 1e52 `x` | warned, failed at 52 s |
+| sink `exp((T - 310 K)/0.1 K)`, 6000 s | 1.7e25 | 1e20 | 4e6 `x` | warned, ended "ok" |
+| dose, 2 cells, 4 s (steps of 2 s) | 4.4e73 | 3e114 | 9e-4 `x` | nothing said, field of 2 s |
+| the same, 6 and 8 s | 1e111, 5e148 | overflows | 1.8e-3 `x` | nothing said, field of 2 s |
+
+In the last two a few rows are so large that their round-off hides the others, which are not solved. One
+whole step solves them: the next is below 1e-15 of the field.
+
+**Decision.** For a physics on its own, a solve that PETSc ended by the step, with no iteration and more than
+1e-6 of the field (`LOOSE_STEP`, as for flows) still to make,
+
+- has failed, if its residual is above round-off by both measures of the addendum on small steps. It is
+  then as any other that fails: an adaptive step is refused and retried smaller, and otherwise the
+  continuation is tried; if that fails too, the run stops with the instant and what to do;
+- if it is at round-off, or the measures overflow, takes whole steps without a line search, until one is
+  below 1e-8 of the field. If they do not settle, the field is accepted as before when its
+  residual is at round-off, unless the step is above a tenth of the field (`LOST_STEP`): no digit of it
+  is then known.
+
+The same is asked of the run of Newton's method that ends the continuation. In the first case above the
+continuation ends there, at round-off with a step of 2e28 times the field, and the run stops at 55 s.
+The warning "did not solve the equations" is gone. "Stopped too soon" stays a warning: that field is
+right to 1e-7.
+
+Nothing changes for a solve that makes an iteration, or whose step is small, as at a steady state. None of
+30 steady states kept for 200 s (sources that cancel, pulses, a field of 1e-12; backward Euler,
+Crank-Nicolson and adaptive) got as far as the measures of round-off.
+
+**Left as they are.** Coupled groups judge each row, and flows already refuse a step above 1e-6 after a failed
+line search. In a segregated group, the loop accepts a member whose residual is below its round-off, which a
+huge Jacobian makes meaningless: with the sink of 0.1 K and a second field, a run ended "ok" at
+-2.5e9 K. Whole steps settle there too, on another field as absurd, so this test would not catch it.
+
+Rejected: a new SNES, or cleared norms, for each solve, which would also fail the solves at round-off that
+pass today; failing below round-off at once, which would stop runs that one whole step solves.

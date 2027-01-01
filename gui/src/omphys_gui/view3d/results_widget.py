@@ -66,6 +66,7 @@ from omphys_gui.view3d.canvas import Canvas
 from omphys_gui.view3d.compare_view import Comparison
 from omphys_gui.view3d.ends import Ends, find_ends
 from omphys_gui.view3d.framing import Framing
+from omphys_gui.view3d.named import NamedNodes, named_nodes
 from omphys_gui.view3d.reading import probe_place
 from omphys_gui.view3d.reading_row import Readings
 from omphys_gui.view3d.results import (
@@ -194,8 +195,12 @@ class RangeScan(QObject):
         field: ResultField,
         known: Mapping[Path, Any],
         sides: Mapping[str, tuple[str, ...]],
+        named: NamedNodes | None,
     ) -> None:
-        """Read a field's frames, except those in ``known``; ``sides`` names its boundaries."""
+        """Read a field's frames, except those in ``known``.
+
+        ``sides`` and ``named`` say where its boundaries and regions are.
+        """
         self.stop()
         stop = self._stop = threading.Event()
         number = self._task.number + 1  # the one request() gives
@@ -209,7 +214,7 @@ class RangeScan(QObject):
                 return False
             return True
 
-        self._task.request(lambda: scan_range(field, known, seen, sides))
+        self._task.request(lambda: scan_range(field, known, seen, sides, named))
 
     def stop(self) -> None:
         """Give the reading up, after the frame it is at."""
@@ -426,7 +431,6 @@ class ResultsView(QWidget):
             (self.video_button, self.tr("Save a picture or a video")),
             (self.report_button, self.tr("Write a report of these results")),
             (self.check_button, self.tr("Check the mesh of these results")),
-            (self.play_button, self.tr("Play the steps, or the oscillation of the mode")),
             (self.time_slider, self.tr("Step shown, as a slider")),
             (self.speed_box, self.tr("Speed of the animation")),
             (self.fixed_box, self.tr("Same colours at all steps")),
@@ -446,6 +450,7 @@ class ResultsView(QWidget):
             (self.auto_button, self.tr("Automatic scale of the displacement")),
         ):
             widget.setAccessibleName(name)
+        self._name_play(False)
 
         self.canvas = Canvas(
             self,
@@ -1191,8 +1196,17 @@ class ResultsView(QWidget):
         self._frame_chosen()
 
     # ------------------------------------------------------------------ animation
-    def _play_toggled(self, on: bool) -> None:
+    def _name_play(self, on: bool) -> None:
+        """Name the button by what it does next, on the screen and to a screen reader."""
         self.play_button.setText(self.tr("Pause") if on else self.tr("Play"))
+        self.play_button.setAccessibleName(
+            self.tr("Pause the steps, or the oscillation of the mode")
+            if on
+            else self.tr("Play the steps, or the oscillation of the mode")
+        )
+
+    def _play_toggled(self, on: bool) -> None:
+        self._name_play(on)
         field = self.field
         if field is None:
             return
@@ -1334,7 +1348,12 @@ class ResultsView(QWidget):
         ):
             return
         self._scanning = field.stem
-        self._scan.start(field, dict(self._cache), self.results.plain_sides(field))
+        self._scan.start(
+            field,
+            dict(self._cache),
+            self.results.plain_sides(field),
+            named_nodes(self.results),
+        )
 
     @staticmethod
     def _few_bytes(field: ResultField) -> bool:
@@ -1710,6 +1729,7 @@ class ResultsView(QWidget):
                 field.name,
                 component,
                 sides=self.results.plain_sides(field),
+                named=named_nodes(self.results),
                 bounds=None if cut is None else self.mesh.bounds,
                 size_only=field.modes,
             )

@@ -58,7 +58,14 @@ from omphys.infrastructure.fenicsx.free_level import _connected, regions_of
 if TYPE_CHECKING:
     from omphys.infrastructure.fenicsx.context import FenicsxContext
 
-__all__ = ["FloatingParts", "FloatingSteps", "Part", "floating_parts", "weakly_held"]
+__all__ = [
+    "FloatingParts",
+    "FloatingSteps",
+    "Part",
+    "floating_parts",
+    "newton_system",
+    "weakly_held",
+]
 
 SUSPECT = 1.0e-7
 """Estimated error of a level, relative to the range of the field, from which it is measured."""
@@ -500,8 +507,11 @@ class FloatingParts:
             change.destroy()
         raise SimulationError(self._refusal(self._levels[0], None))
 
-    def _rows(self) -> Any:
-        """Return the residual at the solution in the rows of the matrix this process owns."""
+    def _rows(self, forms: Sequence[Any] | None = None) -> Any:
+        """Return the residual at the solution in the rows of the matrix this process owns.
+
+        Or other compiled linear ``forms``, one for each unknown.
+        """
         import numpy as np
         from petsc4py import PETSc
 
@@ -509,7 +519,7 @@ class FloatingParts:
             return np.concatenate(
                 [
                     row[: _owned(u)]
-                    for u, row in zip(self._unknowns, self._assembled(), strict=True)
+                    for u, row in zip(self._unknowns, self._assembled(forms), strict=True)
                 ]
             )
         from omphys.infrastructure.fenicsx.constraints import ConstrainedAssembly
@@ -517,7 +527,7 @@ class FloatingParts:
         assembly = ConstrainedAssembly(self._periodic)
         vector = assembly.create_vector()
         try:
-            assembly.assemble_vector(vector, self._compiled()[0])
+            assembly.assemble_vector(vector, (forms or self._compiled())[0])
             vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
             return vector.getArray().copy()
         finally:
@@ -691,12 +701,12 @@ class FloatingParts:
             self._form = [self._context.form(form) for form in forms]
         return list(self._form)
 
-    def _assembled(self) -> list[Any]:
+    def _assembled(self, forms: Sequence[Any] | None = None) -> list[Any]:
         """Assemble the residual at the solution, on the space of each unknown (collective)."""
         from dolfinx import fem, la
 
         rows = []
-        for form in self._compiled():
+        for form in forms or self._compiled():
             vector = fem.assemble_vector(form)
             vector.scatter_reverse(la.InsertMode.add)
             rows.append(vector.array.copy())
@@ -789,17 +799,36 @@ def floating_parts(
     correct: bool = True,
     adds_up: bool = False,
 ) -> FloatingParts | None:
-    """Return the :class:`FloatingParts` of a solution, ``None`` if its field is not scalar."""
+    """Return the :class:`FloatingParts` of a solution.
+
+    For a vector field with its components at the same nodes, the
+    :class:`~.refinement.RefinedSolution`; ``None`` for any other.
+    """
     import numpy as np
 
+    from omphys.infrastructure.fenicsx.refinement import RefinedSolution
+
+    shapes = set()
     for u in unknowns:
         space = u.function_space
-        scalar = space.ufl_element().reference_value_shape == ()
-        if not scalar or space.dofmap.index_map_bs != 1 or np.iscomplexobj(u.x.array):
+        shape = space.ufl_element().reference_value_shape
+        if shape not in ((), (space.dofmap.index_map_bs,)) or np.iscomplexobj(u.x.array):
             return None
-    return FloatingParts(
+        if shape == () and space.dofmap.index_map_bs != 1:
+            return None
+        shapes.add(len(shape))
+    if len(shapes) != 1:
+        return None
+    kind = RefinedSolution if shapes == {1} else FloatingParts
+    return kind(
         context, residual, unknowns, options, periodic, parents, correct=correct, adds_up=adds_up
     )
+
+
+def newton_system(newton: Any) -> tuple[Any, Any]:
+    """Return the matrix of the last iteration of a Newton solver and what solves it."""
+    snes = newton.problem.solver
+    return snes.getJacobian()[1], snes.getKSP()
 
 
 def _tied(matrix: Any) -> Any:
@@ -814,7 +843,8 @@ def _tied(matrix: Any) -> Any:
 
 def _owned(u: Any) -> int:
     """Return the number of owned entries of a function's array."""
-    return int(u.function_space.dofmap.index_map.size_local)
+    dofmap = u.function_space.dofmap
+    return int(dofmap.index_map.size_local * dofmap.index_map_bs)
 
 
 def _percent(value: float) -> str:

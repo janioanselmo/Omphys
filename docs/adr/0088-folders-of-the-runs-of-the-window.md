@@ -78,3 +78,15 @@ used in seven fins looks like seven changes.
 - A folder that the user opened from `_previous` changes at the next run of the model.
 - With no room, or when `results/<model>` is a link to another disk, a failed run still spoils the results, as it does in
   the command line.
+
+## Addendum: `omphys run` sets the old manifest aside (2027-01-01, by the author)
+
+Left open above, and decided in ticket `STALE_MANIFEST`. When the solution begins, `manifest.json` of the run before
+becomes `manifest_old.json`; writing the new manifest, at the end, removes it. A run that fails or is stopped leaves no
+manifest beside fields that are not its own, and a point of a sweep left like that is solved again.
+
+- **Not before the mesh:** a model with an error, or that cannot be meshed, touches no field, so the results there stay whole.
+- **Renamed, not removed:** it still says what the folder had.
+- If the system refuses the change of name, the run warns and goes on, as it did before.
+- What the command line writes, and where, does not change. The window keeps its own folders, and when it must run over the
+  latest results it is now protected in the same way.

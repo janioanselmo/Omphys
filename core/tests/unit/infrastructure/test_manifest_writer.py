@@ -51,3 +51,39 @@ def test_a_number_that_is_not_finite_is_null_wherever_it_is(tmp_path: Path) -> N
         "fields": [{"name": "u", "min": None, "max": [None, 1.5]}],
         "probes": [{"value": None}, {"value": None}],
     }
+
+
+def test_the_manifest_before_is_set_aside_until_the_next_one(tmp_path: Path) -> None:
+    path, old = tmp_path / "manifest.json", tmp_path / "manifest_old.json"
+    writer = JsonManifestWriter()
+    assert writer.set_aside(path)  # nothing there
+    writer.write(path, {"run": 1})
+    assert writer.set_aside(path)
+    assert not path.exists()
+    assert json.loads(old.read_text(encoding="utf-8")) == {"run": 1}
+    assert writer.set_aside(path)  # a second run that failed keeps it
+    assert old.exists()
+    writer.write(path, {"run": 2})
+    assert json.loads(path.read_text(encoding="utf-8")) == {"run": 2}
+    assert not old.exists()
+
+
+def test_a_manifest_that_cannot_be_renamed_is_told(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(self: Path, target: Path) -> Path:
+        raise PermissionError(self)
+
+    path = tmp_path / "manifest.json"
+    JsonManifestWriter().write(path, {"run": 1})
+    monkeypatch.setattr(Path, "replace", refused)
+    assert not JsonManifestWriter().set_aside(path)
+    assert path.exists()
+
+
+def test_only_rank_zero_sets_aside(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "manifest.json"
+    JsonManifestWriter().write(path, {"run": 1})
+    monkeypatch.setattr(manifest, "_rank", lambda: 1)
+    assert JsonManifestWriter().set_aside(path)
+    assert path.exists()

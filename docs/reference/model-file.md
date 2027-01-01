@@ -1364,14 +1364,15 @@ coupled group follow the same rule; a physics whose residual is at the round-off
 of its own terms is accepted.
 
 A step below 1e-8 of the solution usually means that the residual is at round-off. Where it is not, the
-run warns, once in each step of a study:
+run warns, once in each step of a study, that *Newton's method stopped too soon*: the field hardly changes
+any more, but fluxes and balances may be wrong. Look for a source, a property or a rate that changes almost
+at once within a very narrow range of the field, and make it more gradual.
 
-- *Newton's method stopped too soon*: the field hardly changes any more, but fluxes and balances may be
-  wrong. Look for a source, a property or a rate that changes almost at once within a very narrow range
-  of the field, and make it more gradual.
-- *Newton's method did not solve the equations*: no step lowered the residual and the field stayed where it
-  was. Do not trust the results from there on; try a smaller time step, a closer initial value or a finer
-  mesh.
+A solve in which no step lowers the residual, so that the field stays where it was, has failed: with
+`adaptive` the time step is retried smaller; otherwise the run tries the continuation and, if that fails
+too, stops and says at which time. Try a smaller time step, a closer initial value or a finer mesh, and
+look for a source, a property or a rate that takes huge values. Until 1.6 the run went on with the field of
+the previous instant.
 
 ### Iterative solver of a flow
 
@@ -1776,6 +1777,13 @@ displacement's with `_velocity` and `_acceleration` added to the name.
 
 `model.space` is the space of the geometry, as the model writes it: `1d`, `2d`, `2d_axisymmetric` or
 `3d`. Runs of Omphys 1.6 and before do not have it.
+
+With `vtk` among the formats, `names` says where the named parts are: the numbers of the `regions`, the `boundaries` and, if
+there are any, the `interfaces`, and the `file` with their mesh nodes, `<model>_names.npz` (read it with `numpy.load`).
+`points` has the coordinates in m (n x 3). `boundary_nodes` and `boundary_tags` are pairs: a row of `points` and the number of
+a boundary or interface that has it; `region_nodes` and `region_tags` are the same for the regions, and are empty with a
+single region. A node where two parts meet is in two pairs. The mesh is that of the results, refined if `mesh.adaptive`
+refined it. Runs of Omphys 1.6 and before do not have it.
 
 `output.formats` chooses the file formats every solved field is written in,
 at the same instants (each transient output and the end; the instant of a

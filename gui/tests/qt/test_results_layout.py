@@ -98,10 +98,23 @@ def test_a_folded_group_says_what_is_in_use(opened: Opened, qtbot: QtBot) -> Non
     view.readings.point_edit.setText("1 m, 30 mm")
     qtbot.keyClick(view.readings.point_edit, Qt.Key.Key_Return)
     assert "In use: 1 m, 30 mm" in view.tools.buttons[READ].toolTip()
+    assert view.tools.buttons[READ].accessibleName() == "Read values, in use"
+    assert view.tools.buttons[CUT].accessibleName() == "Section, in use"
     view.readings.point_edit.clear()
     view.arrows_box.setChecked(False)
     view.section_box.setCurrentIndex(0)
     assert _marked(view) == {DEFORMED}
+    assert view.tools.buttons[READ].accessibleName() == "Read values"
+
+
+def test_the_button_that_plays_is_named_by_what_it_does_next(opened: Opened) -> None:
+    view = opened("ramped_wall")
+    assert view.play_button.accessibleName().startswith("Play the steps")
+    view.play_button.setChecked(True)
+    assert view.play_button.text() == "Pause"
+    assert view.play_button.accessibleName().startswith("Pause the steps")
+    view.play_button.setChecked(False)
+    assert view.play_button.accessibleName().startswith("Play the steps")
 
 
 def test_a_saved_view_marks_the_groups_that_it_sets(opened: Opened, qtbot: QtBot) -> None:

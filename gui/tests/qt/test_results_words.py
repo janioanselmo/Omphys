@@ -96,6 +96,15 @@ def test_the_text_is_of_what_is_shown(view: ResultsView, qtbot: QtBot) -> None:
     assert "(magnitude), in the whole geometry: highest 0.1602 mm" in view.status.text()
 
 
+def test_the_names_that_the_run_wrote_are_told(view: ResultsView, qtbot: QtBot) -> None:
+    view.open(DATA / "hot_water_pipe")
+    _wait(qtbot, view)
+    assert view.status.text() == (
+        f"Temperature: highest 59.86 {DEGREE} everywhere on water; "
+        f"lowest 24.68 {DEGREE} in several places on insulated_surface."
+    )
+
+
 def test_the_ends_are_not_looked_for_again_for_another_unit(
     view: ResultsView, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
 ) -> None:

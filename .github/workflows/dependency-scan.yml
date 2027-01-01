@@ -1,0 +1,58 @@
+# Known flaws in the packages of uv.lock and conda-lock.yml, by OSV-Scanner (Apache-2.0) and the OSV
+# database (ADR 0016, section 5). It fails on a flaw of high or critical severity that has no exception
+# in osv-scanner.toml, or whose exception has passed its date. It is not a required check.
+# Dependabot does not raise OSV_SCANNER: take the hash from the SHA256SUMS of the release.
+name: Dependency scan
+
+on:
+  schedule:
+    - cron: "41 6 * * 1" # Mondays, 06:41 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "uv.lock"
+      - "conda-lock.yml"
+      - "osv-scanner.toml"
+      - "scripts/dependency_scan.py"
+      - ".github/workflows/dependency-scan.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  OSV_SCANNER: "2.8.1"
+  OSV_SCANNER_SHA256: "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f"
+
+jobs:
+  osv:
+    name: OSV-Scanner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: OSV-Scanner, with its hash checked
+        run: |
+          curl --proto '=https' -sSfL --retry 3 -o osv-scanner \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  osv-scanner" | sha256sum --check --strict
+          chmod +x osv-scanner
+      - name: What conda-lock.yml holds
+        run: |
+          uv run --no-project --with pyyaml==6.0.5 python scripts/dependency_scan.py \
+            prepare build/osv-scanner.json
+      - name: Look the packages up
+        run: |
+          status=0
+          ./osv-scanner scan source --config osv-scanner.toml --format json \
+            --output-file build/found.json \
+            -L uv.lock -L osv-scanner:build/osv-scanner.json || status=$?
+          if [ "$status" -gt 1 ]; then exit "$status"; fi # 1: it found flaws, judged next
+      - name: High or critical flaws without an exception
+        run: uv run --no-project python scripts/dependency_scan.py check build/found.json

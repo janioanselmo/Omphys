@@ -96,6 +96,7 @@ from omphys.infrastructure.fenicsx.context import (
 from omphys.infrastructure.fenicsx.derived import DerivedOutput
 from omphys.infrastructure.fenicsx.elimination import BlockElimination, block_elimination
 from omphys.infrastructure.fenicsx.nonlinear import (
+    LOOSE_STEP,
     STATIONARY_ADVICE,
     STEP_TOLERANCE,
     NewtonSolver,
@@ -164,9 +165,6 @@ PICARD_NEAR = 0.1
 PICARD_PATIENCE = 5
 """Picard iterations without a smaller change after which it is taken to have stopped falling.
 Handed over at the first one that grows, a flow behind a step ended in another solution."""
-
-LOOSE_STEP = 1.0e-6
-"""Largest relative step of an evolving field accepted when a line search ends the solve."""
 
 
 def field_key(label: str, name: str) -> str:

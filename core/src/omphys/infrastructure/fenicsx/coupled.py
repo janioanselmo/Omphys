@@ -223,7 +223,11 @@ from omphys.infrastructure.fenicsx.derived import DerivedOutput
 from omphys.infrastructure.fenicsx.events import GlobalValues
 from omphys.infrastructure.fenicsx.fields import FieldRecord, FieldResult
 from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
-from omphys.infrastructure.fenicsx.floating_parts import FloatingParts, floating_parts
+from omphys.infrastructure.fenicsx.floating_parts import (
+    FloatingParts,
+    floating_parts,
+    newton_system,
+)
 from omphys.infrastructure.fenicsx.krylov import prepare_linear_solver
 from omphys.infrastructure.fenicsx.level_support import Block, require_level
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
@@ -3323,7 +3327,7 @@ class _MemberParts:
         assign(newton.u, problem.x)
         problem.solver.computeJacobian(problem.x, problem.A)
         try:
-            self._parts.settle(problem.solver.getJacobian()[1])
+            self._parts.settle(*newton_system(newton))
         except SimulationError as error:
             raise SimulationError(f"physics {self._member.label}: {error}") from error
         self._has = self._parts.found

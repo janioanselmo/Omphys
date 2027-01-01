@@ -1,0 +1,119 @@
+# Known flaws of high or critical severity accepted for a time (ADR 0016), read by OSV-Scanner in
+# .github/workflows/dependency-scan.yml. Each has a reason and a date: after it, the flaw fails the
+# weekly job again. Look at each one again before giving it another date; remove it once corrected.
+# Lower severities do not fail the job, and need no entry.
+
+[[IgnoredVulns]]
+id = "CVE-2025-15661"
+effectiveUntil = 2027-03-31
+reason = "libssh2 1.11.1: corrected by a patch of conda-forge in the locked build (_3). Omphys opens no SSH connection."
+
+[[IgnoredVulns]]
+id = "CVE-2026-55199"
+effectiveUntil = 2027-03-31
+reason = "libssh2 1.11.1: corrected by a patch of conda-forge in the locked build (_3). Omphys opens no SSH connection."
+
+[[IgnoredVulns]]
+id = "CVE-2026-55200"
+effectiveUntil = 2027-03-31
+reason = "libssh2 1.11.1: corrected by a patch of conda-forge in the locked build (_3). Omphys opens no SSH connection."
+
+[[IgnoredVulns]]
+id = "CVE-2026-58050"
+effectiveUntil = 2027-03-31
+reason = "libssh2 1.11.1: corrected by a patch of conda-forge in the locked build (_3). Omphys opens no SSH connection."
+
+[[IgnoredVulns]]
+id = "CVE-2026-58051"
+effectiveUntil = 2027-03-31
+reason = "libssh2 1.11.1: corrected by a patch of conda-forge in the locked build (_3). Omphys opens no SSH connection."
+
+[[IgnoredVulns]]
+id = "CVE-2026-66032"
+effectiveUntil = 2027-03-31
+reason = "libssh2 1.11.1: corrected by a patch of conda-forge in the locked build (_3). Omphys opens no SSH connection."
+
+[[IgnoredVulns]]
+id = "CVE-2026-66033"
+effectiveUntil = 2027-03-31
+reason = "libssh2 1.11.1: corrected by a patch of conda-forge in the locked build (_3). Omphys opens no SSH connection."
+
+[[IgnoredVulns]]
+id = "CVE-2026-66034"
+effectiveUntil = 2027-03-31
+reason = "libssh2 1.11.1: corrected by a patch of conda-forge in the locked build (_3). Omphys opens no SSH connection."
+
+[[IgnoredVulns]]
+id = "CVE-2026-66035"
+effectiveUntil = 2027-03-31
+reason = "libssh2 1.11.1: corrected by a patch of conda-forge in the locked build (_3). Omphys opens no SSH connection."
+
+[[IgnoredVulns]]
+id = "CVE-2026-85091"
+effectiveUntil = 2027-03-31
+reason = "zlib 1.3.2: corrected by a patch of conda-forge in the locked build (_4)."
+
+[[IgnoredVulns]]
+id = "CVE-2026-147812"
+effectiveUntil = 2027-03-31
+reason = "openjpeg 2.5.4: only in the OpenJPIP server, which conda-forge does not build. No release corrects it yet."
+
+[[IgnoredVulns]]
+id = "CVE-2026-157917"
+effectiveUntil = 2027-03-31
+reason = "openjpeg 2.5.4: only in the OpenJPIP server, which conda-forge does not build. No release corrects it yet."
+
+[[IgnoredVulns]]
+id = "CVE-2026-157918"
+effectiveUntil = 2027-03-31
+reason = "openjpeg 2.5.4: only in the OpenJPIP server, which conda-forge does not build. No release corrects it yet."
+
+[[IgnoredVulns]]
+id = "CVE-2026-154739"
+effectiveUntil = 2027-03-31
+reason = "SQLite 3.55.0: needs SQL or a database file of an attacker with full-text search. Omphys opens no database of a user. No release corrects it yet."
+
+[[IgnoredVulns]]
+id = "CVE-2026-154740"
+effectiveUntil = 2027-03-31
+reason = "SQLite 3.55.0: needs SQL or a database file of an attacker with full-text search. Omphys opens no database of a user. No release corrects it yet."
+
+[[IgnoredVulns]]
+id = "CVE-2026-162930"
+effectiveUntil = 2027-03-31
+reason = "lz4 1.11.1: needs a wrong compression preference, which only the calling program sets. Corrected in 1.12.0: wait for the monthly lock."
+
+[[IgnoredVulns]]
+id = "CVE-2026-86095"
+effectiveUntil = 2027-03-31
+reason = "netcdf-c 4.10.1: comes with VTK. Omphys reads no netCDF file. No release corrects it yet."
+
+[[IgnoredVulns]]
+id = "CVE-2025-44904"
+effectiveUntil = 2027-02-28
+reason = "HDF5 1.14.6: a crafted .h5 file of an XDMF mesh may reach it, so SECURITY.md says to open only files that one trusts. No corrected 1.14 release; HDF5 moves with the FEM stack."
+
+[[IgnoredVulns]]
+id = "CVE-2025-44905"
+effectiveUntil = 2027-02-28
+reason = "HDF5 1.14.6: a crafted .h5 file of an XDMF mesh may reach it, so SECURITY.md says to open only files that one trusts. No corrected 1.14 release; HDF5 moves with the FEM stack."
+
+[[IgnoredVulns]]
+id = "CVE-2026-137992"
+effectiveUntil = 2027-02-28
+reason = "Expat 2.11.0: a crafted XML file may keep the processor busy, with no other harm. No release corrects it yet."
+
+[[IgnoredVulns]]
+id = "CVE-2026-141595"
+effectiveUntil = 2027-02-28
+reason = "Expat 2.11.0: a crafted XML file may keep the processor busy, with no other harm. No release corrects it yet."
+
+[[IgnoredVulns]]
+id = "CVE-2026-141596"
+effectiveUntil = 2027-02-28
+reason = "Expat 2.11.0: needs a program that suspends the parser or reads external entities; Omphys does neither. No release corrects it yet."
+
+[[IgnoredVulns]]
+id = "CVE-2026-154165"
+effectiveUntil = 2027-02-28
+reason = "Expat 2.11.0: needs a program that suspends the parser or reads external entities; Omphys does neither. No release corrects it yet."
