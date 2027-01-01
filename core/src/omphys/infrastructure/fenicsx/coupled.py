@@ -115,7 +115,11 @@ round-off of the row's own terms, :func:`round_off_norms`), measured with
 :func:`~omphys.infrastructure.fenicsx.blocks.block_norms`; a row that is not
 converged gets more Newton iterations (at most :data:`ROW_RETRIES` more runs,
 from the accepted state, with whole steps and without the continuation; a run
-that fails ends them). A group with a physics of several fields, or with one solved
+that fails ends them). That zero-field residual has the prescribed values in it, in the unit
+of the field, and where the equations of a physics are far smaller than those (a
+permittivity, the diffusivity of a liquid) they would pass it unsolved. So the equations of
+the free values alone are then judged by what drives them, :meth:`_Block._finish`.
+A group with a physics of several fields, or with one solved
 in a mixed space, has other scales and one test for all its rows
 (:mod:`~omphys.infrastructure.fenicsx.fields_block`).
 At the first instant of a transient step the quasi-static members are solved
@@ -220,10 +224,17 @@ from omphys.infrastructure.fenicsx.direct import retry_with_more_memory
 from omphys.infrastructure.fenicsx.events import GlobalValues
 from omphys.infrastructure.fenicsx.fields import FieldRecord, FieldResult
 from omphys.infrastructure.fenicsx.fieldsplit import FieldSplit
+from omphys.infrastructure.fenicsx.floating_parts import FloatingParts, floating_parts
 from omphys.infrastructure.fenicsx.matrices import MatrixReport
 from omphys.infrastructure.fenicsx.mixed import FieldView, MixedSteps, carry
 from omphys.infrastructure.fenicsx.near_nullspace import near_nullspace
-from omphys.infrastructure.fenicsx.nonlinear import NewtonSolver, NewtonStatistics, newton_options
+from omphys.infrastructure.fenicsx.nonlinear import (
+    STEP_TOLERANCE,
+    NewtonSolver,
+    NewtonStatistics,
+    newton_failed,
+    newton_options,
+)
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput, value_range
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
@@ -266,6 +277,16 @@ ROW_RETRIES = 3
 
 ROUND_OFF = 1.0e-13
 """Residual of a row, relative to the size of the terms it adds up, that is round-off."""
+
+JITTER = 100.0
+"""Residual, relative to its change when the field changes in its last digit, that is round-off."""
+
+MOST_RUNS = 12
+"""Most further runs while the equations of a monolithic group improve (:meth:`_Block._finish`)."""
+
+SETTLED_FIELD = 1e-6
+"""Relative change of a field over a further Newton run of a monolithic group from which, if its
+equations do not meet the tolerance, the run warns; that of the fields of a segregated group."""
 
 AITKEN_LIMIT = 2.0
 """Bound on the magnitude of Aitken's relaxation factor: a near-zero denominator (two
@@ -1376,6 +1397,8 @@ class _Block:
         (:mod:`~omphys.infrastructure.fenicsx.fieldsplit`).
         """
         self.members = list(members)
+        self._fixed: list[Any] | None = None  # the prescribed values of each member, by place
+        self._warned = False
         bcs = []
         for member in self.members:
             assert member.forms is not None
@@ -1445,6 +1468,108 @@ class _Block:
             for u, values in zip(unknowns, saved, strict=True):
                 u.x.array[:] = values
 
+    def balances(self, rtol: float) -> list[RowBalance]:
+        """Measure each member's equations of its free values, at the current fields.
+
+        After two iterations or more the last matrix is that of a state solved once already,
+        good enough for the size of a load; that of the start may be of any size.
+        """
+        from dolfinx.fem.petsc import assign
+
+        problem = self.newton.problem
+        unknowns = [m.u for m in self.members]
+        sizes = [_owned(u) for u in unknowns]
+        if self._fixed is None:
+            self._fixed = [
+                prescribed(m.forms.bcs, n) if m.forms is not None else []
+                for m, n in zip(self.members, sizes, strict=True)
+            ]
+        saved = [u.x.array.copy() for u in unknowns]
+        try:
+            assign(unknowns, problem.x)
+            recent = problem.solver.getIterationNumber() > 1
+            return row_balances(problem, problem.x, sizes, self._fixed, rtol, recent)
+        finally:
+            for u, values in zip(unknowns, saved, strict=True):
+                u.x.array[:] = values
+
+    def _owned_values(self) -> list[Any]:
+        """Copy this process' values of each member's field."""
+        return [m.u.x.array[: _owned(m.u)].copy() for m in self.members]
+
+    def _moved(self, before: Sequence[Any]) -> list[float]:
+        """Relative change of each member's values since ``before``, on every process."""
+        import numpy as np
+        from mpi4py import MPI
+
+        now = self._owned_values()
+        squares = np.array(
+            [[np.dot(b - a, b - a), np.dot(b, b)] for a, b in zip(before, now, strict=True)]
+        )
+        total = self.members[0].context.mesh.comm.allreduce(squares, op=MPI.SUM)
+        return [math.sqrt(d / n) if n > 0 else float(d > 0) for d, n in total.tolist()]
+
+    def _finish(self, rtol: float, atol: float) -> int:
+        """Solve on until the equations of every member meet the tolerance; return the iterations.
+
+        The scales of :meth:`solve` have the prescribed values in them, in the unit of the
+        field. Equations far smaller than those, such as the ones of a potential in an insulator,
+        meet them unsolved when Newton's method stops by the rows of another physics. Here each
+        member's equations of its free values are judged alone, by what drives them
+        (:func:`row_balances`). The runs are those of the retries of :meth:`solve`, from a state
+        that it has accepted. They go on while they help, and end when no field moves any more:
+        the residual left is then round-off that its terms do not show. If a field still moves
+        and its equations do not get there, a warning says so.
+        """
+        iterations = 0
+        last = math.inf
+        runs = 0
+        moved = [math.inf] * len(self.members)
+        stuck = False
+        while True:
+            left = [
+                0.0
+                if b.residual <= max(atol, b.round_off) or b.load <= b.round_off
+                # nothing drives the field: solve has judged it already
+                else b.residual / b.load
+                for b in self.balances(rtol)
+            ]
+            worst = max(left)
+            if worst <= rtol or max(moved) <= STEP_TOLERANCE:
+                return iterations
+            if stuck or (runs >= ROW_RETRIES and worst > last / 2) or runs >= MOST_RUNS:
+                break
+            last = min(last, worst)
+            before = self._owned_values()
+            self.newton.continuation = False
+            self.newton.full_steps = True
+            try:
+                iterations += self.newton.solve()
+            except SimulationError:
+                stuck = True  # the accepted fields are left as they were
+            else:
+                moved = self._moved(before)
+            runs += 1
+        poor = [
+            f"{m.label} {value:.2g}"
+            for m, value, change in zip(self.members, left, moved, strict=True)
+            if value > max(rtol, SETTLED_FIELD) and change > SETTLED_FIELD
+        ]
+        if poor and not self._warned:
+            import warnings
+
+            self._warned = True
+            warnings.warn(
+                f"physics {self.labels} (monolithic): the equations of some physics are not "
+                f"solved to solver.relative_tolerance {rtol:g}; what is left of them, relative to "
+                f"what drives them: {', '.join(poor)}. Do not trust the results from there on "
+                "without a comparison: try coupling_strategy: segregated or "
+                "linear_solver: direct",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        return iterations
+
     def solve(self, rtol: float, atol: float, statistics: CouplingStatistics) -> None:
         """Solve the group from its current fields; every row converged on its own scale.
 
@@ -1458,7 +1583,8 @@ class _Block:
         steps: where a row is at round-off and larger than the others in its units,
         a line search on the norm of all of them would refuse the step that the
         others still need. One that fails leaves the fields as they were and ends
-        the retries.
+        the retries. What they accept is then judged without the prescribed values
+        (:meth:`_finish`).
 
         Raises
         ------
@@ -1506,6 +1632,9 @@ class _Block:
                     self._not_converged(relative, rtol)
             else:
                 self._not_converged(relative, rtol)
+            if more := self._finish(rtol, atol):
+                iterations += more
+                relative = [n / s for n, s in zip(self.row_norms(), scales, strict=True)]
         finally:
             self.newton.continuation = continuation
             self.newton.full_steps = False
@@ -1617,6 +1746,114 @@ def linearised_zero_norms(
     finally:
         for vector in (residual, own, product):
             vector.destroy()
+
+
+@dataclass(frozen=True, slots=True)
+class RowBalance:
+    """The equations of the free values of one field at a state (:func:`row_balances`).
+
+    Parameters
+    ----------
+    residual : float
+        Norm of what is left of them.
+    load : float
+        Norm of what drives them: sources, prescribed values, the other fields, the last instant.
+    round_off : float
+        Norm of what is round-off of their terms.
+    """
+
+    residual: float
+    load: float
+    round_off: float
+
+
+def row_balances(
+    problem: Any,
+    x: Any,
+    sizes: Sequence[int],
+    fixed: Sequence[Any],
+    rtol: float,
+    recent: bool = False,
+) -> list[RowBalance]:
+    r"""Measure each row of blocks at the state ``x``, without the rows of prescribed values.
+
+    Those read ``u - g``, in the unit of the field, and the others in that of a flow: a norm of
+    both says nothing of the smaller. The load is that of :func:`linearised_zero_norms`,
+    :math:`\|R_i(u) - J_{ii}(u)\, u_i\|`, over the free rows: the matrix has no columns of
+    prescribed values, so what these add is in it, in the unit of the equations. Collective.
+
+    Parameters
+    ----------
+    problem, x, sizes
+        As in :func:`linearised_zero_norms`, with the same effects on ``problem``.
+    fixed : sequence
+        For each row of blocks, its entries owned by this process that are prescribed values.
+    rtol : float
+        Where every residual is below this part of its load, the round-off, which costs a copy
+        of the matrix, is left at zero.
+    recent : bool, optional
+        Whether the matrix is that of a state close to ``x``: the load is then first taken with
+        it, and the matrix assembled at ``x`` only if some residual is not below that part.
+    """
+    import numpy as np
+    from mpi4py import MPI
+
+    free = np.ones(sum(sizes), dtype=bool)
+    ends = np.cumsum([0, *sizes])
+    for first, places in zip(ends, fixed, strict=False):
+        free[first + np.asarray(places, dtype=np.int64)] = False
+    residual, product = x.duplicate(), x.duplicate()
+    own, size = x.duplicate(), x.copy()
+    positive = None
+    try:
+        problem.solver.computeFunction(x, residual)
+        state = x.getArray(readonly=True).copy()
+        left = residual.getArray(readonly=True).copy()
+        comm = x.comm.tompi4py()
+        squares = np.zeros((len(sizes), 3))
+        for present in (False, True) if recent else (True,):
+            if present:
+                problem.solver.computeJacobian(x, problem.A)
+            for i, (a, b) in enumerate(pairwise(ends)):
+                block = np.zeros_like(state)
+                block[a:b] = state[a:b]
+                own.setArray(block)
+                problem.A.mult(own, product)
+                kept = free[a:b]
+                row = left[a:b][kept]
+                load = row - product.getArray(readonly=True)[a:b][kept]
+                squares[i, :2] = np.dot(row, row), np.dot(load, load)
+            total = np.sqrt(comm.allreduce(squares, op=MPI.SUM))
+            if np.all(total[:, 0] <= rtol * total[:, 1]):
+                return [RowBalance(r, load, 0.0) for r, load, _ in total.tolist()]
+        positive = problem.A.copy()
+        starts, columns, entries = positive.getValuesCSR()
+        positive.setValuesCSR(starts, columns, np.abs(entries))
+        positive.assemble()
+        size.abs()
+        positive.mult(size, product)
+        terms = product.getArray(readonly=True)
+        for i, (a, b) in enumerate(pairwise(ends)):
+            row = terms[a:b][free[a:b]]
+            squares[i, 2] = np.dot(row, row)
+        # what the matrix does not show, such as sources that cancel: the change of the
+        # residual when the fields change in their last digit (as NewtonSolver does)
+        signs = np.random.default_rng(0).choice([-1.0, 1.0], len(state))
+        size.setArray(state * (1.0 + 4 * np.finfo(float).eps * signs))
+        problem.solver.computeFunction(size, product)
+        problem.solver.computeFunction(x, residual)
+        change = product.getArray(readonly=True) - residual.getArray(readonly=True)
+        jitter = [float(np.sum(change[a:b][free[a:b]] ** 2)) for a, b in pairwise(ends)]
+        noise = JITTER * np.sqrt(comm.allreduce(np.array(jitter), op=MPI.SUM))
+        total = np.sqrt(comm.allreduce(squares, op=MPI.SUM))
+        return [
+            RowBalance(r, load, max(ROUND_OFF * t, n))
+            for (r, load, t), n in zip(total.tolist(), noise.tolist(), strict=True)
+        ]
+    finally:
+        for thing in (residual, product, own, size, positive):
+            if thing is not None:
+                thing.destroy()
 
 
 def round_off_norms(problem: Any, x: Any, sizes: Sequence[int]) -> list[float]:
@@ -2024,6 +2261,8 @@ def solve_cluster(
             )
         return quantities
 
+    weak = [_MemberParts(member, petsc_options(step.solver)) for member in members.values()]
+
     with ExitStack() as stack:
         for label, member in members.items():
             assert member.forms is not None
@@ -2126,6 +2365,8 @@ def solve_cluster(
 
         def observe() -> None:
             measure(float(clock.value))
+            for one in weak:
+                one.check()
             for label, estimate in estimates.items():
                 member = members[label]
                 dt = None if member.quasi_static else 1 / float(rate.value)
@@ -2319,6 +2560,8 @@ def solve_cluster(
                         observe()
                         if number % step.output_every == 0 or number == last:
                             write(after)
+                for one in weak:
+                    one.check(last=True)
                 if implicit:
                     leader = next(iter(members.values()))
                     leader.context.notes.append(implicit.note((times[0], times[-1])))
@@ -2339,8 +2582,12 @@ def solve_cluster(
                     kept.files.extend(found.files)
                     kept.quantities.extend(found.keep(instants[label]))
         except SimulationError as error:
+            said = str(error)
+            if newton_failed(error):  # on every process
+                reasons = [text for one in weak if (text := one.explain())]
+                said = "; ".join([said, *reasons])
             raise SimulationError(
-                f"coupled physics {', '.join(labels)}: {error}", error.location
+                f"coupled physics {', '.join(labels)}: {said}", error.location
             ) from error
     results: list[MemberResult] = []
     # A block's Newton iterations count once, with its first member.
@@ -3030,6 +3277,75 @@ def _support_check(member: _Member) -> SupportCheck | None:
     if hook is None or not member.quasi_static:
         return None
     return member.supports(hook(member.context, member.setup))
+
+
+class _MemberParts:
+    """Checks the levels of the weakly held parts of a member (:mod:`.floating_parts`).
+
+    The matrix is that of the member alone, assembled at its solution. It is looked at after the
+    first solve and, where that showed nothing, after the last one; in between only a member with
+    such parts is measured.
+    """
+
+    def __init__(self, member: _Member, options: Mapping[str, Any]) -> None:
+        from omphys.infrastructure.fenicsx.broken_member import BrokenMember
+        from omphys.infrastructure.fenicsx.fields_member import FieldsMember
+        from omphys.infrastructure.fenicsx.mixed_member import MixedMember
+
+        self._member = member
+        self._parts: FloatingParts | None = None
+        self._has = False
+        self._looked = False
+        self._starting = isinstance(member.step, Transient) and not member.quasi_static
+        # a system of several fields has no level of its own to measure
+        if isinstance(member, FieldsMember | MixedMember) or member.inertia is not None:
+            return
+        broken = isinstance(member, BrokenMember)
+        self._parts = floating_parts(
+            member.context,
+            member.residual,
+            member.solutions if isinstance(member, BrokenMember) else [member.u],
+            options,
+            member.periodic,
+            member.broken.parent_cells if isinstance(member, BrokenMember) else (),
+            correct=False,
+            adds_up=not member.quasi_static and not broken,
+        )
+
+    def check(self, last: bool = False) -> None:
+        """Measure the present solution, at the ``last`` instant if not yet. Collective."""
+        if self._starting:  # the initial value: nothing was solved
+            self._starting = False
+            return
+        if self._parts is None or (self._looked and self._has == last):
+            return
+        self._looked = True
+        from dolfinx.fem.petsc import assign
+
+        newton = self._member.newton
+        assert newton is not None
+        problem = newton.problem
+        if self._member.periodic is not None:
+            copy_owned(self._member.unknown, self._member.u)
+        assign(newton.u, problem.x)
+        problem.solver.computeJacobian(problem.x, problem.A)
+        try:
+            self._parts.settle(problem.solver.getJacobian()[1])
+        except SimulationError as error:
+            raise SimulationError(f"physics {self._member.label}: {error}") from error
+        self._has = self._parts.found
+
+    def explain(self) -> str:
+        """Return what to say of a solve of the member that Newton's method gave up. Collective."""
+        newton = self._member.newton
+        if self._parts is None or newton is None:
+            return ""
+        problem = newton.problem
+        try:
+            problem.solver.computeJacobian(problem.x, problem.A)
+        except SimulationError:  # no value of the coefficients there
+            return ""
+        return self._parts.explain(problem.solver.getJacobian()[1])
 
 
 def _require_supports(member: _Member, check: SupportCheck) -> None:
