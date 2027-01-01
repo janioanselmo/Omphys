@@ -105,8 +105,10 @@ round-off (a start on the solution takes one iteration). An explicit
 ``absolute_tolerance`` keeps its meaning; if SNES stops by it after iterating
 while the residual fell by less than :data:`POOR_DECREASE`, a
 ``RuntimeWarning`` says it is loose for the problem
-(:func:`poor_absolute_stop`). The linear iterative solver and the coupling
-checks have no absolute test either when none is given
+(:func:`poor_absolute_stop`). PETSc asks for the step after a failed line search
+too, with the norms of the search before it, which may be the previous solve's: a
+solve that it so accepts without an iteration failed (:func:`not_solved`).
+The linear iterative solver and the coupling checks have no absolute test either when none is given
 (:attr:`~omphys.domain.study.SolverSettings.absolute_floor`). Rejected: an
 absolute tolerance relative to ``||F(0)||`` (its Dirichlet rows, ``-g``, are in
 the field's units and dominate it: in the slab ``||F(0)|| = 0.05`` against
@@ -229,6 +231,12 @@ POOR_DECREASE = 1.0e-4
 ROUND_OFF = 1.0e-13
 """Residual of a row, relative to the size of the terms it adds up, that is round-off."""
 
+LOOSE_STEP = 1.0e-6
+"""Largest relative step still to make of a solve accepted when its line search failed."""
+
+LOST_STEP = 0.1
+"""Relative step still to make above which no digit of the field is known."""
+
 JITTER = 100.0
 """Residual, relative to its change when the field changes in its last digit, that is round-off."""
 
@@ -242,6 +250,9 @@ LINE_SEARCH_FAILED = (-6, -8)
 """Reasons of a solve whose line search found no step that lowers the residual enough:
 ``SNES_DIVERGED_LINE_SEARCH``, and ``SNES_DIVERGED_LOCAL_MIN`` when the norm has a local
 minimum there."""
+
+HUGE_VALUES = "; look for a source, a property or a rate that takes huge values"
+"""What makes a line search fail at the first iteration (:func:`not_solved`)."""
 
 
 def newton_options(settings: SolverSettings, linear: Mapping[str, Any]) -> dict[str, Any]:
@@ -307,6 +318,18 @@ def early_step_stop(start: float, final: float, round_off: float) -> bool:
     return final > POOR_DECREASE * start and final > round_off
 
 
+def not_solved(iterations: int, step: float, size: float) -> bool:
+    """Whether a solve that Newton's step ended made no step, with one still to make.
+
+    PETSc asks whether the last step was small after a failed line search too, and a search that
+    fails leaves the norms of the one before it: those of the previous solve, if this one has made
+    no iteration. A solve that ended by its step, as at a steady state, so makes it accept the next
+    one wherever that starts. ``step`` is the one that the search refused, next to the ``size`` of
+    the unknown; whether the residual is at round-off remains to be asked.
+    """
+    return iterations == 0 and not step <= LOOSE_STEP * size  # one that is not a number too
+
+
 @dataclass(frozen=True, slots=True)
 class EarlyStop:
     """A solve that Newton's step ended too early (:func:`early_step_stop`).
@@ -317,27 +340,15 @@ class EarlyStop:
         Residual norms at the start and at the end.
     time : float or None
         End of its time step, in s; ``None`` in a stationary step.
-    solved : bool
-        Whether the last step was small indeed. PETSc also gives this reason to a line search
-        that failed on a step far larger than the field, which stays where it was.
     """
 
     start: float
     final: float
     time: float | None
-    solved: bool
 
     def said(self) -> str:
         """Return the warning."""
         at = "" if self.time is None else f" at t = {self.time:g} s"
-        if not self.solved:
-            return (
-                f"Newton's method did not solve the equations{at}: no step lowered their "
-                f"residual, which went only from {self.start:.3g} to {self.final:.3g}, and the "
-                "field stayed about where it was. The results from there on are not to be "
-                "trusted. Try a smaller time step, a closer initial value or a finer mesh, and "
-                "look for a source, a property or a rate that takes huge values"
-            )
         return (
             f"Newton's method stopped too soon{at}: its last step was tiny, but the residual of "
             f"the equations fell only from {self.start:.3g} to {self.final:.3g}. The field hardly "
@@ -592,7 +603,8 @@ class NewtonSolver:
         """Whether a failed solve falls back to the continuation; an adaptive time
         step turns it off and shrinks the step instead (ADR 0023, answer 3)."""
         self.tells = False
-        """Whether to warn of a solve that ended too early (:func:`early_step_stop`).
+        """Whether to look at what a solve that Newton's step ended has left: one that made no step
+        (:func:`not_solved`) fails, and one that ended too early (:func:`early_step_stop`) warns.
 
         For one physics on its own: what solves a group checks each of its rows.
         """
@@ -639,17 +651,23 @@ class NewtonSolver:
         from dolfinx.fem.petsc import assign
 
         try:
+            refused = False
             if _run(self.problem, self.u, done, self.rtol, **_constrained(self.constraint)):
-                self._look_at_stop(done)
-                return done.iterations
+                refused = self.made_no_step(done)
+                if not refused:
+                    self._look_at_stop(done)
+                    return done.iterations
             first = int(self.problem.solver.getConvergedReason())
+            if refused:  # what PETSc gives to the same failure in a first solve
+                first = LINE_SEARCH_FAILED[0]
+            hint = self._advice(first) + (HUGE_VALUES if refused else "")
             said = f"PETSc reason {first}" if first else f"PETSc error {LIBRARY_ERROR}"
             assign(start, self.u)
             self._refuse_not_finite(start)
             if not self.continuation:
                 msg = (
                     f"Newton's method did not converge ({said}, "
-                    f"{done.iterations} iterations){self._advice(first)}"
+                    f"{done.iterations} iterations){hint}"
                 )
                 raise NewtonFailedError(msg)
             done.continued = 1
@@ -661,12 +679,72 @@ class NewtonSolver:
             msg = (
                 f"Newton's method did not converge ({said}), nor its "
                 f"pseudo-transient continuation ({done.pseudo_steps} steps, "
-                f"{done.iterations} iterations in all); try {self.advice}{self._advice(first)}"
+                f"{done.iterations} iterations in all); try {self.advice}{hint}"
             )
             raise NewtonFailedError(msg)
         finally:
             start.destroy()
             self.statistics.add(done)
+
+    def made_no_step(self, done: NewtonStatistics) -> bool:
+        """Whether PETSc accepted a solve that left the field where it was, unsolved (ADR 0029).
+
+        Where the residual is at round-off no step can lower it, as in a start on the solution.
+        It may also be that of a few very large rows, which hide that the others are not solved:
+        whole steps are then taken, and kept if they settle. If they do not, the field is accepted
+        as it was, unless the step still to make is above :data:`LOST_STEP` of it: nothing is then
+        known of it. Only a solve without an iteration costs something.
+        """
+        import math
+
+        from petsc4py import PETSc
+
+        problem = self.problem
+        snes, x = problem.solver, problem.x
+        if (
+            not self.tells
+            or snes.getConvergedReason() != PETSc.SNES.ConvergedReason.CONVERGED_SNORM_RELATIVE
+        ):
+            return False
+        step, size = float(snes.getSolutionUpdate().norm()), float(x.norm())
+        if not not_solved(snes.getIterationNumber(), step, size):
+            return False
+        final = float(snes.getFunctionNorm())
+        matrix = problem.P_mat or problem.A
+        bounds = []
+        if matrix.getType() != "python":
+            bounds += round_off_of(matrix, x, [x.getLocalSize()])
+        bounds.append(JITTER * self._jitter())
+        known = [bound for bound in bounds if math.isfinite(bound)]  # the others overflowed
+        if any(final <= bound for bound in known):
+            return not self._take_whole_steps(done) and not step <= LOST_STEP * size
+        return len(known) == len(bounds) or not self._take_whole_steps(done)
+
+    def _take_whole_steps(self, done: NewtonStatistics) -> bool:
+        """Solve on from the field without a line search, until the steps are small.
+
+        Return whether they were; the field is left as it was if not.
+        """
+        from dolfinx.fem.petsc import assign
+
+        before = snapshot(self.u)
+        search = self.problem.solver.getLineSearch()
+        used = search.getType()
+        search.setType("basic")
+        try:
+            settled = _run(self.problem, self.u, done, 0.0, **_constrained(self.constraint))
+        finally:
+            search.setType(used)
+        if not settled:
+            restore(self.u, before)
+            x = self.problem.x
+            assign(self.u, x)
+            residual = x.duplicate()
+            self.problem.solver.computeFunction(x, residual)  # what the forms hold of the field
+            residual.destroy()
+            if self.constraint is not None:  # an evaluation leaves out the offset of the slaves
+                self.constraint.complete(self.u)
+        return settled
 
     def _look_at_stop(self, done: NewtonStatistics) -> None:
         """Warn if Newton's step ended the solve while the residual could still fall (ADR 0029).
@@ -700,9 +778,7 @@ class NewtonSolver:
             return
         if not early_step_stop(done.start, final, JITTER * self._jitter()):
             return
-        step, size = snes.getSolutionUpdate().norm(), problem.x.norm()
-        solved = step <= 10 * STEP_TOLERANCE * size  # PETSc's own test, with some room
-        self.early = EarlyStop(done.start, final, self.time, solved)
+        self.early = EarlyStop(done.start, final, self.time)
         if not self.holds:
             self.tell()
 
@@ -934,7 +1010,8 @@ def round_off_of(matrix: Any, x: Any, sizes: Sequence[int]) -> list[float]:
     r"""Norm of each row of blocks that is round-off of its terms at ``x`` (collective).
 
     :data:`ROUND_OFF` times :math:`\|\sum_j |J_{ij}|\,|x_j|\|` of the Jacobian ``matrix``, which
-    stays as it is; ``sizes`` holds the local size of each row of blocks.
+    stays as it is; ``sizes`` holds the local size of each row of blocks. Infinite where the
+    square of a norm overflows.
     """
     import math
 
@@ -949,7 +1026,8 @@ def round_off_of(matrix: Any, x: Any, sizes: Sequence[int]) -> list[float]:
         size.abs()
         matrix.mult(size, total)
         values = total.getArray(readonly=True)
-        squares = [float(np.dot(row, row)) for row in np.split(values, np.cumsum(sizes)[:-1])]
+        with np.errstate(over="ignore"):  # infinite then: it says nothing
+            squares = [float(np.dot(row, row)) for row in np.split(values, np.cumsum(sizes)[:-1])]
         sums = x.comm.tompi4py().allreduce(np.array(squares), op=MPI.SUM)
         return [ROUND_OFF * math.sqrt(float(value)) for value in sums]
     finally:
@@ -1068,7 +1146,9 @@ class _PseudoTransient:
                 if tau >= PSEUDO_END:
                     reached = snapshot(newton.u)
                     constrained = _constrained(newton.constraint)
-                    if _run(newton.problem, newton.u, done, newton.rtol, **constrained):
+                    if _run(
+                        newton.problem, newton.u, done, newton.rtol, **constrained
+                    ) and not newton.made_no_step(done):
                         return True
                     restore(newton.u, reached)  # keep marching from the last pseudo-step
                     tau = PSEUDO_END / PSEUDO_GROWTH

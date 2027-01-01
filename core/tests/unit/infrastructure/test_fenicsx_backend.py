@@ -224,6 +224,27 @@ def test_early_step_stop_tells_round_off_from_a_residual_left(
     assert early_step_stop(start, final, round_off) is early
 
 
+@pytest.mark.parametrize(
+    ("iterations", "step", "size", "expected"),
+    [
+        (0, 5.49e103, 976.0, True),  # the line search failed on a step that nothing could take
+        (0, 0.654, 730.0, True),
+        (0, 3e-9, 976.0, False),  # a start on the solution: no step to make
+        (0, 0.0, 0.0, False),
+        (0, 1e-3, 0.0, True),
+        (0, float("nan"), 976.0, True),
+        (2, 1.5e-6, 981.0, False),
+        (2, 40.0, 981.0, False),  # it moved
+    ],
+)
+def test_not_solved_is_a_solve_without_the_step_it_still_had_to_make(
+    iterations: int, step: float, size: float, expected: bool
+) -> None:
+    from omphys.infrastructure.fenicsx.nonlinear import not_solved
+
+    assert not_solved(iterations, step, size) is expected
+
+
 def test_warnings_of_two_kinds_are_both_given_once_in_a_step() -> None:
     from omphys.infrastructure.fenicsx import progress
 
