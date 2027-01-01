@@ -353,6 +353,10 @@ class PhysicsInterface:
         For a physics with several fields: whether ``linear_solver: iterative`` solves it, on
         its own (ADR 0077); its formulation says how. ``False`` (the default): only the direct
         solver does.
+    picard : bool, optional
+        For a physics with several fields: whether its formulation says how to take Picard
+        iterations before Newton's method (``solver.picard_iterations``, ADR 0033). ``False``
+        (the default): a step that asks for them is refused.
     title : str, optional
         What a person reads for ``name``; made from it when empty.
     area : str, optional
@@ -397,6 +401,7 @@ class PhysicsInterface:
     preferred_degree: int | None = None
     boundary_flows: tuple[Identifier, ...] = ()
     iterative_fields: bool = False
+    picard: bool = False
     title: str = ""
     area: str = ""
     synonyms: tuple[str, ...] = ()

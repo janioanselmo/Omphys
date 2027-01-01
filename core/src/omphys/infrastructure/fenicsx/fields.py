@@ -100,7 +100,10 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     STEP_TOLERANCE,
     NewtonSolver,
     NewtonStatistics,
+    copy_field,
     newton_options,
+    restore,
+    snapshot,
 )
 from omphys.infrastructure.fenicsx.output import FieldOutput, value_range
 from omphys.infrastructure.fenicsx.probes import ProbeOutput, ProbePoints
@@ -152,6 +155,16 @@ LARGE_3D_GROUP = 80_000
 82 392 unknowns, the direct solver took 1.51 GB and the iterative one 0.66 GB, in a time a third
 longer; with 75 189, at a lower Rayleigh number, in half the time."""
 
+PICARD_CHANGE = 0.01
+"""Relative change of an evolving field at which Picard iterations give way to Newton's method."""
+
+PICARD_NEAR = 0.1
+"""The same once the change has stopped falling: at high Reynolds numbers they never settle."""
+
+PICARD_PATIENCE = 5
+"""Picard iterations without a smaller change after which it is taken to have stopped falling.
+Handed over at the first one that grows, a flow behind a step ended in another solution."""
+
 LOOSE_STEP = 1.0e-6
 """Largest relative step of an evolving field accepted when a line search ends the solve."""
 
@@ -187,6 +200,10 @@ class FieldForms:
     nonlinear : callable, optional
         ``nonlinear(u)`` returns the nonlinear terms of each row (``None`` for a row
         without any), built on the list of functions ``u``; none when omitted.
+    picard : callable, optional
+        ``picard(w)`` returns, as ``a``, the bilinear blocks that stand for the nonlinear terms
+        with their coefficients held at the functions ``w``: those terms themselves where the
+        fields are ``w``. For ``solver.picard_iterations``.
     constant : int, optional
         Index of a field known only up to a constant.
     constant_parts : sequence of array of int
@@ -229,6 +246,7 @@ class FieldForms:
     L: list[Any]
     bcs: list[Any] = field(default_factory=list)
     nonlinear: Callable[[list[Any]], list[Any | None]] | None = None
+    picard: Callable[[list[Any]], list[list[Any | None]]] | None = None
     constant: int | None = None
     constant_parts: Sequence[Any] = ()
     settle: Callable[[list[Any]], None] | None = None
@@ -544,17 +562,25 @@ def _solve_newton(
 ) -> NewtonStatistics:
     """Solve the nonlinear block system from the solution of its linear part, held in ``u``.
 
+    With ``solver.picard_iterations``, from that of the Picard iterations; where they do not
+    settle, or Newton's method does not converge from there, all starts again without them, so
+    that asking for them never loses a solution.
+
     Raises
     ------
     SimulationError
         If neither Newton's method nor its continuation converges.
     """
     saddle = None if forms.schur is None else SaddleSolver(context, forms, u[0])
-    control = FieldControl(forms, term_scales(context, forms, u), saddle)
-    options = newton_options(solver, linear_options(forms.schur, options))
-    newton = stationary_newton(context, forms, residuals, u, solver, options, prefix, control)
-    if saddle is not None:
-        newton.continuation = False
+    sizes = term_norms(context, forms, u)
+    control = FieldControl(forms, sizes(), saddle)
+    snes = newton_options(solver, linear_options(forms.schur, options))
+    newton = stationary_newton(context, forms, residuals, u, solver, snes, prefix, control)
+    if solver.picard_iterations and _from_picard(
+        context, forms, u, solver, options, prefix, newton, control
+    ):
+        return newton.statistics
+    newton.continuation = saddle is None
     try:
         newton.solve()
     except SimulationError as error:
@@ -563,6 +589,112 @@ def _solve_newton(
         raise SimulationError(f"{error}; {WITHOUT_CONTINUATION}", error.location) from error
     accept_line_search_stop(newton, forms, control)
     return newton.statistics
+
+
+def _from_picard(
+    context: FenicsxContext,
+    forms: FieldForms,
+    u: list[Any],
+    solver: SolverSettings,
+    options: Mapping[str, Any],
+    prefix: str,
+    newton: NewtonSolver,
+    control: FieldControl,
+) -> bool:
+    """Take Picard iterations from ``u``, then Newton's method; return whether it converged.
+
+    If it did not, or they had not settled, ``u`` is the solution of the linear part again, and
+    a note says so.
+    """
+    start = snapshot(u)
+    taken, settled = take_picard(context, forms, u, solver, options, f"{prefix}picard_")
+    newton.statistics.picard_iterations += taken
+    if settled:
+        newton.continuation = False
+        try:
+            newton.solve()
+            accept_line_search_stop(newton, forms, control)
+        except SimulationError:
+            pass
+        else:
+            return True
+    restore(u, start)
+    context.notes.append(
+        f"physics {context.setup.label}: the {taken} Picard iterations did not settle, or "
+        "Newton's method did not converge from their result: the solve started again without them"
+    )
+    return False
+
+
+def take_picard(
+    context: FenicsxContext,
+    forms: FieldForms,
+    u: list[Any],
+    solver: SolverSettings,
+    options: Mapping[str, Any],
+    prefix: str,
+) -> tuple[int, bool]:
+    """Take at most ``solver.picard_iterations`` Picard iterations from ``u``.
+
+    Return how many, and whether the last change was :data:`PICARD_NEAR` or less.
+
+    Each solves the linear system in which the coefficients of the nonlinear terms are those of
+    the fields before it. They end when no evolving field changes by more than
+    :data:`PICARD_CHANGE` of itself, or by more than :data:`PICARD_NEAR` once the change no
+    longer falls: near enough for Newton's method, which is much faster there.
+    One whose linear system fails is not counted, and the fields stay those before it.
+    """
+    from dolfinx import fem
+
+    from omphys.infrastructure.fenicsx.fields_transient import _LinearSteps
+
+    assert forms.picard is not None
+    held = [fem.Function(V) for V in forms.spaces]
+    copy_field(held, u)
+    rows = [
+        [b if extra is None else extra if b is None else b + extra for b, extra in pairs]
+        for pairs in (
+            zip(row, more, strict=True)
+            for row, more in zip(forms.a, forms.picard(held), strict=True)
+        )
+    ]
+    evolving = [i for i, row in enumerate(forms.a) if row[i] is not None]
+    linear = replace(forms, a=rows, nonlinear=None, picard=None)
+    steps = _LinearSteps(context, linear, u, options, prefix, held[0])
+    taken, reached = 0, 0
+    change = least = float("inf")
+    try:
+        while taken < solver.picard_iterations:
+            try:
+                steps.solve(reassemble=True)
+            except SimulationError:
+                copy_field(u, held)
+                break
+            taken += 1
+            change = max(_relative_change(u[i], held[i]) for i in evolving)
+            copy_field(held, u)
+            if change < least:
+                least, reached = change, taken
+            stopped = taken - reached >= PICARD_PATIENCE
+            if change <= PICARD_CHANGE or (stopped and change <= PICARD_NEAR):
+                break
+    finally:
+        steps.close()
+    return taken, change <= PICARD_NEAR
+
+
+def _relative_change(new: Any, old: Any) -> float:
+    """Euclidean norm of the change of the values of a field, relative to it (global)."""
+    import math
+
+    from mpi4py import MPI
+
+    space = new.function_space
+    owned = space.dofmap.index_map.size_local * space.dofmap.index_map_bs
+    a, b = new.x.array[:owned], old.x.array[:owned]
+    local = (float(((a - b) ** 2).sum()), float((a**2).sum()))
+    moved, size = (space.mesh.comm.allreduce(value, op=MPI.SUM) for value in local)
+    return math.sqrt(moved / size) if size > 0 else 0.0
 
 
 def stationary_newton(
@@ -660,6 +792,12 @@ def solve_forms(
     statistics = NewtonStatistics()
     solve_linear_part(context, forms, u, options, f"{prefix}linear_")
     residuals = stationary_residuals(forms, u)
+    if solver.picard_iterations and forms.picard is None:
+        context.notes.append(
+            f"physics {context.setup.label}: solver.picard_iterations was not used: the "
+            "equations are linear"
+        )
+        solver = replace(solver, picard_iterations=0)
     if forms.nonlinear is not None:
         statistics = _solve_newton(context, forms, residuals, u, solver, options, prefix)
     if forms.settle is not None:
@@ -868,6 +1006,8 @@ def solve_fields(
                     record.write(now, stationary=True)
     except SimulationError as error:
         raise SimulationError(f"physics {label}: {error}", error.location) from error
+    if notes is not None:  # and what the solve had to say
+        notes.extend(note for note in context.notes if note not in notes)
     if forms.schur is not None and notes is not None:
         notes.append(forms.schur.work.note(label))
     results = [record.result(instant) for record in written]

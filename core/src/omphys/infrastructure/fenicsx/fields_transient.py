@@ -487,7 +487,8 @@ class _LinearSteps:
     """A linear block system solved many times, its matrix factorised when it changes.
 
     The matrix is assembled again when asked to, or at every solve if the bilinear form
-    depends on time.
+    depends on time. ``carried`` is the velocity that carries the momentum in it, if one does:
+    the iterative solver needs it.
     """
 
     def __init__(
@@ -497,6 +498,7 @@ class _LinearSteps:
         u: list[Any],
         options: Mapping[str, Any],
         prefix: str,
+        carried: Any = None,
     ) -> None:
         from dolfinx.fem.petsc import LinearProblem
 
@@ -517,7 +519,7 @@ class _LinearSteps:
         if forms.schur is None:
             retry_with_more_memory(self.problem.solver, forms.spaces)
         else:
-            self._saddle = SaddleSolver(context, forms)
+            self._saddle = SaddleSolver(context, forms, carried)
             self._saddle.install(self.problem.solver)
         self._reduced = None
         if forms.constraint is not None:  # periodic sides (ADR 0052)

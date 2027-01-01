@@ -368,6 +368,8 @@ class NewtonStatistics:
         PETSc names of the line searches used (steps may differ).
     start : float
         Residual norm at the start of one solve, before any continuation.
+    picard_iterations : int
+        Picard iterations taken before Newton's method, by what solves several fields.
     """
 
     iterations: int = 0
@@ -377,6 +379,7 @@ class NewtonStatistics:
     linear_iterations: int = 0
     line_searches: frozenset[str] = frozenset()
     start: float = 0.0
+    picard_iterations: int = 0
 
     def add(self, other: NewtonStatistics) -> None:
         """Add the counts of ``other`` to these."""
@@ -386,6 +389,7 @@ class NewtonStatistics:
         self.pseudo_steps += other.pseudo_steps
         self.linear_iterations += other.linear_iterations
         self.line_searches |= other.line_searches
+        self.picard_iterations += other.picard_iterations
 
     @property
     def line_search(self) -> str:

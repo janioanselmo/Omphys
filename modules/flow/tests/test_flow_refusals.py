@@ -518,3 +518,53 @@ def test_heat_on_other_regions_than_the_flow(tmp_path: Path) -> None:
     assert problem.location == ("physics", "heat", "sources", 0, "velocity_x")
     path.write_text(TWO_PARTS("[fluid, slab, tank]"), encoding="utf-8")
     assert not [p for p in validate(path).problems if "geometry" not in p.location]
+
+
+@pytest.mark.parametrize(
+    ("step", "extra", "message"),
+    [
+        (f"{{type: transient, {SPAN}, SOLVER}}", "", "starts the solve of a stationary step"),
+        ("{type: eigenvalue, modes: 1, physics: [heat], SOLVER}", "", "starts the solve of a"),
+        (
+            "{type: stationary, physics: [heat], SOLVER}",
+            "",
+            "is for a flow, and the step solves heat",
+        ),
+        (
+            "{type: stationary, SOLVER}",
+            "buoyant",
+            "is for a flow solved on its own, and flow is in a coupled group",
+        ),
+    ],
+    ids=["transient", "eigenvalue", "no flow", "coupled"],
+)
+def test_picard_iterations_that_nothing_would_take(
+    step: str, extra: str, message: str, tmp_path: Path
+) -> None:
+    text = MODEL
+    if extra:
+        text = text.replace(
+            "    boundary_conditions: [{type: temperature",
+            "    sources: [{type: advection, velocity_x: {expression: velocity_x}, "
+            "velocity_y: {expression: velocity_y}}]\n"
+            "    boundary_conditions: [{type: temperature",
+        ).replace(
+            "    type: laminar_flow\n",
+            "    type: laminar_flow\n    sources: [{type: body_force, force_density_y: "
+            '{expression: "1[N/m^3]*temperature/1[K]"}}]\n',
+        )
+    path = tmp_path / "model.yaml"
+    step = step.replace("SOLVER", "solver: {picard_iterations: 20}")
+    path.write_text(f"{text}studies: {{main: {{steps: [{step}]}}}}\n", encoding="utf-8")
+    [problem] = validate(path).problems
+    assert f"study main, step 1: solver.picard_iterations {message}" in problem.message
+    assert problem.location == ("studies", "main", "steps", 0, "solver", "picard_iterations")
+
+
+def test_picard_iterations_of_a_flow_on_its_own(tmp_path: Path) -> None:
+    """Also beside a physics that it does not touch."""
+    step = "{type: stationary, solver: {picard_iterations: 20}}"
+    report = _validate(tmp_path, step)
+    assert report.ok, report.problems
+    [step] = report.model.studies[0].steps
+    assert step.solver.picard_iterations == 20
