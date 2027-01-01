@@ -349,6 +349,64 @@ def test_a_value_near_zero_is_judged_by_the_size_of_its_quantity() -> None:
     assert found.what.startswith("flow [side]:")
 
 
+REACTION = "boundary.main.1.solid.reaction_force"
+
+
+def test_the_rounding_of_a_zero_is_judged_by_the_other_axes_boundaries_and_the_field() -> None:
+    old = {
+        f"{REACTION}_y [clamped]": [1000.0, "N/m"],
+        f"{REACTION}_x [clamped]": [6e-8, "N/m"],
+        "field.main.1.flow.velocity [max]": [2.0, "m/s"],
+        "probe.main.1.flow.velocity [wall, x]": [8e-16, "m/s"],
+        "history.main_flow.velocity [wall, 0, max]": [3e-15, "m/s"],
+        "mode.main.2.solid.effective_mass_x [1]": [0.2, "kg"],
+        "mode.main.2.solid.effective_mass_y [2]": [1e-25, "kg"],
+    }
+    new = old | {
+        f"{REACTION}_x [clamped]": [-1e-7, "N/m"],
+        "probe.main.1.flow.velocity [wall, x]": [3e-16, "m/s"],
+        "history.main_flow.velocity [wall, 0, max]": [1e-15, "m/s"],
+        "mode.main.2.solid.effective_mass_y [2]": [6e-25, "kg"],
+    }
+
+    assert _differences(_record(old), _record(new)) == []
+
+
+@pytest.mark.parametrize(("before", "now"), [(1e-3, 1.1e-3), (1e-7, 1e-3), (1e-3, 1e-7)])
+def test_a_small_force_that_is_real_is_seen_next_to_a_large_one(before: float, now: float) -> None:
+    load = {f"{REACTION}_y [clamped]": [1000.0, "N/m"]}
+    old = _record(load | {f"{REACTION}_x [clamped]": [before, "N/m"]})
+    new = _record(load | {f"{REACTION}_x [clamped]": [now, "N/m"]})
+
+    [found] = _differences(old, new)
+    assert found.what.startswith(f"{REACTION}_x [clamped]:")
+
+
+@pytest.mark.parametrize(
+    "large",
+    [
+        f"{REACTION}_z [other]",  # in N, not in N/m
+        "boundary.main.2.solid.reaction_force_y [clamped]",
+        "boundary.main.1.fluid.reaction_force_y [clamped]",
+        "boundary.main.1.solid.heat_flow [clamped]",
+        "history.main_solid.reaction_force_y [clamped, max]",
+    ],
+)
+def test_the_size_is_of_the_same_quantity_unit_step_and_physics(large: str) -> None:
+    unit = "N" if large.startswith(REACTION) else "N/m"
+    old = {large: [1000.0, unit], f"{REACTION}_x [clamped]": [6e-8, "N/m"]}
+    new = old | {f"{REACTION}_x [clamped]": [-1e-7, "N/m"]}
+
+    assert len(_differences(_record(old), _record(new))) == 1
+
+
+def test_a_result_that_does_not_say_the_size_has_no_zeros() -> None:
+    old = {f"{REACTION}_x [middle]": [5e-6, "N/m"], f"{REACTION}_y [end]": [3e-5, "N/m"]}
+    new = {f"{REACTION}_x [middle]": [8e-6, "N/m"], f"{REACTION}_y [end]": [-2e-6, "N/m"]}
+
+    assert len(_differences(_record(old), _record(new))) == 2
+
+
 def test_the_largest_difference_is_a_part_of_the_size_of_its_quantity() -> None:
     old = _record({"flow [hot]": [100.0, "W"], "flow [side]": [0.0, "W"], "zero": [0.0, "K"]})
     new = _record({"flow [hot]": [101.0, "W"], "flow [side]": [2.0, "W"], "zero": [0.0, "K"]})
