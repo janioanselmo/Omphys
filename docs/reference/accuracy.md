@@ -189,7 +189,8 @@ At Ra 10³ the 0.09 % of the cube does not fall with the mesh: NGSolve gives the
 - *Refused or absent:* turbulence, gases that compress, free surfaces, moving walls that change the shape, swirl in axisymmetric models.
 - **The program does not know that a flow is turbulent.** It may return a steady solution that does not exist in reality. Compute the
   Reynolds number first.
-- *Weak:* a coarse mesh oscillates, or the run stops, at high Reynolds numbers; there is no stabilisation. Curved walls that let the fluid slip need
+- *Weak:* a coarse mesh oscillates, or the run stops, at high Reynolds numbers; there is no stabilisation. A note tells of a
+  velocity that is far off, [not of every one](../theory/laminar-flow.md#is-the-mesh-fine-enough). Curved walls that let the fluid slip need
   `mesh.geometric_order: 2`: with straight cells the velocity there was 4 to 12 % low.
 - *Weak:* large 3D models. The default solver is direct: the cube with 82 392 unknowns took 1.5 GB and 6 minutes. The
   [iterative solver](model-studies.md#iterative-solver-of-a-flow) takes less memory (273 666 unknowns in 1.7 GB and 45 minutes), for low and
