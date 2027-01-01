@@ -156,6 +156,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `formulation: mixed` with `dynamics: dynamic`: a stiff part held by a soft compressible one started the motion from a wrong
+  shape, with no message. Off by 1.6 % of the motion where the stiff part had 10⁴ times the modulus, and by far more above
+  that. It now starts as the displacement form does (ADR 0037, note of 2027-01-01, #824).
 - A run no longer ends "ok" with a field that is no solution. With a source or a rate so steep that it is huge between the
   nodes of an element, every step of Newton's method could become tiny far from the solution: a segregated group, or one
   physics on its own, ended without a warning at temperatures such as -2.5e9 K. Such a solve now fails, with the instant,
