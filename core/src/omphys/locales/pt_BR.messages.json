@@ -82,6 +82,7 @@
   "unknown unit {0}: {1} is not defined in the unit registry": "a unidade {0} não existe",
   "unknown unit {0}: did you mean {1}?": "a unidade {0} não existe: você quis dizer {1}?",
   "unknown unit {0}: did you mean {1} or {2}?": "a unidade {0} não existe: você quis dizer {1} ou {2}?",
+  "manifest.json of the run before could not be renamed: if this run does not end, that file does not describe the fields beside it": "não foi possível trocar o nome do manifest.json da rodada anterior: se esta rodada não terminar, esse arquivo não descreve os campos ao lado dele",
   "the places of the names could not be written to {0:file}: {1:text}": "não foi possível gravar os lugares dos nomes em {0}: {1}",
   "cannot read quantity {0}: expected a number followed by a unit": "não foi possível ler {0}: escreva um número e a unidade",
   "identifier {0} is longer than {1} characters": "o nome {0} tem mais de {1} caracteres",

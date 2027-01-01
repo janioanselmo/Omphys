@@ -50,6 +50,11 @@ from omphys.domain.shared import Quantity, si_symbol
 from omphys.domain.sweep import ModelParameter
 
 MANIFEST_NAME = "manifest.json"
+STALE_MANIFEST = (
+    "manifest.json of the run before could not be renamed: if this run does not end, "
+    "that file does not describe the fields beside it"
+)
+"""Warning of a run that starts beside a manifest it could not set aside."""
 RESULTS_FOLDER = "results"
 """Default output: ``results/<model name>`` next to the model file."""
 
@@ -706,6 +711,9 @@ def _run_model(
         events.emit("warning", {"message": limited})
     if poor := quality_warning(mesh.quality):
         events.emit("warning", {"message": poor})
+    # From here on the fields of the run before are written over (ADR 0088, addendum)
+    if not manifest_writer.set_aside(output_dir / MANIFEST_NAME):
+        events.emit("warning", {"message": STALE_MANIFEST})
     try:
         result = solver.solve(model, mesh, output_dir)
     except SimulationError as error:

@@ -8,10 +8,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
+from omphys.application.ports.progress import ProgressReporter
 from omphys.application.ports.simulation import (
     FieldSummary,
     MeshedGeometry,
@@ -29,6 +30,7 @@ from omphys.application.use_cases.run_model import (
 )
 from omphys.application.use_cases.sweep_model import scalar_results
 from omphys.domain.model import SimulationModel
+from omphys.infrastructure.io.manifest import JsonManifestWriter
 from omphys.infrastructure.io.yaml_reader import YamlDocumentReader
 from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
 from omphys.infrastructure.plugins.physics_catalog import EntryPointPhysicsCatalog
@@ -114,9 +116,14 @@ class Solver:
 class Writer:
     def __init__(self) -> None:
         self.written: list[tuple[Path, Mapping[str, Any]]] = []
+        self.aside: list[Path] = []
 
     def write(self, path: Path, manifest: Mapping[str, Any]) -> None:
         self.written.append((path, manifest))
+
+    def set_aside(self, path: Path) -> bool:
+        self.aside.append(path)
+        return True
 
 
 class Clock:
@@ -145,6 +152,7 @@ def _run(
     solver: Solver | None = None,
     writer: Writer | None = None,
     library: Iterable[Path] = (),
+    progress: ProgressReporter | None = None,
 ) -> RunReport:
     return run_model(
         path,
@@ -155,6 +163,7 @@ def _run(
         mesher=mesher or Mesher(),
         solver=solver or Solver(),
         manifest_writer=writer or Writer(),
+        progress=progress,
         core_version="9.9.9",
         clock=Clock(),
     )
@@ -285,6 +294,41 @@ def test_meshing_error_stops_before_solving(model_file: Path, tmp_path: Path) ->
     assert [p.message for p in report.problems] == ["meshing: bad side"]
     assert solver.calls == []
     assert writer.written == []
+    assert writer.aside == []  # the results of the run before are whole
+
+
+def test_a_run_that_fails_leaves_no_manifest_beside_its_fields(
+    model_file: Path, tmp_path: Path
+) -> None:
+    folder = tmp_path / "out"
+    assert _run(model_file, folder, writer=JsonManifestWriter()).ok
+    first = (folder / "manifest.json").read_bytes()
+
+    assert not _run(model_file, folder, solver=Solver("diverged"), writer=JsonManifestWriter()).ok
+    assert [p.name for p in folder.iterdir()] == ["manifest_old.json"]
+    assert (folder / "manifest_old.json").read_bytes() == first
+
+    assert _run(model_file, folder, writer=JsonManifestWriter()).ok
+    assert [p.name for p in folder.iterdir()] == ["manifest.json"]
+
+
+def test_a_run_says_that_the_manifest_before_could_not_be_renamed(
+    model_file: Path, tmp_path: Path
+) -> None:
+    class Held(Writer):
+        def set_aside(self, path: Path) -> bool:
+            return False
+
+    class Events:
+        said: ClassVar[list[str]] = []
+
+        def emit(self, event: str, data: Mapping[str, Any]) -> None:
+            if event == "warning":
+                self.said.append(data["message"])
+
+    report = _run(model_file, tmp_path, writer=Held(), progress=Events())
+    assert report.ok
+    assert [m for m in Events.said if m.startswith("manifest.json of the run before")]
 
 
 def test_solving_error_is_reported_without_manifest(model_file: Path, tmp_path: Path) -> None:
