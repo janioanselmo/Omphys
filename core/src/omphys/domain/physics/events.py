@@ -111,7 +111,7 @@ class EventTimes:
     def within(self, first: float, last: float) -> tuple[float, ...]:
         """Instants in ``(first, last]`` (s): those a step from ``first`` to ``last`` reaches.
 
-        Both ends carry the same round-off tolerance, 1e-12 of the instant: an
+        Both ends carry the same round-off tolerance, 1e-12 of the later one: an
         instant that rounds to ``last`` belongs to this step and not to the next
         one, which starts at ``last`` (``start + k * period`` rarely lands on a
         step boundary to the last bit).
@@ -121,12 +121,10 @@ class EventTimes:
         InvariantViolationError
             If there would be more than :data:`MAX_INSTANTS`.
         """
+        slack = 1e-12 * max(abs(first), abs(last))
         if self.times:
-            return tuple(
-                t.si_value
-                for t in self.times
-                if _after(t.si_value, first) and t.si_value <= last + _slack(last)
-            )
+            values = (t.si_value for t in self.times)
+            return tuple(t for t in values if first + slack < t <= last + slack)
         assert self.start is not None and self.period is not None
         start, period = self.start.si_value, self.period.si_value
         stop = last if self.end is None else min(last, self.end.si_value)
@@ -138,17 +136,7 @@ class EventTimes:
             msg = f"an event would happen {high - low} times in one step (at most {MAX_INSTANTS})"
             raise InvariantViolationError(msg)
         found = (start + k * period for k in range(low, high + 1))
-        return tuple(t for t in found if _after(t, first) and t <= stop + _slack(stop))
-
-
-def _slack(instant: float) -> float:
-    """Round-off tolerance of an instant (s): 1e-12 of it, at least 1e-12."""
-    return 1e-12 * max(1.0, abs(instant))
-
-
-def _after(t: float, first: float) -> bool:
-    """Whether ``t`` is after ``first`` by more than round-off."""
-    return t > first + _slack(first)
+        return tuple(t for t in found if first + slack < t <= stop + slack)
 
 
 class Aggregate(Enum):

@@ -43,7 +43,11 @@ GEOMETRIC_DIMENSION = 3
 """dolfinx stores mesh coordinates with three components, whatever the space."""
 
 REFERENCE_TOLERANCE = 1e-8
-"""How far outside a second-order cell a point may lie, on the unit reference simplex."""
+"""How far outside a cell a point may lie, on the unit reference simplex."""
+
+ROUND_OFF = 1e-15
+"""Rounding of a coordinate, relative to the largest one: more than the tolerance above in a
+cell that is very thin next to the whole."""
 
 _EDGES = {
     1: ((0, 1),),
@@ -116,7 +120,6 @@ class ProbePoints:
         self, mesh: Any, probes: tuple[Probe, ...], space: Space, *, strict: bool = True
     ) -> None:
         import numpy as np
-        from dolfinx import geometry
         from mpi4py import MPI
 
         self.probes = probes
@@ -134,16 +137,7 @@ class ProbePoints:
         if mesh.geometry.cmaps[0].degree > 1:
             cells = _curved_cells(mesh, coordinates)
         else:
-            tdim = mesh.topology.dim
-            owned = mesh.topology.index_map(tdim).size_local
-            tree = geometry.bb_tree(mesh, tdim, entities=np.arange(owned, dtype=np.int32))
-            candidates = geometry.compute_collisions_points(tree, coordinates)
-            colliding = geometry.compute_colliding_cells(mesh, candidates, coordinates)
-            cells = np.full(len(rows), -1, dtype=np.int32)
-            for row in range(len(rows)):
-                links = colliding.links(row)
-                if len(links):
-                    cells[row] = links[0]
+            cells = _straight_cells(mesh, coordinates)
         size = self.comm.size
         mine = np.where(cells >= 0, self.comm.rank, size).astype(np.int32)
         owner = np.empty_like(mine)
@@ -209,6 +203,39 @@ class ProbePoints:
         for indices, part in self.comm.allgather((self._local, values)):
             result[indices] = part
         return result
+
+
+def _straight_cells(mesh: Any, coordinates: Any) -> Any:
+    """Return the owned cell that holds each point on a mesh of first-order simplices, or -1.
+
+    dolfinx's ``compute_colliding_cells`` also takes the cells up to 1e-6 m from the point,
+    whatever their size: in a mesh of micrometres the value came from a neighbour, extrapolated.
+    Of the cells that share the point, the first is taken.
+    """
+    import numpy as np
+    from dolfinx import geometry
+
+    tdim = mesh.topology.dim
+    owned = mesh.topology.index_map(tdim).size_local
+    found = np.full(len(coordinates), -1, dtype=np.int32)
+    if not owned or not len(coordinates):
+        return found
+    tree = geometry.bb_tree(mesh, tdim, entities=np.arange(owned, dtype=np.int32))
+    candidates = geometry.compute_collisions_points(tree, coordinates)
+    cells = np.asarray(candidates.array)
+    rows = np.repeat(np.arange(len(coordinates)), np.diff(candidates.offsets))
+    nodes = mesh.geometry.x[mesh.geometry.dofmaps[0][cells]][:, :, :tdim]
+    # x = first vertex + edges . reference coordinates
+    inverse = np.linalg.inv(np.swapaxes(nodes[:, 1:] - nodes[:, :1], 1, 2))
+    offsets = coordinates[rows][:, :tdim] - nodes[:, 0]
+    reference = np.einsum("nij,nj->ni", inverse, offsets)
+    outside = np.maximum(-reference.min(axis=1), reference.sum(axis=1) - 1.0)
+    largest = np.abs(nodes).max(axis=(1, 2))
+    rounding = ROUND_OFF * largest * np.abs(inverse).sum(axis=2).max(axis=1)
+    inside = np.flatnonzero(outside <= REFERENCE_TOLERANCE + rounding)
+    first, where = np.unique(rows[inside], return_index=True)
+    found[first] = cells[inside[where]]
+    return found
 
 
 def _curved_cells(mesh: Any, coordinates: Any) -> Any:

@@ -61,7 +61,9 @@ matrix our solvers take: :func:`tied_fields` gives the same relations of each of
 from __future__ import annotations
 
 import importlib
-from collections.abc import Sequence
+import math
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -237,8 +239,11 @@ def periodic_space(
         raise SimulationError(msg)
     _require_lagrange(where, space, constrained, context.mesh.geometry.dim)
     dolfinx_mpc = _library()
-    faces = _Faces.of(context, constrained)
-    relation = _Relation.of(dolfinx_mpc, where, space, faces, forms.bcs, homogeneous=homogeneous)
+    with _enlarged(context.mesh) as times:
+        faces = _Faces.of(context, constrained, times)
+        relation = _Relation.of(
+            dolfinx_mpc, where, space, faces, forms.bcs, homogeneous=homogeneous
+        )
     mpc = dolfinx_mpc.MultiPointConstraint(space)
     mpc.add_constraint(space, *relation.rows.arrays(space))
     mpc.finalize()
@@ -298,12 +303,16 @@ def tied_fields(
     for space in spaces:
         _require_lagrange(where, space, constrained, context.mesh.geometry.dim)
     dolfinx_mpc = _library()
-    faces = _Faces.of(context, constrained)
+    with _enlarged(context.mesh) as times:
+        faces = _Faces.of(context, constrained, times)
+        relations = [
+            _Relation.of(dolfinx_mpc, where, space, faces, conditions)
+            for space, conditions in zip(spaces, bcs, strict=True)
+        ]
     ties: list[FieldTie] = []
     notes: list[str] = []
     count = most = 0
-    for space, conditions in zip(spaces, bcs, strict=True):
-        relation = _Relation.of(dolfinx_mpc, where, space, faces, conditions)
+    for space, conditions, relation in zip(spaces, bcs, relations, strict=True):
         if relation.most > 1:  # what leaves one side would not be what enters the other
             msg = (
                 f"{where}: the two sides are meshed apart, and a physics with several fields "
@@ -334,6 +343,26 @@ def tied_fields(
         count += int(context.mesh.comm.allreduce(int(owned.sum()), op=_sum_op()))
         most = max(most, relation.most)
     return TiedFields(ties, _entry(setup, faces, count, most), notes)
+
+
+@contextmanager
+def _enlarged(domain: Any) -> Iterator[float]:
+    """Make a small mesh about 1 m large meanwhile; yield by how many times (collective).
+
+    dolfinx takes a point 1e-6 m from a cell as inside it, and its distances fail below some
+    1e-10 m: in a mesh of micrometres a node could follow the nodes of another cell. A power of
+    two changes no digit of the coordinates.
+    """
+    import numpy as np
+
+    x = domain.geometry.x
+    size = float(domain.comm.allreduce(float(np.abs(x).max(initial=0.0)), op=_max_op()))
+    times = 2.0 ** max(0, -math.frexp(size)[1]) if size > 0 else 1.0
+    x *= times
+    try:
+        yield times
+    finally:
+        x /= times
 
 
 def _where(constrained: Sequence[PeriodicConstraint], setup: Any) -> str:
@@ -400,13 +429,15 @@ class _Faces:
     tags: Any
     """The target facets, tagged 1."""
     diameter: float
-    """Diagonal of the mesh's bounding box (m)."""
+    """Diagonal of the mesh's bounding box, in the unit of the enlarged mesh."""
     reports: list[dict[str, Any]]
     """The constraints as the run manifest records them, with their largest gap."""
 
     @classmethod
-    def of(cls, context: Any, constrained: Sequence[PeriodicConstraint]) -> _Faces:
+    def of(cls, context: Any, constrained: Sequence[PeriodicConstraint], times: float) -> _Faces:
         """Find the facets and check that each map sends the target onto the source (collective).
+
+        The mesh is ``times`` larger than the model (:func:`_enlarged`).
 
         Raises
         ------
@@ -427,7 +458,7 @@ class _Faces:
         sides: list[_Side] = []
         reports: list[dict[str, Any]] = []
         for constraint in constrained:
-            side = _Side.of(context, constraint)
+            side = _Side.of(context, constraint, times)
             gap = _largest_gap(domain, side)
             facet = _largest_facet(domain, side.targets)
             allowed = max(GAP_FRACTION * facet, _POINT_TOLERANCE * diameter)  # points have no size
@@ -435,15 +466,15 @@ class _Faces:
                 msg = (
                     f"constraint {constraint.name}: the {_kind(constraint)} does not map "
                     f"{_listing(constraint.target)} onto {_listing(constraint.source)}; largest "
-                    f"gap {gap:.3g} m (facets up to {facet:.3g} m)"
+                    f"gap {gap / times:.3g} m (facets up to {facet / times:.3g} m)"
                 )
                 raise SimulationError(msg)
             # The source of a physics on part of the regions may face, across the cell, a region
             # without it: there the field has the natural condition of any side of that region.
             if getattr(context, "view", None) is None:
-                _refuse_bare_source(domain, side, allowed)
+                _refuse_bare_source(domain, side, allowed, times)
             sides.append(side)
-            reports.append({**_map_entry(constraint), "largest_gap_m": gap})
+            reports.append({**_map_entry(constraint), "largest_gap_m": gap / times})
         if len(sides) > 1:
             for side in sides:
                 _require_plane(domain, side, _POINT_TOLERANCE * diameter)
@@ -702,7 +733,7 @@ class _Side:
     """4x4 affine matrix from the target to the source."""
 
     @classmethod
-    def of(cls, context: Any, constraint: PeriodicConstraint) -> _Side:
+    def of(cls, context: Any, constraint: PeriodicConstraint, times: float) -> _Side:
         import numpy as np
 
         def facets(names: tuple[Any, ...]) -> Any:
@@ -710,6 +741,7 @@ class _Side:
             return np.unique(np.concatenate(found)).astype(np.int32)
 
         forward = np.array(constraint.transform.affine(), dtype=float).reshape(4, 4)
+        forward[:3, 3] *= times
         return cls(
             constraint,
             facets(constraint.target),
@@ -1261,7 +1293,7 @@ def _largest_gap(domain: Any, side: _Side) -> float:
     return float(domain.comm.allreduce(float(distance.max(initial=0.0)), op=_max_op()))
 
 
-def _refuse_bare_source(domain: Any, side: _Side, allowed: float) -> None:
+def _refuse_bare_source(domain: Any, side: _Side, allowed: float, times: float) -> None:
     """Refuse a source that reaches beyond the image of the target (collective).
 
     Nothing would tie the rest of it: the field would have a natural condition there,
@@ -1287,7 +1319,7 @@ def _refuse_bare_source(domain: Any, side: _Side, allowed: float) -> None:
         msg = (
             f"constraint {constraint.name}: the {_kind(constraint)} does not map {source} "
             f"onto {target}: part of {source} has no counterpart on {target}, up to "
-            f"{gap:.3g} m away; list on each side only the boundaries that face each other"
+            f"{gap / times:.3g} m away; list on each side only the boundaries that face each other"
         )
         raise SimulationError(msg)
 
