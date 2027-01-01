@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from omphys.infrastructure.fenicsx import nonlinear
 from omphys.interfaces.api import run
 
 pytestmark = pytest.mark.integration
@@ -127,6 +128,38 @@ def test_a_run_that_drags_is_told_before_it_stops(fail: Fail) -> None:
     told = [str(w.message) for w in caught if "hardly moves" in str(w.message)]
     [text] = told
     assert "study main, step 1: " in text and " 0 were rejected" in text
+
+
+def test_a_residual_at_round_off_is_not_told(fail: Fail, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Newton's step ends solves whose residual fell only to half, far below its round-off."""
+    fell: list[float] = []
+    look = nonlinear.NewtonSolver._look_at_stop
+
+    def watched(self: nonlinear.NewtonSolver, done: nonlinear.NewtonStatistics) -> None:
+        snes = self.problem.solver
+        if snes.getConvergedReason() == 4:  # by the step
+            fell.append(snes.getFunctionNorm() / done.start)
+        look(self, done)
+
+    monkeypatch.setattr(nonlinear.NewtonSolver, "_look_at_stop", watched)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        fail("round_off", step="adaptive: {tolerance: 0.1, min_step: 3e-5 s}")
+    assert max(fell) > 1e-3
+    assert not [w for w in caught if "stopped too soon" in str(w.message)]
+
+
+def test_a_time_step_that_was_not_solved_is_told(fail: Fail) -> None:
+    """The line search fails on a step of 1e100 times the field, and PETSc calls it small."""
+    from mpi4py import MPI
+
+    if MPI.COMM_WORLD.size > 1:
+        pytest.skip("what the failed line search gives depends on the round-off")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        fail("unsolved")
+    [text] = [str(w.message) for w in caught if "Newton's method" in str(w.message)]
+    assert "did not solve the equations at t = 55 s: " in text
 
 
 def test_a_dose_that_is_not_finite_is_named(fail: Fail) -> None:

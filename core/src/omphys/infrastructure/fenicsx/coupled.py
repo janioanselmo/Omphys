@@ -229,6 +229,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonSolver,
     NewtonStatistics,
     newton_options,
+    round_off_of,
 )
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput, value_range
@@ -270,9 +271,6 @@ _TINY = 1e-300
 
 ROW_RETRIES = 3
 """Extra Newton runs of a monolithic group whose rows are not all converged on their own."""
-
-ROUND_OFF = 1.0e-13
-"""Residual of a row, relative to the size of the terms it adds up, that is round-off."""
 
 AITKEN_LIMIT = 2.0
 """Bound on the magnitude of Aitken's relaxation factor: a near-zero denominator (two
@@ -1634,33 +1632,15 @@ def linearised_zero_norms(
 def round_off_norms(problem: Any, x: Any, sizes: Sequence[int]) -> list[float]:
     r"""Norm of each row that is round-off of its terms at the state ``x``.
 
-    :data:`ROUND_OFF` times :math:`\|\sum_j |J_{ij}(u)|\,|u_j|\|`, the size of what the row
-    adds up, which cancels at the solution: no solve lowers a residual below that. It
-    follows the problem's own scale, as no fixed number does. Parameters as in
+    :func:`~omphys.infrastructure.fenicsx.nonlinear.round_off_of` the Jacobian there: the size of
+    what the row adds up, which cancels at the solution, so no solve lowers a residual below that.
+    It follows the problem's own scale, as no fixed number does. Parameters as in
     :func:`linearised_zero_norms`, and the same effects on ``problem``.
     """
-    import numpy as np
-    from mpi4py import MPI
-
     snes = problem.solver
-    size, total = x.copy(), x.duplicate()
-    matrix = None
-    try:
-        snes.computeJacobian(x, problem.A)
-        matrix = snes.getJacobian()[1].copy()  # what is factorised: the operator may be a shell
-        starts, columns, entries = matrix.getValuesCSR()
-        matrix.setValuesCSR(starts, columns, np.abs(entries))
-        matrix.assemble()
-        size.abs()
-        matrix.mult(size, total)
-        values = total.getArray(readonly=True)
-        squares = [float(np.dot(row, row)) for row in np.split(values, np.cumsum(sizes)[:-1])]
-        sums = x.comm.tompi4py().allreduce(np.array(squares), op=MPI.SUM)
-        return [ROUND_OFF * math.sqrt(float(value)) for value in sums]
-    finally:
-        for thing in (size, total, matrix):
-            if thing is not None:
-                thing.destroy()
+    snes.computeJacobian(x, problem.A)
+    # what is factorised: the operator may be a shell
+    return round_off_of(snes.getJacobian()[1], x, sizes)
 
 
 def _placeholder(context: FenicsxContext, rank: FieldRank, degree: int = 1) -> Any:

@@ -360,9 +360,12 @@ def test_march_retries_failed_steps_and_stops_below_min_step() -> None:
 
 
 class _Switch:
-    """Stands for a NewtonSolver: only the continuation switch is read."""
+    """Stands for a NewtonSolver: only the continuation switch is read, and no warning waits."""
 
     continuation = True
+
+    def tell(self) -> None:
+        """Nothing to warn of."""
 
 
 class _Stiff(_Decay):

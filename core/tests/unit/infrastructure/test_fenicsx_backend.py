@@ -204,3 +204,33 @@ def test_boundary_measure_unit(space: str, dimension: int, unit: str, tmp_path: 
     meshed = MeshedGeometry(handle, {"disc": 1}, {"rim": 1}, cells=1, vertices=3)
     context = FenicsxContext(model, meshed, model.physics[0], model.studies[0].steps[0])
     assert context.boundary_measure_unit == unit
+
+
+@pytest.mark.parametrize(
+    ("start", "final", "round_off", "early"),
+    [
+        (2.09e4, 1.97e2, 1e-2, True),  # a sink that switches within 1e-6 K
+        (2.9e4, 1.4e4, 4.2e11, False),  # a steep sink: at round-off, though it hardly fell
+        (2.09e4, 6.6e-4, 1e-6, False),  # it fell by enough, and above round-off
+        (0.0, 0.0, 0.0, False),
+        (float("nan"), 1.0, 0.0, False),
+    ],
+)
+def test_early_step_stop_tells_round_off_from_a_residual_left(
+    start: float, final: float, round_off: float, early: bool
+) -> None:
+    from omphys.infrastructure.fenicsx.nonlinear import early_step_stop
+
+    assert early_step_stop(start, final, round_off) is early
+
+
+def test_warnings_of_two_kinds_are_both_given_once_in_a_step() -> None:
+    from omphys.infrastructure.fenicsx import progress
+
+    pytest.importorskip("mpi4py")
+    with progress.reporting(None), pytest.warns(RuntimeWarning):
+        progress.update(study="main", step=1)
+        for _ in range(2):
+            progress.warn_once("slow")
+            progress.warn_once("early", "newton")
+        assert progress.warned() == ("study main, step 1: slow", "study main, step 1: early")

@@ -163,6 +163,10 @@ All notable changes to this project are documented here. The format follows
 - `omphys validate` refuses a probe outside a geometry described in the model file, a line probe with more than 1 000 000
   points, an empty `reference` and `true` where a whole number goes. It warns of a `mesh.max_size` or a time step far too
   small for the model, and of a pattern of `sweep.results` that matches no result.
+- A run warns when Newton's method ends a solve that is not solved. PETSc accepts a solve whose last step is small, whatever
+  its residual: a source that switches within 1e-6 K left 1 % of the residual, and a line search that failed on a huge step
+  was taken for a small one, with the field left where it was. The warning comes once in each step of a study and says what
+  to look for. Solves at round-off are not told of, and no result changes (ADR 0029).
 - GUI: a run that fails or is stopped leaves the results as they were. Before, the old manifest stayed beside new, incomplete
   fields, which looked whole when opened again. The window now keeps the run before the latest in `results/<model>_previous`
   (ADR 0088). `omphys run` still writes over the results that are there.
