@@ -124,6 +124,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A monolithic group could leave one physics unsolved, without a word, when its equations are far smaller than its
+  prescribed values: electrostatics (any permittivity), species with the diffusivity of a liquid, currents in an insulator
+  (1e-8 S/m and below), next to heat. Fields were 0.4 to 4 % off in our cases, and 11 % in one. The equations of each physics
+  are now also judged without the prescribed values, and solved on where needed; a run warns if they do not get there. Since
+  0.1.0. Segregated groups, a physics on its own and the groups with a flow that we measured were right (ADR 0029).
 - A model file with odd content no longer ends `omphys validate` or `omphys migrate` in a Python
   error, an endless wait or full memory: impossible dates, numbers too large, files that are not
   UTF-8, control characters, a list inside itself, very deep nesting, aliases of aliases, units
