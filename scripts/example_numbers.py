@@ -170,6 +170,12 @@ def _same(text: str, wanted: object) -> bool:
     return math.isclose(float(text), float(str(wanted)), rel_tol=1e-6, abs_tol=1e-12)
 
 
+def _unit(column: str) -> str:
+    """Return the unit at the end of the name of a column, as in ``velocity[0] [m/s]``."""
+    found = re.search(r"\[([^\[\]]*)\]$", column)
+    return found[1] if found else "1"
+
+
 def _from_file(results: Results, reading: Mapping[str, Any]) -> tuple[float, str]:
     """Return a value of a table: of one row, the largest or smallest, or where it is."""
     with (results.folder / reading["file"]).open(encoding="utf-8", newline="") as stream:
@@ -182,7 +188,7 @@ def _from_file(results: Results, reading: Mapping[str, Any]) -> tuple[float, str
     if not rows or (not take and len(rows) > 1):
         raise ValueError(f"{len(rows)} rows of {reading['file']} at {reading.get('at')}")
     values = [float(row[column]) for row in rows]
-    unit = rows[0]["unit"] if column == "value" else (re.findall(r"\[(.*)\]$", column) or ["1"])[0]
+    unit = rows[0]["unit"] if column == "value" else _unit(column)
     if take in {"max", "min"}:
         return (max if take == "max" else min)(values), unit
     if take == "mean":
@@ -190,7 +196,7 @@ def _from_file(results: Results, reading: Mapping[str, Any]) -> tuple[float, str
     if take.startswith("where "):  # where max x [m]
         _, which, other = take.split(" ", 2)
         row = rows[values.index((max if which == "max" else min)(values))]
-        return float(row[other]), re.findall(r"\[(.*)\]$", other)[0]
+        return float(row[other]), _unit(other)
     if take.startswith("when "):  # when 333.15 time [s]: the first crossing, in a straight line
         _, level, other = take.split(" ", 2)
         for (a, x), (b, y) in zip(
@@ -199,7 +205,7 @@ def _from_file(results: Results, reading: Mapping[str, Any]) -> tuple[float, str
             strict=False,
         ):
             if a * b <= 0 and a != b:
-                return x + (y - x) * a / (a - b), re.findall(r"\[(.*)\]$", other)[0]
+                return x + (y - x) * a / (a - b), _unit(other)
         raise ValueError(f"{column} does not cross {level}")
     if take:
         raise ValueError(f"unknown: take: {take}")
@@ -213,7 +219,7 @@ def _vortices(results: Results, reading: Mapping[str, Any]) -> float:
     folder = ROOT / "benchmarks" / "validation" / "cylinder_vortex_shedding"
     compare = _load(folder / "compare.py")
     times, drag, lift = compare.read(results.folder / reading["file"], reading["boundary"])
-    kept = times >= times[-1] - 2
+    kept = times >= times[-1] - 1.2  # three periods, as in the benchmark
     found = compare.measure(times[kept], drag[kept], lift[kept], np.zeros(int(kept.sum())))
     return float(found[reading["vortices"]])
 

@@ -407,6 +407,34 @@ def test_a_result_that_does_not_say_the_size_has_no_zeros() -> None:
     assert len(_differences(_record(old), _record(new))) == 2
 
 
+def test_the_size_that_a_record_keeps_says_which_forces_are_zeros() -> None:
+    old = {f"{REACTION}_x [middle]": [5e-6, "N/m"], f"{REACTION}_y [end]": [3e-5, "N/m"]}
+    new = {f"{REACTION}_x [middle]": [8e-6, "N/m"], f"{REACTION}_y [end]": [-2e-6, "N/m"]}
+    loaded = new | {f"{REACTION}_y [end]": [5.0, "N/m"]}
+    size = {"scales": {"main.1.solid.reaction_force": [7e6, "N/m"]}}
+
+    assert _differences(_record(old) | size, _record(new) | size) == []
+    assert len(_differences(_record(old) | size, _record(new))) == 2  # both have to say it
+    [found] = _differences(_record(old) | size, _record(loaded) | size)
+    assert "_y [end]" in found.what
+
+
+def test_a_record_keeps_the_mass_of_a_body_and_the_force_of_a_held_one() -> None:
+    mode = {"study": "notes", "step": 1, "physics": "solid", "mode": 7, "eigenvalue": 3e7}
+    manifest = {"modes": [mode | {"total_mass": 0.168, "mass_unit": "kg"}]}
+    mass = baseline.manifest_scales(manifest)
+    assert mass == {"notes.1.solid.effective_mass": [0.168, "kg"]}
+
+    path = "benchmarks/validation/thermal_stress_reference/strip.yaml"
+    run = baseline._Solved("done", 1.0, scales=mass)
+    kept = baseline.record(_case(path=path), [run], {})["scales"]
+
+    assert kept["notes.1.solid.effective_mass"] == [0.168, "kg"]
+    # 210 GPa x 1.248e-5 1/K x 280 K over 10 mm
+    assert kept["main.1.solid.reaction_force"] == pytest.approx([7.33824e6, "N/m"])
+    assert "scales" not in baseline.record(_case(), [baseline._Solved("done", 1.0)], {})
+
+
 def test_the_largest_difference_is_a_part_of_the_size_of_its_quantity() -> None:
     old = _record({"flow [hot]": [100.0, "W"], "flow [side]": [0.0, "W"], "zero": [0.0, "K"]})
     new = _record({"flow [hot]": [101.0, "W"], "flow [side]": [2.0, "W"], "zero": [0.0, "K"]})
