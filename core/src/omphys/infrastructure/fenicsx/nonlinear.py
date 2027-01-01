@@ -741,7 +741,8 @@ class NewtonSolver:
         :func:`_run`, and a new linear solver if MUMPS or LAPACK broke off the one it has: the
         next solve, of this call or of a shorter time step, needs one that works (ADR 0029).
         """
-        converged = _run(problem, self.u, done, rtol, self.constraint)
+        named = {} if self.constraint is None else {"constraint": self.constraint}
+        converged = _run(problem, self.u, done, rtol, **named)
         if int(problem.solver.getConvergedReason()) == 0:
             _renew(problem, self.u, self.options, self.preconditioner)
         return converged
