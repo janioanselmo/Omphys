@@ -5,7 +5,9 @@ Omphys, its engine in WSL and its shortcuts. The installers, WSL, the window and
 real ones. Local are the server, which speaks HTTPS with a certificate made here, and the key that
 signs the list, made here too: neither leaves this process and its temporary folder, but for the
 public halves (``update_window.py``). The ``.wsl`` of the next version is the published one again,
-under the next number; its interface is built with that number (job ``build``)::
+under the next number; its interface is built with that number (job ``build``), which is that of
+the next major version: the jump that may break something. The old one is this checkout, or a
+published version::
 
     python smoke_versions.py <test>... --old <gui.exe> --new <gui.exe> --next X.Y.Z
         --engine <Omphys-A.B.C.wsl> --script <Install-Omphys.ps1 of A.B.C>
@@ -496,6 +498,24 @@ def another_key(pc: Pc) -> None:
     pc.assert_before("a list signed with another key")
 
 
+def candidate_is_not_offered(pc: Pc) -> None:
+    """A candidate, signed and published as the latest version by mistake, is offered to nobody.
+
+    A version that was published before candidates had a list says that it cannot read it; the
+    later ones, that they are the latest. Nothing but the list is asked for.
+    """
+    pc.server.serve(rs.list_of(f"{pc.given.next}rc1", files=pc.files))
+    pc.server.requests.clear()
+    window = pc.window(check="day", update=True)
+    window.end()
+    assert window.said() == "", window.story()
+    window = pc.window(check="menu", update=True, until="latest version")
+    window.end()
+    assert not window.lines("press"), window.story()
+    assert {path for path, _ in pc.server.requests} == {rs.LIST, f"{rs.LIST}.sig"}
+    pc.assert_before("a candidate")
+
+
 def another_file(pc: Pc) -> None:
     """A file that is not the one of the list is not run."""
     changed = pc.temporary / "changed.exe"
@@ -723,6 +743,7 @@ UNDO = {
     test.__name__: test
     for test in (
         another_key,
+        candidate_is_not_offered,
         another_file,
         engine_that_does_not_solve,
         killed_in_the_download,

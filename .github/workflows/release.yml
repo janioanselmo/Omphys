@@ -1,4 +1,5 @@
-# Release (ADR 0016, section 6; ADR 0074, section 3): a tag vX.Y.Z builds everything, puts it in
+# Release (ADR 0016, section 6; ADR 0074, section 3): a tag vX.Y.Z (or vX.Y.ZrcN, a
+# candidate, which ends as a pre-release that nobody is offered) builds everything, puts it in
 # a DRAFT of the GitHub release, publishes to PyPI and GHCR, and stops there. The author then runs
 # scripts/sign_release.py on his own PC, which checks the files, signs omphys-update.json and
 # publishes the release; only then Zenodo archives it and users see it.
@@ -216,8 +217,13 @@ jobs:
           gh api --method POST "repos/$REPOSITORY/releases/generate-notes" -f tag_name="$TAG" \
             --jq .body > ../notes.md
           cat ../lists/notes-installers.md >> ../notes.md
+          # A candidate (vX.Y.ZrcN) is a pre-release: GitHub never gives one as the latest version.
+          kind=(--prerelease)
+          if [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            kind=()
+          fi
           mapfile -t files < <(cut -c 67- ../lists/all-files.sha256)
-          gh release create "$TAG" "${files[@]}" --repo "$REPOSITORY" --draft --verify-tag \
+          gh release create "$TAG" "${files[@]}" --repo "$REPOSITORY" --draft --verify-tag "${kind[@]}" \
             --title "Omphys $TAG" --notes-file ../notes.md
           {
             echo "## The draft of $TAG has ${#files[@]} files"

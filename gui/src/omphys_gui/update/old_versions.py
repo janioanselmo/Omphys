@@ -24,7 +24,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
@@ -33,6 +32,13 @@ from importlib.resources import files
 from pathlib import Path
 from threading import Event
 
+from omphys_gui.update.uninstaller import (
+    QUIET,
+    Stall,
+    Worker,
+    end_those_that_never_ran,
+    start_uninstaller,
+)
 from omphys_gui.update.versions import is_older
 
 ENGINE = "Omphys"
@@ -42,9 +48,6 @@ INTERFACE = "Omphys GUI"
 """Name in the list of installed programs, before the version."""
 
 UNINSTALLER = "Uninstall-Omphys-GUI.exe"
-
-_NEEDS_ADMINISTRATOR = 740
-"""ERROR_ELEVATION_REQUIRED, of Windows."""
 
 _UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
 _OF_THE_INSTALLER = ("menu/", "share/omphys/", "share/licenses/", "conda-meta/", "pkgs/", "tmp/")
@@ -115,6 +118,7 @@ class Kept(Enum):
     CANNOT_LOOK = "cannot look for files in it"
     COPY_FAILED = "copy failed"
     NOT_REMOVED = "not removed"
+    STALLED = "the uninstaller stands still"
 
 
 @dataclass(frozen=True, slots=True)
@@ -479,8 +483,9 @@ def remove_interface(
     interface: Interface,
     documents: Path,
     *,
-    uninstall: Callable[[Path], None] | None = None,
+    uninstall: Callable[[Path], Worker | None] = start_uninstaller,
     timeout: float = 600.0,
+    quiet: float = QUIET,
     stop: Event | None = None,
 ) -> Removal:
     """Remove an interface with its own uninstaller, after copying the files of the user in it.
@@ -492,9 +497,13 @@ def remove_interface(
     documents : Path
         The Documents folder of the user.
     uninstall : callable, optional
-        Starts the uninstaller, without waiting for its end; the tests give a fake.
+        Starts the uninstaller, without waiting for its end, and returns what tells whether it
+        works, if anything does; the tests give a fake.
     timeout : float, optional
         Seconds to wait for the folder to go.
+    quiet : float, optional
+        Seconds to wait for an uninstaller that does nothing. What was copied stays, and the
+        uninstaller too, unless it never ran.
     stop : Event, optional
         Set when the program is closing: before the uninstaller starts, the interface stays and
         what was copied is deleted; after it, the uninstaller ends by itself.
@@ -516,32 +525,22 @@ def remove_interface(
             return Removal(interface, Kept.IN_USE, copies=copies)
     if stop is not None and stop.is_set():
         return Removal(interface, Kept.NOT_REMOVED, STOPPED, copies)
+    program = folder / UNINSTALLER
+    end_those_that_never_ran(program)  # left by a window that was killed: it would hold the folder
     try:
-        (uninstall or start_uninstaller)(folder / UNINSTALLER)
+        worker = uninstall(program)
     except OSError as error:
         return Removal(interface, Kept.NOT_REMOVED, str(error), copies)
+    stall = Stall(folder, worker, quiet) if worker is not None else None
     end = time.monotonic() + timeout
     while folder.exists():
         if time.monotonic() > end or (stop is not None and stop.is_set()):
             return Removal(interface, Kept.NOT_REMOVED, str(folder), copies)
+        if stall is not None and stall.over():
+            end_those_that_never_ran(program)
+            return Removal(interface, Kept.STALLED, copies=copies)
         time.sleep(0.5)
     return Removal(interface, copies=copies)
-
-
-def start_uninstaller(program: Path) -> None:
-    """Start an uninstaller without questions; it goes on by itself."""
-    if sys.platform == "win32":
-        folder = tempfile.gettempdir()
-        # Not startfile at first: it makes the process stopped and lets it go later. One started
-        # by a program that is killed in between never runs, and holds its folder until Windows
-        # restarts.
-        try:
-            subprocess.Popen([program, "/S"], cwd=folder, close_fds=True)
-        except OSError as error:
-            if error.winerror != _NEEDS_ADMINISTRATOR:
-                raise
-            # As Explorer does: Windows asks for an administrator (a program for all users).
-            os.startfile(program, arguments="/S", cwd=folder)
 
 
 # ------------------------------------------------------------------ copies

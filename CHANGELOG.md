@@ -156,6 +156,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `formulation: mixed` with `dynamics: dynamic`: a stiff part held by a soft compressible one started the motion from a wrong
+  shape, with no message. Off by 1.6 % of the motion where the stiff part had 10⁴ times the modulus, and by far more above
+  that. It now starts as the displacement form does (ADR 0037, note of 2027-01-01, #824).
+- A run no longer ends "ok" with a field that is no solution. With a source or a rate so steep that it is huge between the
+  nodes of an element, every step of Newton's method could become tiny far from the solution: a segregated group, or one
+  physics on its own, ended without a warning at temperatures such as -2.5e9 K. Such a solve now fails, with the instant,
+  the physics and what to do, and an adaptive step is retried smaller (ADR 0029, #821).
 - A stiff block at the end of a slender soft arm is right with `formulation: mixed` and with `dynamics: dynamic` too, solved
   on its own: the mixed form was off by 0.1 % at a contrast of stiffness of 1e7 and 16 % at 1e9, and 100 steps of 0.1 s by
   4.3 % and 34 %, with no sign of it. A linear problem is corrected and a note says so; with Newton's method there is a note,

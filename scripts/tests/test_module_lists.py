@@ -84,7 +84,8 @@ def test_every_integration_test_runs_in_one_part(file: str, job: str) -> None:
     everything = "core/tests modules/*/tests integrations/freecad_workbench/tests"
     assert [name for name, p in parts.items() if not p["folders"]] == ["rest"]
 
-    runs = {"rest": _files(everything) - _files(elsewhere)}
+    left_out = f"{elsewhere} {parts['rest'].get('without', '')}"
+    runs = {"rest": _files(everything) - _files(left_out)}
     for name, part in parts.items():
         if part["folders"]:
             runs[name] = _files(part["folders"]) - _files(part.get("without", ""))
