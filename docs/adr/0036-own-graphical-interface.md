@@ -852,3 +852,26 @@ reads is now a title:
 
 None of it changes what a model file may have. The names stay in the file, the commands, the results
 and the tooltips ("In the file: heat_transfer"); names the user gives are never changed.
+
+## Note (2027-01-01): where the names are
+
+The text under the results says where the highest and the lowest value are. The files of a field
+have no names, so it could say "on the hot wall" only for the sides of an interval, a rectangle or a
+box, from the model that the manifest keeps (ticket `RESULT_REGION_NAMES`).
+
+With VTK among the formats, the engine now writes one file more per run, `<model>_names.npz`
+(numpy), with the nodes of each named boundary and interface and, with two regions or more, of each
+region. The new entry `names` of `manifest.json` has the file and the number of each name. Nothing
+that was there changes: a run without the entry opens as before, and an older window ignores it.
+
+- **Not a number per cell in the `.vtu` files:** the cells say nothing of the boundaries, each
+  instant of each field would repeat it, and other readers would find a second array beside the field.
+- **Not in the manifest:** the nodes of a fine 3D mesh are megabytes of text. The names alone do
+  not say where they are.
+- **The nodes go by their coordinates, not by their numbers:** each field has its own order, and a
+  parallel run one piece per process. A process sends the nodes that it has to the first one, which
+  writes them once.
+- **The window does not guess.** A name is given only when it holds all the places with that value. A
+  place where boundaries meet is told by its coordinates, with all their names. One where two
+  regions meet, out of any named boundary, has its coordinates only. So do the new places that a cut
+  makes, which are no nodes of the mesh.

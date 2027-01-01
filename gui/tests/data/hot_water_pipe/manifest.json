@@ -1,0 +1,583 @@
+{
+  "omphys_version": "1.4.0",
+  "provenance": {
+    "core": {
+      "distribution": "omphys",
+      "version": "1.4.0"
+    },
+    "modules": [
+      {
+        "distribution": "omphys-heat",
+        "version": "1.4.0",
+        "provides": [
+          "heat_transfer"
+        ]
+      }
+    ]
+  },
+  "model": {
+    "name": "hot_water_pipe",
+    "file": "/tmp/tmp4b3rtzwa/model.yaml",
+    "space": "2d_axisymmetric",
+    "sha256": "fba669832053876ddd6b2fa5cf99f9a4ac310d72abc9b1e3b7eecc7f4baf7802",
+    "source_sha256": "79b7ea44a7d1c687ee1307ea78d2bce6e9807ce6653ecf52c87f85aa0d84c81d",
+    "schema_version": {
+      "read": 1,
+      "used": 1
+    },
+    "content": {
+      "schema_version": 1,
+      "name": "hot_water_pipe",
+      "description": "A 22 mm copper pipe with water at 60 degC, bare and with 19 mm of mineral wool.",
+      "parameters": {
+        "r_in": "0.01 m",
+        "r_out": "0.011 m",
+        "thickness": "0.019 m",
+        "length": "0.06 m",
+        "T_water": "333.15 K",
+        "T_air": "293.15 K",
+        "h_water": "1000.0 W/(m^2*K)",
+        "h_air": "10.0 W/(m^2*K)"
+      },
+      "geometry": {
+        "space": "2d_axisymmetric",
+        "regions": [
+          "bare_pipe",
+          "pipe",
+          "insulation"
+        ],
+        "boundaries": [
+          "bare_water",
+          "water",
+          "bare_surface",
+          "insulated_surface"
+        ],
+        "source": {
+          "shapes": {
+            "bare": {
+              "primitive": "rectangle",
+              "size": [
+                "0.0009999999999999992 m",
+                "0.06 m"
+              ],
+              "origin": [
+                "0.01 m",
+                "0.078 m"
+              ]
+            },
+            "copper": {
+              "primitive": "rectangle",
+              "size": [
+                "0.0009999999999999992 m",
+                "0.06 m"
+              ],
+              "origin": [
+                "0.01 m",
+                "0 mm"
+              ]
+            },
+            "wool": {
+              "primitive": "rectangle",
+              "size": [
+                "0.019 m",
+                "0.06 m"
+              ],
+              "origin": [
+                "0.011 m",
+                "0 mm"
+              ]
+            }
+          },
+          "regions": {
+            "bare_pipe": "bare",
+            "pipe": "copper",
+            "insulation": "wool"
+          },
+          "boundaries": {
+            "bare_water": "bare.xmin",
+            "water": "copper.xmin",
+            "bare_surface": "bare.xmax",
+            "insulated_surface": "wool.xmax"
+          }
+        }
+      },
+      "mesh": {
+        "max_size": "4 mm"
+      },
+      "materials": {
+        "copper": {
+          "regions": [
+            "bare_pipe",
+            "pipe"
+          ],
+          "properties": {
+            "thermal_conductivity": {
+              "value": "390 W/(m*K)",
+              "reference": "ec1998"
+            }
+          },
+          "references": {
+            "ec1998": {
+              "citation": "Electronics Cooling Editors, \"Conduction heat transfer in a printed circuit board\", Electronics Cooling, May 1998: copper 390 W/(m*K).",
+              "url": "https://www.electronics-cooling.com/1998/05/conduction-heat-transfer-in-a-printed-circuit-board/"
+            }
+          }
+        },
+        "mineral_wool": {
+          "regions": "insulation",
+          "properties": {
+            "thermal_conductivity": {
+              "value": "0.04 W/(m*K)",
+              "reference": "hyperphysics"
+            }
+          },
+          "references": {
+            "hyperphysics": {
+              "citation": "HyperPhysics, Georgia State University, \"Thermal Conductivity\": rock wool 0.04 W/(m*K), from H. D. Young, University Physics, 7th ed., Table 15-5.",
+              "url": "http://hyperphysics.phy-astr.gsu.edu/hbase/Tables/thrcn.html"
+            }
+          }
+        }
+      },
+      "physics": {
+        "heat": {
+          "type": "heat_transfer",
+          "discretization": {
+            "degree": 2
+          },
+          "boundary_conditions": [
+            {
+              "type": "convection",
+              "boundaries": [
+                "bare_water",
+                "water"
+              ],
+              "heat_transfer_coefficient": "1000.0 W/(m^2*K)",
+              "external_temperature": "333.15 K"
+            },
+            {
+              "type": "convection",
+              "boundaries": [
+                "bare_surface",
+                "insulated_surface"
+              ],
+              "heat_transfer_coefficient": "10.0 W/(m^2*K)",
+              "external_temperature": "293.15 K"
+            }
+          ]
+        }
+      },
+      "studies": {
+        "steady": {
+          "steps": [
+            {
+              "type": "stationary"
+            }
+          ]
+        }
+      },
+      "probes": {
+        "bare": {
+          "point": [
+            "0.011 m",
+            "0.108 m"
+          ]
+        },
+        "insulated": {
+          "point": [
+            "0.03 m",
+            "0.03 m"
+          ]
+        }
+      },
+      "output": {
+        "formats": [
+          "vtk"
+        ]
+      }
+    }
+  },
+  "parameters": {
+    "r_in": {
+      "value": 0.01,
+      "unit": "m"
+    },
+    "r_out": {
+      "value": 0.011,
+      "unit": "m"
+    },
+    "thickness": {
+      "value": 0.019,
+      "unit": "m"
+    },
+    "length": {
+      "value": 0.06,
+      "unit": "m"
+    },
+    "T_water": {
+      "value": 333.15,
+      "unit": "K"
+    },
+    "T_air": {
+      "value": 293.15,
+      "unit": "K"
+    },
+    "h_water": {
+      "value": 1000.0,
+      "unit": "W/(m^2*K)"
+    },
+    "h_air": {
+      "value": 10.0,
+      "unit": "W/(m^2*K)"
+    }
+  },
+  "started": "2027-01-01T08:03:02.977581+00:00",
+  "finished": "2027-01-01T08:03:06.261730+00:00",
+  "elapsed_s": 3.284,
+  "python": "3.12.16",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "mesh": {
+    "cells": 248,
+    "vertices": 163,
+    "quality": {
+      "threshold": 0.1,
+      "elements": 248,
+      "sicn": {
+        "min": 0.40754136648679384,
+        "mean": 0.8445053727342311,
+        "p1": 0.407541366486795,
+        "p5": 0.40754136648679906,
+        "p50": 0.9846680706466036
+      },
+      "gamma": {
+        "min": 0.42535625036332914,
+        "mean": 0.8470082679660474,
+        "p1": 0.4253562503633307,
+        "p5": 0.42535625036333585,
+        "p50": 0.9820439152854814
+      },
+      "below_threshold": 0,
+      "inverted": 0,
+      "regions": {
+        "bare_pipe": {
+          "elements": 30,
+          "sicn": {
+            "min": 0.40754136648679384,
+            "mean": 0.40754136648680434,
+            "p1": 0.40754136648679384,
+            "p5": 0.4075413664867943,
+            "p50": 0.40754136648680395
+          },
+          "gamma": {
+            "min": 0.42535625036332914,
+            "mean": 0.4253562503633447,
+            "p1": 0.42535625036332914,
+            "p5": 0.4253562503633297,
+            "p50": 0.42535625036334423
+          },
+          "below_threshold": 0,
+          "inverted": 0
+        },
+        "pipe": {
+          "elements": 30,
+          "sicn": {
+            "min": 0.40754136648679545,
+            "mean": 0.40754136648680445,
+            "p1": 0.4075413664867956,
+            "p5": 0.40754136648679623,
+            "p50": 0.4075413664868033
+          },
+          "gamma": {
+            "min": 0.42535625036333097,
+            "mean": 0.4253562503633446,
+            "p1": 0.425356250363331,
+            "p5": 0.4253562503633313,
+            "p50": 0.42535625036334357
+          },
+          "below_threshold": 0,
+          "inverted": 0
+        },
+        "insulation": {
+          "elements": 188,
+          "sicn": {
+            "min": 0.9096619209381089,
+            "mean": 0.9839619704727716,
+            "p1": 0.9183607079502872,
+            "p5": 0.9403238909441304,
+            "p50": 0.9915779570212649
+          },
+          "gamma": {
+            "min": 0.889006982939527,
+            "mean": 0.981578060817974,
+            "p1": 0.9031345106936407,
+            "p5": 0.934507371686859,
+            "p50": 0.9903375795039869
+          },
+          "below_threshold": 0,
+          "inverted": 0
+        }
+      },
+      "worst": [
+        {
+          "element": 64,
+          "region": "bare_pipe",
+          "sicn": 0.40754136648679384,
+          "gamma": 0.42535625036332914,
+          "centroid": [
+            0.010333333333333333,
+            0.13533333333333333,
+            0.0
+          ]
+        },
+        {
+          "element": 63,
+          "region": "bare_pipe",
+          "sicn": 0.4075413664867939,
+          "gamma": 0.42535625036332914,
+          "centroid": [
+            0.010666666666666666,
+            0.1366666666666667,
+            0.0
+          ]
+        },
+        {
+          "element": 61,
+          "region": "bare_pipe",
+          "sicn": 0.4075413664867948,
+          "gamma": 0.4253562503633304,
+          "centroid": [
+            0.010333333333333333,
+            0.07933333333333333,
+            0.0
+          ]
+        },
+        {
+          "element": 62,
+          "region": "bare_pipe",
+          "sicn": 0.40754136648679523,
+          "gamma": 0.42535625036333213,
+          "centroid": [
+            0.010666666666666666,
+            0.08066666666666666,
+            0.0
+          ]
+        },
+        {
+          "element": 92,
+          "region": "pipe",
+          "sicn": 0.40754136648679545,
+          "gamma": 0.4253562503633316,
+          "centroid": [
+            0.010666666666666666,
+            0.0026666666666666666,
+            0.0
+          ]
+        }
+      ]
+    }
+  },
+  "physics": {
+    "heat": {
+      "type": "heat_transfer",
+      "discretization": {
+        "degree": 2
+      }
+    }
+  },
+  "geometry": {
+    "source": "csg",
+    "shapes": {
+      "bare": {
+        "primitive": "rectangle"
+      },
+      "copper": {
+        "primitive": "rectangle"
+      },
+      "wool": {
+        "primitive": "rectangle"
+      }
+    },
+    "regions": {
+      "bare_pipe": {
+        "expression": "bare",
+        "faces": 1,
+        "area_m2": 5.999999999999995e-05,
+        "revolved_volume_m3": 3.958406743523136e-06
+      },
+      "pipe": {
+        "expression": "copper",
+        "faces": 1,
+        "area_m2": 5.9999999999999934e-05,
+        "revolved_volume_m3": 3.958406743523134e-06
+      },
+      "insulation": {
+        "expression": "wool",
+        "faces": 1,
+        "area_m2": 0.00114,
+        "revolved_volume_m3": 0.00014683804062878695
+      }
+    },
+    "boundaries": {
+      "bare_water": {
+        "sides": [
+          "bare.xmin"
+        ],
+        "edges": 1,
+        "length_m": 0.06000000000000001,
+        "revolved_area_m2": 0.003769911184307753
+      },
+      "water": {
+        "sides": [
+          "copper.xmin"
+        ],
+        "edges": 1,
+        "length_m": 0.06,
+        "revolved_area_m2": 0.003769911184307752
+      },
+      "bare_surface": {
+        "sides": [
+          "bare.xmax"
+        ],
+        "edges": 1,
+        "length_m": 0.06000000000000001,
+        "revolved_area_m2": 0.004146902302738527
+      },
+      "insulated_surface": {
+        "sides": [
+          "wool.xmax"
+        ],
+        "edges": 1,
+        "length_m": 0.06,
+        "revolved_area_m2": 0.011309733552923255
+      }
+    },
+    "unselected_outer_edges": 6
+  },
+  "names": {
+    "file": "/tmp/tmp4b3rtzwa/results/hot_water_pipe/hot_water_pipe_names.npz",
+    "regions": {
+      "bare_pipe": 1,
+      "pipe": 2,
+      "insulation": 3
+    },
+    "boundaries": {
+      "bare_water": 1,
+      "water": 2,
+      "bare_surface": 3,
+      "insulated_surface": 4
+    }
+  },
+  "engine": {
+    "engine": "fenicsx",
+    "dolfinx": "0.11.0",
+    "petsc": "3.25.6",
+    "processes": 1,
+    "unknowns": 572,
+    "solve_s": 0.426,
+    "elements": [
+      {
+        "physics": "heat",
+        "elements": [
+          {
+            "family": "Lagrange",
+            "degree": 2,
+            "fields": [
+              "temperature"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "fields": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "temperature",
+      "unit": "K",
+      "min": 297.82552667516524,
+      "max": 333.00972780241415,
+      "files": [
+        "/tmp/tmp4b3rtzwa/results/hot_water_pipe/steady_heat.pvd"
+      ]
+    }
+  ],
+  "boundary_quantities": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "bare_water",
+      "unit": "W",
+      "value": -1.640669452160484
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "water",
+      "unit": "W",
+      "value": -0.5288149040462626
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "bare_surface",
+      "unit": "W",
+      "value": 1.6406694520755127
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "insulated_surface",
+      "unit": "W",
+      "value": 0.5288149041885885
+    }
+  ],
+  "probes": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "field": "temperature",
+      "probe": "bare",
+      "kind": "point",
+      "unit": "K",
+      "point": [
+        0.011,
+        0.108
+      ],
+      "value": 332.7137352789322,
+      "file": "/tmp/tmp4b3rtzwa/results/hot_water_pipe/steady_heat_probes.csv"
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "field": "temperature",
+      "probe": "insulated",
+      "kind": "point",
+      "unit": "K",
+      "point": [
+        0.03,
+        0.03
+      ],
+      "value": 297.82556802971925,
+      "file": "/tmp/tmp4b3rtzwa/results/hot_water_pipe/steady_heat_probes.csv"
+    }
+  ],
+  "files": [
+    "/tmp/tmp4b3rtzwa/results/hot_water_pipe/steady_heat_probes.csv",
+    "/tmp/tmp4b3rtzwa/results/hot_water_pipe/steady_heat.pvd",
+    "/tmp/tmp4b3rtzwa/results/hot_water_pipe/steady_heat000000.pvtu",
+    "/tmp/tmp4b3rtzwa/results/hot_water_pipe/steady_heat_p0_000000.vtu",
+    "/tmp/tmp4b3rtzwa/results/hot_water_pipe/hot_water_pipe_names.npz"
+  ]
+}

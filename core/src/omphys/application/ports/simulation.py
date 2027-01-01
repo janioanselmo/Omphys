@@ -624,6 +624,9 @@ class SolveResult:
     mesh : MeshedGeometry or None, optional
         The mesh of the results when it is not the one given: refined by the
         solver (ADR 0062).
+    names : Mapping of str to Any, optional
+        For the run manifest: the numbers of the named regions and boundaries, and the file, one
+        of ``files``, that says where they are. Empty if none was written.
     """
 
     files: tuple[Path, ...]
@@ -636,6 +639,7 @@ class SolveResult:
     region_quantities: tuple[RegionQuantity, ...] = ()
     boundary_series: tuple[BoundarySeries, ...] = ()
     mesh: MeshedGeometry | None = None
+    names: Mapping[str, Any] = field(default_factory=dict)
 
 
 class SolverBackend(Protocol):

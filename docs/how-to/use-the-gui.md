@@ -654,8 +654,12 @@ drawn in a 1D model nor while a mode swings.
 The colours span the whole field at that step, also when it is cut. The line under the view says in words how high and
 how low the field is and where, and never whether that is safe or right. With *Clip* or *Slice* it speaks of the part
 shown, and says so when the colour bar has other numbers. A value that many places have is told as such, and not by one
-of them. A boundary is called by its name where the geometry is one interval, rectangle or box; elsewhere there are the
-coordinates.
+of them.
+
+The place has the name of the boundary that holds it or, away from the named boundaries, of the region, when the
+geometry has two or more. Where two boundaries meet, both names are given with the coordinates; where two regions meet, only
+the coordinates. Results of Omphys 1.6 and before do not have the names: there, only the sides of an interval, a rectangle or
+a box are told.
 
 In a transient run a second line gives the highest and the lowest value over all the steps saved, and when. Up to about
 20 MB of files are read for that by themselves, in the background; for more, the line says that only this step was

@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The text under the results tells by name where the highest and the lowest value are, on any geometry: "everywhere on
+  hot_wall", "at x = 20 mm (in steel)". With VTK among the formats, a run writes the mesh nodes of each named boundary,
+  interface and region to `<model>_names.npz`, with the entry `names` in `manifest.json`. Results of earlier versions open as
+  before.
 - GUI: *Edit → Preferences...* (Ctrl+,) has the language, the units, the appearance (new: as the system, light or dark), the
   daily check for versions, the VTK files of the results and the engine, on one page. The choices made before stay.
 - GUI: the form of the mesh has a table of the zones with smaller cells: where, the size and the transition.
@@ -210,6 +214,8 @@ All notable changes to this project are documented here. The format follows
 - GUI: a model file with a number or a date that cannot be read, thousands of digits or of brackets, or a comment that the
   forms cannot keep opens with the problem, its line and its column, and its text as it was; before, it ended in an error or
   held the window for seconds. A file that is not UTF-8 says the line where it stops being so.
+- GUI: a screen reader is told when a group of controls of the results is in use ("Read values, in use"), and that the button
+  that plays the steps now pauses them.
 - Heat and species carried by a flow: the streamline stabilisation now takes the heat and the species that `joule_heating`,
   `electromagnetic_heating` and `reactions` add. They were left out, without a message, and the error was of order 2 with any
   element degree: up to 3.5 % of the temperature rise for Joule heat on a coarse mesh, and 13 % in a test with the heat of a

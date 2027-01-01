@@ -95,6 +95,7 @@ class ToolGroups(QWidget):
             button.setText(f"{IN_USE} {title}" if used else title)
             now = self.tr("In use: {0}").format(used) if used else ""
             button.setToolTip("\n".join(filter(None, (tip, now))))
-            button.setAccessibleName(title.replace("&", ""))
+            spoken = title.replace("&", "")
+            button.setAccessibleName(self.tr("{0}, in use").format(spoken) if used else spoken)
             button.setAccessibleDescription(button.toolTip())
             self.panels[name].setVisible(on)

@@ -220,7 +220,7 @@ def test_success_writes_the_manifest(model_file: Path, tmp_path: Path) -> None:
         {"physics": "heat", "name": "temperature", "unit": "K", "min": 273.15, "max": 373.15}
     ]
     assert manifest["files"] == [str(out / "heat.xdmf")]
-    assert "boundary_quantities" not in manifest
+    assert "boundary_quantities" not in manifest and "names" not in manifest
 
 
 def test_manifest_says_where_a_library_material_came_from(tmp_path: Path) -> None:

@@ -25,6 +25,7 @@ from omphys_gui.view3d.bar import draw_bar, remove_bar
 from omphys_gui.view3d.compass import ROOM
 from omphys_gui.view3d.ends import Ends, find_ends
 from omphys_gui.view3d.lines import equal_levels, equal_values, streamlines
+from omphys_gui.view3d.named import NamedNodes
 from omphys_gui.view3d.paint import LIGHT, Paint
 from omphys_gui.view3d.presentation import (
     DARKEST,
@@ -271,6 +272,7 @@ def scan_range(
     known: Mapping[Path, Any],
     seen: Callable[[int, Frame, Any], bool],
     sides: Mapping[str, Sequence[str]] | None = None,
+    named: NamedNodes | None = None,
 ) -> FieldRange | None:
     """Read every instant of a field and return its range over them.
 
@@ -285,8 +287,9 @@ def scan_range(
     seen : callable
         Called after each frame with how many were read, the frame and its mesh (``None`` if it
         cannot be read); ``False`` stops the scan.
-    sides : mapping, optional
-        The boundaries whose names are known, for :func:`~omphys_gui.view3d.ends.find_ends`.
+    sides, named : optional
+        The boundaries and regions whose names are known, for
+        :func:`~omphys_gui.view3d.ends.find_ends`.
 
     Returns
     -------
@@ -316,7 +319,7 @@ def scan_range(
                 own = values(mesh, field, component)
                 low[component] = min(low[component], float(np.nanmin(own)))
                 high[component] = max(high[component], float(np.nanmax(own)))
-                found = find_ends(mesh, field.name, component, sides=sides)
+                found = find_ends(mesh, field.name, component, sides=sides, named=named)
                 if found is not None:
                     ends[component].append((frame, found))
         if not seen(count, frame, mesh):
