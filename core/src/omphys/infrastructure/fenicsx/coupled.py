@@ -249,12 +249,8 @@ from omphys.infrastructure.fenicsx.state_elimination import (
     eliminate_states,
     stand_in,
 )
-<<<<<<< HEAD
-from omphys.infrastructure.fenicsx.state_failure import with_state_faults
-from omphys.infrastructure.fenicsx.streamline import TakesStreamlineTest
-=======
 from omphys.infrastructure.fenicsx.state_failure import newton_failed, with_state_faults
->>>>>>> origin/main
+from omphys.infrastructure.fenicsx.streamline import TakesStreamlineTest
 from omphys.infrastructure.fenicsx.supports import RigidMotions, SupportCheck, supports_of_one
 from omphys.infrastructure.fenicsx.table_range import (
     CouplingTableMonitor,
