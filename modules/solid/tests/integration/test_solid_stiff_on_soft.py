@@ -311,7 +311,7 @@ def test_both_forms_start_a_motion_the_same(
 ) -> None:
     """The start of the mixed form moved the block by more the stiffer it was (ADR 0037).
 
-    With ``nu = 0.3``, by 1.6 % of the motion at 1e4; at 1e9 the result was 1e6 times the right one.
+    With ``nu = 0.3``, by 1.6 % of the motion at 1e4; the result at 1e9 was 1e6 times too large.
     """
     limit = {"0.3": 5e-4, "0.47": 3e-3, "0.4999": 1e-2}[nu]  # the two forms on this mesh
     found = []
