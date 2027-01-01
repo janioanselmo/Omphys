@@ -41,7 +41,7 @@ it. What matters is how far the *field* is from the values it should have, over 
 | | One node | A whole cell |
 | --- | --- | --- |
 | Right: a step at the boundary, Fourier numbers from 1e-6 to 10, 1D to 3D, P1 and P2, two schemes | up to 0.37 | up to 0.073 |
-| Wrong: a front that jumps from node to node (c = -0.93 where it should be 0.87) | 0.47 and more | none |
+| Wrong: a front that jumps from node to node (c = -0.93, which cannot be negative) | 0.47 and more | none |
 
 So a property below its bound is worked out again with each field that it reads moved up and down by 0.1 of its range,
 and told if some whole cell is still below; then by 0.42, and told if some node is. Round-off is 1e-3 of the largest

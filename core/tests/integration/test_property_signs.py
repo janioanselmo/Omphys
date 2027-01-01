@@ -250,7 +250,7 @@ def test_a_solution_that_jumps_from_node_to_node_is_told(folder: Path) -> None:
     """Every cell has a node where it is positive, but the others are far below zero.
 
     With D(c) = D_0 c/c_0 and steps too long for the mesh, Newton's method gives a concentration
-    that changes sign between neighbour nodes, -0.93 mol/m^3 where the right one is 0.87.
+    that changes sign between neighbour nodes, down to -0.93 mol/m^3.
     """
     own = {"diffusivity": {"expression": "1e-9[m^2/s]*concentration/1[mol/m^3]"}}
     entering = {"type": "concentration", "boundaries": "left", "concentration": "1 mol/m^3"}
