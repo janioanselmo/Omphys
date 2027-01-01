@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys-chemistry"
-version = "1.6.2"
+version = "1.6.3"
 description = "Omphys coupling module (preview): the reactions of a published mechanism among species, with their heat."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -32,7 +32,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
     "Typing :: Typed",
 ]
-dependencies = ["omphys>=1.6.2,<2", "omphys-species>=1.6.2,<2", "omphys-heat>=1.6.2,<2", "pyyaml>=6", "typer>=0.15"]
+dependencies = ["omphys>=1.6.3,<2", "omphys-species>=1.6.3,<2", "omphys-heat>=1.6.3,<2", "pyyaml>=6", "typer>=0.15"]
 
 # Only the command that reads a mechanism needs Cantera (BSD-3-Clause); a run never does
 # (ADR 0064).
