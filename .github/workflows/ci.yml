@@ -192,6 +192,12 @@ jobs:
         run: |
           mkdir -p ~/.cache/fenics
           find ~/.cache/fenics -type f -exec touch -a -d 2000-01-01 {} +
+          # TEMPORARY: a complete form that no test reads, and one that was interrupted.
+          cd ~/.cache/fenics
+          one=$(ls *.c.cached | head -1); one=${one%.c.cached}
+          for f in "$one".*; do cp -p "$f" "stale_${f}"; done
+          touch interrupted_form.c
+          find . -type f -exec touch -a -d 2000-01-01 {} +
           echo "$(find ~/.cache/fenics -name '*.c.cached' | wc -l) forms, $(du -sh ~/.cache/fenics | cut -f1)"
       - name: Integration tests
         run: |
