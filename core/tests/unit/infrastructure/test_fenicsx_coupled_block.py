@@ -8,6 +8,7 @@ their own.
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Sequence
 from types import SimpleNamespace
 from typing import Any
@@ -15,7 +16,6 @@ from typing import Any
 import pytest
 
 from omphys.application.ports.simulation import SimulationError
-from omphys.infrastructure.fenicsx import progress
 from omphys.infrastructure.fenicsx.coupled import (
     ROW_RETRIES,
     CouplingStatistics,
@@ -67,6 +67,7 @@ class _FakeBlock(_Block):
         self.data = list(data)
         self.noise = list(noise)
         self.loads = list(loads)
+        self._warned = False
         self.moves = list(moves)
         self.newton = _Newton(self, states)  # type: ignore[assignment]
 
@@ -209,7 +210,7 @@ def test_the_data_are_not_asked_for_when_the_start_is_enough() -> None:
 def _said(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """What the run warns of, from here on."""
     said: list[str] = []
-    monkeypatch.setattr(progress, "warn_once", lambda message, about="": said.append(message))
+    monkeypatch.setattr(warnings, "warn", lambda message, *_, **__: said.append(message))
     return said
 
 
