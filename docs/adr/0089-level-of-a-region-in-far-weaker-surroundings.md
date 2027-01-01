@@ -65,6 +65,59 @@ that is not measured.
 - The flux *inside* the metal is still a difference of nearly equal numbers and may be round-off. The note says so.
 - In a monolithic group the check sees the metal, not the criterion of Newton's method: one that stops too early,
   with conductivities near 1e-12 S/m, leaves a wrong potential everywhere, metal or not. That is another defect.
-- Not covered: vector fields (a stiff solid in a soft one), several fields in one system (flow), complex fields,
+- Not covered: vector fields (covered by the addendum below), several fields in one system (flow), complex fields,
   second order in time, eigenvalues, and radiation between surfaces. More than 200 separate pieces get a note only.
 - The search reads the matrix once for each matrix: under 2 % of the time of the examples.
+
+## Addendum (2027-01-01): a stiff solid that something far softer holds
+
+Ticket `RIGID_IN_SOFT_SOLID`. A solid loses a rigid motion (three in the plane, six in 3D) where a scalar field loses
+a level. What decides is not the contrast of the stiffness alone, but how the soft part holds the stiff one.
+
+**Embedded**: a disk or a sphere inside three times its radius of soft solid, pushed and turned, or moved with its
+outer side; degree 1 and 2, cells of 1/5 to 1/50 of its radius in 2D and of 1/2 to 1/5 in 3D. Largest error of the
+displacement:
+
+| Contrast | 1e8 | 1e9 | 1e10 | 1e12 |
+| --- | --- | --- | --- | --- |
+| Error | 6e-6 | 1e-4 | 6e-4 | 6e-2 |
+
+Steel on rubber is 2e5, on soft silicone 3e6, on tissue 4e7 and on the softest gels 1e9. Inside something soft it was
+right, and is left as it was. The peak stress was right too; where the stress of the steel is a small part
+of the peak it may be round-off, with degree 2 from 1e8.
+
+**At the end of a slender soft arm**, a block loaded across it. An arm gives way $(L/h)^3$ times more than a block of
+it does, and the same digits are lost at contrasts thousands of times lower. Before this addendum, degree 2, with no
+sign of it:
+
+| Contrast | 2e5 | 1e6 | 1e7 | 1e8 | 1e9 |
+| --- | --- | --- | --- | --- | --- |
+| 2D, 10 times longer than thick, 10 cells in the thickness | 2e-4 | 2.5e-3 | 1.4 % | 17 % | 34 times |
+| 2D, 50 times, 10 cells | 1.8 % | 1.6 % | 3 times | lost | lost |
+| 3D, 20 times, 2 cells (4e-3 at 3e6) | 4e-4 | | 6 % at 4e7 | | 3 times |
+
+The stress of the arm is off by as much. These are real pairs, so the check is extended.
+
+**Decision.**
+
+1. A linear solution with a vector field is measured when the largest diagonal entry of the matrix is 1e3 times the
+   smallest. Nothing is done below that: there the same arms are off by 2e-5 (50 times) and 3e-4 (200 times).
+2. The measure is one more solve with the factors there are, for the residual assembled from its form, which keeps the
+   balance of forces and of moments. Up to 1e-6 of the largest displacement the solution is left to the last bit.
+3. Above it, the residual is solved for by GMRES, with the lost matrix as the preconditioner and the product assembled
+   from the form. Only the lost motions need iterations, so there is no search for the parts, no limit to
+   their number, and nothing the module has to declare. A note says by how much it was off, from 1e-4.
+4. Newton's method and the coupled groups are measured only: a note from 1e-4, and the run stops from 1e-2.
+
+With it the arms above agree with those of a contrast of 1e4 to 4e-7 of the displacement, and the stress of the arm
+to 1e-9, up to a contrast of 1e12 (3D: 3e-8). With the iterative solver, 2e-5 at 1e9.
+
+**Left.** The stress *inside* the stiff part is a difference of nearly equal displacements, which a double does not
+hold: near 1e9 it may be round-off, and the note says so. The mixed form (`formulation: mixed`) and a solid with
+inertia are not measured, and are wrong in silence: the arm of 10 times by 0.1 % at 1e7 and 11 % at 1e9 in the mixed
+form, and with inertia by up to 1 % and 9 % with steps of 10 s (1e-5 with steps of 1 ms, where the mass holds the block). Of
+the other cases named above, a flow with regions of different viscosity is right to 3e-5 up to 1e9, and to 2.5e-3 at 1e12.
+
+**Alternatives.** To look for the parts, as for a scalar field, and correct their rigid motions: the search finds the
+parts but cannot tell that the arm is slender, which is what matters, without a solve. Plain iterative refinement
+diverges where more than half of the motion was lost.

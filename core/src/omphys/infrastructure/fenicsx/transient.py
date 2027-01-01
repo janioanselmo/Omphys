@@ -84,7 +84,11 @@ from omphys.infrastructure.fenicsx.context import (
     NonlinearTerms,
     NonlocalTerm,
 )
-from omphys.infrastructure.fenicsx.floating_parts import FloatingSteps, floating_parts
+from omphys.infrastructure.fenicsx.floating_parts import (
+    FloatingSteps,
+    floating_parts,
+    newton_system,
+)
 from omphys.infrastructure.fenicsx.free_level import FreeLevel, LevelledSteps
 from omphys.infrastructure.fenicsx.krylov import prepare_linear_solver
 from omphys.infrastructure.fenicsx.mixed import MixedSteps, first_step
@@ -924,7 +928,7 @@ def _floating_steps(
     def system() -> tuple[Any, Any]:
         if isinstance(stepper, ThetaStepper):
             return stepper.operators[-1].matrix, stepper.operators[-1].solver
-        return stepper.newton.problem.solver.getJacobian()[1], None
+        return newton_system(stepper.newton)
 
     return FloatingSteps(stepper, found, system)
 
