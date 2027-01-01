@@ -97,6 +97,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Docs: the reference of the model file, one page of 35 000 words, is now an entry page with a table of every key and seven
+  pages by subject: geometry, mesh, materials and values, physics and conditions, studies and solvers, couplings and
+  co-simulation, results and checks. The old addresses lead to the new places (#819).
 - `omphys run` renames the `manifest.json` of the run before to `manifest_old.json` when the solution begins, and removes it
   at the end. A run that fails or is stopped no longer leaves the old manifest beside new, incomplete fields, and a point of a
   sweep left like that is solved again (ADR 0088).
