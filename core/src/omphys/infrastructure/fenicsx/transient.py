@@ -84,6 +84,7 @@ from omphys.infrastructure.fenicsx.context import (
     NonlinearTerms,
     NonlocalTerm,
 )
+from omphys.infrastructure.fenicsx.floating_parts import FloatingSteps, floating_parts
 from omphys.infrastructure.fenicsx.free_level import FreeLevel, LevelledSteps
 from omphys.infrastructure.fenicsx.krylov import prepare_linear_solver
 from omphys.infrastructure.fenicsx.mixed import MixedSteps, first_step
@@ -638,6 +639,7 @@ def integrate(
     elimination: StateElimination | None = None,
     level: FreeLevel | None = None,
     before: Callable[[float], None] | None = None,
+    parents: Sequence[Any] = (),
 ) -> int:
     """Integrate a physics over a transient step, from the initial ``state``.
 
@@ -729,6 +731,8 @@ def integrate(
         settled in every solution.
     before : callable, optional
         Called with the time, in s, before the solve to it, with the context's time at it.
+    parents : sequence of array, optional
+        For each group of a broken field, the cell of the whole mesh of each of its cells.
 
     Returns
     -------
@@ -819,8 +823,15 @@ def integrate(
         observe = _after(solved, stepper, quasi_static, observe)
     startup = STARTUP_STEPS if theta != 1 else 0
     marcher: Any = stepper
+    watched = None
+    if level is None and not nonlocal_terms and not (elimination and elimination.solves):
+        watched = _floating_steps(
+            stepper, context, petsc_options, constraint, parents, quasi_static
+        )
+    if watched is not None:
+        marcher = watched
     if states:
-        marcher = _CoupledSteps(stepper, state, states)
+        marcher = _CoupledSteps(stepper, state, states, marcher.advance)
     # Never with ``states``, which a quasi-static physics has; a maximum has nothing to march.
     if elimination is not None and elimination.solves:
         marcher = _EliminatedSteps(stepper, state, unknown, elimination, theta)
@@ -881,6 +892,41 @@ def integrate(
     if statistics is not None and isinstance(stepper, NewtonThetaStepper):
         statistics.add(stepper.newton.statistics)
     return stepper.iterations if isinstance(stepper, NewtonThetaStepper) else 0
+
+
+def _floating_steps(
+    stepper: ThetaStepper | NewtonThetaStepper,
+    context: FenicsxContext,
+    options: Mapping[str, Any],
+    constraint: Any,
+    parents: Sequence[Any],
+    quasi_static: bool,
+) -> FloatingSteps | None:
+    """Return the stepper with the levels that round-off spoils corrected, or checked.
+
+    ``None`` for a field that is not scalar.
+    """
+    linear = isinstance(stepper, ThetaStepper)
+    solved = stepper.state if isinstance(stepper, ThetaStepper) else stepper.unknown
+    found = floating_parts(
+        context,
+        stepper.residual,
+        parts(solved),
+        options,
+        constraint,
+        parents,
+        correct=linear,
+        adds_up=not quasi_static,
+    )
+    if found is None:
+        return None
+
+    def system() -> tuple[Any, Any]:
+        if isinstance(stepper, ThetaStepper):
+            return stepper.operators[-1].matrix, stepper.operators[-1].solver
+        return stepper.newton.problem.solver.getJacobian()[1], None
+
+    return FloatingSteps(stepper, found, system)
 
 
 def _after(
@@ -953,9 +999,14 @@ class _CoupledSteps:
     """
 
     def __init__(
-        self, stepper: ThetaStepper | NewtonThetaStepper, state: Any, states: ImplicitStates
+        self,
+        stepper: ThetaStepper | NewtonThetaStepper,
+        state: Any,
+        states: ImplicitStates,
+        solve: Callable[..., Any] | None = None,
     ) -> None:
-        """Wrap ``stepper``, whose state is ``state``."""
+        """Wrap ``stepper``, whose state is ``state``; ``solve`` is its ``advance`` if wrapped."""
+        self.solve = stepper.advance if solve is None else solve
         self.stepper = stepper
         self.state = state
         self.states = states
@@ -970,13 +1021,13 @@ class _CoupledSteps:
         stepper = self.stepper
 
         def first() -> None:
-            stepper.advance(new_time, dt, theta)
+            self.solve(new_time, dt, theta)
 
         def again() -> None:
             if isinstance(stepper, NewtonThetaStepper):
                 stepper.guess = snapshot(self.state)
             restore(self.state, start)
-            stepper.advance(new_time, dt, theta)
+            self.solve(new_time, dt, theta)
 
         self.states.solve(new_time, first, again)
         return self.state

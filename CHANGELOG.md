@@ -138,6 +138,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A region that only far weaker surroundings hold, such as a piece of metal inside an insulator that touches no electrode,
+  came out at a wrong level, without a word: 2.5 % off with a contrast of 1e12 in our 1D case, and a metal at 0 V for 0.67 V
+  with 1e17 (copper in PDMS or in glass is there). Currents, electrostatics, heat, species and `pde`, with the direct and the
+  iterative solver, since 1.0.0. A linear problem is now corrected, with a note that says by how much. With Newton's method
+  and in coupled groups the run leaves a note from 0.01 % of the range, and stops from 1 % in one solve (ADR 0089).
 - A monolithic group could leave one physics unsolved, without a word, when its equations are far smaller than its
   prescribed values: electrostatics (any permittivity), species with the diffusivity of a liquid, currents in an insulator
   (1e-8 S/m and below), next to heat. Fields were 0.4 to 4 % off in our cases, and 11 % in one. The equations of each physics

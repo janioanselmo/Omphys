@@ -93,5 +93,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0086-checks-of-a-solution-and-of-its-result
 0087-linear-solver-on-a-graphics-card
 0088-folders-of-the-runs-of-the-window
+0089-level-of-a-region-in-far-weaker-surroundings
 template
 ```
