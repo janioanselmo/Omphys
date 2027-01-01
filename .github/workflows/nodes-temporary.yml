@@ -1,0 +1,28 @@
+name: Node ids (temporary)
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  nodes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-file: conda-lock.yml
+          environment-name: omphys
+          cache-environment: true
+      - run: |
+          pip install -e "./core[uq]" $(ls -d modules/*/pyproject.toml | xargs -n1 dirname | sed 's#^#-e ./#')
+          pip install --no-deps cantera==3.2.0 ruamel.yaml==0.19.1
+          pip install pyyaml
+      - run: |
+          git show origin/main:.github/workflows/ci.yml > "$RUNNER_TEMP/before.yml"
+          python scripts/nodes_temporary.py "$RUNNER_TEMP/before.yml" .github/workflows/ci.yml
