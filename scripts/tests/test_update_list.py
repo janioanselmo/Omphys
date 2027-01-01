@@ -170,10 +170,13 @@ def _wsl(path: Path) -> None:
 @pytest.fixture
 def built(tmp_path: Path) -> Path:
     """The run artifacts of a release, small and invented, in one folder."""
-    folder = tmp_path / "release"
+    return _build(tmp_path / "release", VERSION)
+
+
+def _build(folder: Path, version: str) -> Path:
     folder.mkdir()
-    programs = update_list.installers(VERSION)
-    for names in update_list.distributions(VERSION).values():
+    programs = update_list.installers(version)
+    for names in update_list.distributions(version).values():
         for name in names:
             (folder / name).write_bytes(name.encode())
     for program in programs:
@@ -289,11 +292,13 @@ def test_the_workflow_makes_drafts_and_never_publishes_one() -> None:
 
 @pytest.mark.skipif(sys.platform != "linux", reason="runs the script of a job of Ubuntu")
 @pytest.mark.parametrize(
-    ("state", "tag"),
-    [("", f"v{VERSION}"), ("true", f"v{VERSION}"), ("false", f"v{VERSION}"), ("", "v2.0.0rc1")],
+    ("state", "version"),
+    [("", VERSION), ("true", VERSION), ("false", VERSION), ("", "2.0.0rc1")],
 )
-def test_the_script_of_the_draft(built: Path, tmp_path: Path, state: str, tag: str) -> None:
-    update_list.assemble(built, tmp_path / "lists", VERSION)
+def test_the_script_of_the_draft(tmp_path: Path, state: str, version: str) -> None:
+    tag = f"v{version}"
+    built = _build(tmp_path / "release", version)
+    update_list.assemble(built, tmp_path / "lists", version)
     for name in (update_list.LIST_NAME, update_list.WINDOWS_SCRIPT):
         (built / name).unlink()  # they come in the artifact release-lists
     stub = tmp_path / "bin" / "gh"
@@ -322,6 +327,7 @@ def test_the_script_of_the_draft(built: Path, tmp_path: Path, state: str, tag: s
         text=True,
         check=False,
     )
+    assert (tmp_path / "log").exists(), done.stderr
     calls = (tmp_path / "log").read_text(encoding="utf-8").splitlines()
     if state == "false":
         assert done.returncode == 1
@@ -332,7 +338,7 @@ def test_the_script_of_the_draft(built: Path, tmp_path: Path, state: str, tag: s
     created = calls[-1].split()
     assert created[:3] == ["release", "create", tag]
     assert ("--prerelease" in created) == ("rc" in tag)
-    files = {*update_list.release_files(VERSION), update_list.LIST_NAME}
+    files = {*update_list.release_files(version), update_list.LIST_NAME}
     assert set(created[3 : 3 + len(files)]) == files
     assert "--draft" in created
     notes = (tmp_path / "notes.md").read_text(encoding="utf-8")
