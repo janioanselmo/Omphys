@@ -262,6 +262,7 @@
   "physics {0}, {1:names} (monolithic): {2:said}": "físicas {0}, {1} (monolithic): {2}",
   "coupled physics {0:names}: {1:said}": "físicas acopladas {0}: {1}",
   "at t = {0} s: {1:said}": "em t = {0} s: {1}",
+  "physics {0:names} (monolithic): the equations of some physics are not solved to solver.relative_tolerance {1:value}; what is left of them, relative to what drives them: {2:text}. Do not trust the results from there on without a comparison: try coupling_strategy: segregated or linear_solver: direct": "física {0} (monolítico): as equações de alguma física não foram resolvidas até solver.relative_tolerance {1}; o que sobra delas, em relação ao que as move: {2}. Não confie nos resultados daí em diante sem uma comparação: experimente coupling_strategy: segregated ou linear_solver: direct",
   "study {0}, step {1}, physics {2}: {3:said}": "estudo {0}, passo {1}, física {2}: {3}",
   "point {0} ({1:text}): {2:said}": "ponto {0} ({1}): {2}",
   "event {0}: {1:said}": "evento {0}: {1}",
