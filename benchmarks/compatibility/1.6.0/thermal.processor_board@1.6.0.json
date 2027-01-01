@@ -1,0 +1,62 @@
+{
+ "model": {
+  "path": "examples/thermal/processor_board/model.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.0",
+  "key": "c3036c959a2d7699"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 21363,
+  "vertices": 7182
+ },
+ "run": {
+  "unknowns": 42560,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   8.1
+  ]
+ },
+ "numbers": {
+  "field.steady.1.heat.temperature [min]": [304.529390615, "K"],
+  "field.steady.1.heat.temperature [max]": [341.531627616, "K"],
+  "boundary.steady.1.heat.heat_flow [fins]": [85.2597258422, "W"],
+  "boundary.steady.1.heat.heat_flow [rest]": [4.72738795432, "W"],
+  "boundary.steady.1.heat.heat_flow [holes]": [0.0128861475668, "W"],
+  "region.steady.1.heat.temperature_min [board]": [304.908962771, "K"],
+  "region.steady.1.heat.temperature_max [board]": [341.531627616, "K"],
+  "region.steady.1.heat.temperature_mean [board]": [317.160446788, "K"],
+  "region.steady.1.heat.temperature_min [processor]": [334.326764107, "K"],
+  "region.steady.1.heat.temperature_max [processor]": [341.531627616, "K"],
+  "region.steady.1.heat.temperature_mean [processor]": [339.253799371, "K"],
+  "region.steady.1.heat.temperature_min [heat_sink]": [324.715207953, "K"],
+  "region.steady.1.heat.temperature_max [heat_sink]": [340.546140564, "K"],
+  "region.steady.1.heat.temperature_mean [heat_sink]": [331.338654144, "K"],
+  "region.steady.1.heat.temperature_min [capacitors]": [304.529390615, "K"],
+  "region.steady.1.heat.temperature_max [capacitors]": [310.510213145, "K"],
+  "region.steady.1.heat.temperature_mean [capacitors]": [306.661388283, "K"],
+  "region.steady.1.heat.temperature_min [coils]": [305.96045539, "K"],
+  "region.steady.1.heat.temperature_max [coils]": [311.470026732, "K"],
+  "region.steady.1.heat.temperature_mean [coils]": [308.267099151, "K"],
+  "region.steady.1.heat.temperature_min [chips]": [305.794654725, "K"],
+  "region.steady.1.heat.temperature_max [chips]": [312.526920238, "K"],
+  "region.steady.1.heat.temperature_mean [chips]": [308.258432621, "K"],
+  "region.steady.1.heat.temperature_min [all]": [304.529390615, "K"],
+  "region.steady.1.heat.temperature_max [all]": [341.531627616, "K"],
+  "region.steady.1.heat.temperature_mean [all]": [326.328531424, "K"],
+  "probe.steady.1.heat.temperature [processor]": [341.306577986, "K"]
+ }
+}

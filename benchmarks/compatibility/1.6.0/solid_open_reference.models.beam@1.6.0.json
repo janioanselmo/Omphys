@@ -1,0 +1,54 @@
+{
+ "model": {
+  "path": "benchmarks/validation/solid_open_reference/models/beam.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.0",
+  "key": "b9eecd53b4d66315"
+ },
+ "engine": {
+  "omphys": "1.6.0",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "warnings": [
+  "warning: poor mesh: 1 of 2823 cell(s) with SICN below 0.1; worst 0.0703 in region body at (0.07743, 0.001, 0.01009) m; set mesh.optimize: true, or refine or repair the geometry there"
+ ],
+ "mesh": {
+  "cells": 2823,
+  "vertices": 1058
+ },
+ "run": {
+  "unknowns": 35862,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   11.1
+  ]
+ },
+ "numbers": {
+  "field.main.1.solid.displacement [min]": [-2.85658545466e-05, "m"],
+  "field.main.1.solid.displacement [max]": [0.000382985808239, "m"],
+  "field.main.1.solid.von_mises_stress [min]": [289867.110643, "Pa"],
+  "field.main.1.solid.von_mises_stress [max]": [81331176.2907, "Pa"],
+  "boundary.main.1.solid.reaction_force_x [clamped]": [-1.2742180644e-09, "N"],
+  "boundary.main.1.solid.reaction_force_x [end]": [0.0, "N"],
+  "boundary.main.1.solid.reaction_force_y [clamped]": [1.43857847856e-09, "N"],
+  "boundary.main.1.solid.reaction_force_y [end]": [0.0, "N"],
+  "boundary.main.1.solid.reaction_force_z [clamped]": [-40.0000000001, "N"],
+  "boundary.main.1.solid.reaction_force_z [end]": [40.0, "N"],
+  "mode.main.2.solid.eigenvalue [1]": [8.94572298336, "1"],
+  "mode.main.2.solid.load_factor [1]": [8.94572298336, "1"],
+  "mode.main.2.solid.eigenvalue [2]": [23.0463782891, "1"],
+  "mode.main.2.solid.load_factor [2]": [23.0463782891, "1"],
+  "mode.main.2.solid.eigenvalue [3]": [-8.94604972919, "1"],
+  "mode.main.2.solid.load_factor [3]": [-8.94604972919, "1"]
+ }
+}

@@ -1,0 +1,73 @@
+{
+ "model": {
+  "path": "benchmarks/validation/rf_ablation_reference/exact_uniform.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.1",
+  "key": "1918e9002c0df061"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 14,
+  "vertices": 12
+ },
+ "run": {
+  "unknowns": 12,
+  "time_steps": 120,
+  "newton_iterations": 122,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   21.1
+  ]
+ },
+ "numbers": {
+  "field.main.1.tissue.temperature [min]": [366.268840642, "K"],
+  "field.main.1.tissue.temperature [max]": [366.268840642, "K"],
+  "field.main.1.tissue.thermal_damage [min]": [10613.9879208, "1"],
+  "field.main.1.tissue.thermal_damage [max]": [10613.9879208, "1"],
+  "region.main.1.tissue.lesion_volume [tissue]": [3.14159265359e-06, "m^3"],
+  "region.main.1.tissue.lesion_volume [all]": [3.14159265359e-06, "m^3"],
+  "region.main.1.tissue.temperature_min [tissue]": [366.268840642, "K"],
+  "region.main.1.tissue.temperature_max [tissue]": [366.268840642, "K"],
+  "region.main.1.tissue.temperature_mean [tissue]": [366.268840642, "K"],
+  "region.main.1.tissue.temperature_min [all]": [366.268840642, "K"],
+  "region.main.1.tissue.temperature_max [all]": [366.268840642, "K"],
+  "region.main.1.tissue.temperature_mean [all]": [366.268840642, "K"],
+  "history.main_tissue.temperature_min [tissue, min]": [310.15, "K"],
+  "history.main_tissue.temperature_min [tissue, max]": [366.268840642, "K"],
+  "history.main_tissue.temperature_min [tissue, mean]": [338.209420321, "K"],
+  "history.main_tissue.temperature_min.rows [tissue]": [2.0, "1"],
+  "history.main_tissue.temperature_max [tissue, min]": [310.15, "K"],
+  "history.main_tissue.temperature_max [tissue, max]": [366.268840642, "K"],
+  "history.main_tissue.temperature_max [tissue, mean]": [338.209420321, "K"],
+  "history.main_tissue.temperature_max.rows [tissue]": [2.0, "1"],
+  "history.main_tissue.temperature_mean [tissue, min]": [310.15, "K"],
+  "history.main_tissue.temperature_mean [tissue, max]": [366.268840642, "K"],
+  "history.main_tissue.temperature_mean [tissue, mean]": [338.209420321, "K"],
+  "history.main_tissue.temperature_mean.rows [tissue]": [2.0, "1"],
+  "history.main_tissue.temperature_min [all, min]": [310.15, "K"],
+  "history.main_tissue.temperature_min [all, max]": [366.268840642, "K"],
+  "history.main_tissue.temperature_min [all, mean]": [338.209420321, "K"],
+  "history.main_tissue.temperature_min.rows [all]": [2.0, "1"],
+  "history.main_tissue.temperature_max [all, min]": [310.15, "K"],
+  "history.main_tissue.temperature_max [all, max]": [366.268840642, "K"],
+  "history.main_tissue.temperature_max [all, mean]": [338.209420321, "K"],
+  "history.main_tissue.temperature_max.rows [all]": [2.0, "1"],
+  "history.main_tissue.temperature_mean [all, min]": [310.15, "K"],
+  "history.main_tissue.temperature_mean [all, max]": [366.268840642, "K"],
+  "history.main_tissue.temperature_mean [all, mean]": [338.209420321, "K"],
+  "history.main_tissue.temperature_mean.rows [all]": [2.0, "1"]
+ }
+}

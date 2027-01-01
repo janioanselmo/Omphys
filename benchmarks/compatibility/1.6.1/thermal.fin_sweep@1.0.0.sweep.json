@@ -1,0 +1,50 @@
+{
+ "model": {
+  "path": "examples/thermal/fin_sweep/model.yaml",
+  "first": "v1.0.0",
+  "last": "v1.6.1",
+  "key": "cd7838aa0649de90"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 2080,
+  "vertices": 1245
+ },
+ "run": {
+  "unknowns": 1245,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   6.5
+  ]
+ },
+ "numbers": {
+  "sweep.solved [0]": [1.0, "1"],
+  "probe.tip.heat.temperature [point 0]": [363.932348562, "K"],
+  "boundary.heat.heat_flow.base [point 0]": [-74.5659530016, "W/m"],
+  "sweep.solved [1]": [1.0, "1"],
+  "probe.tip.heat.temperature [point 1]": [356.340983502, "K"],
+  "boundary.heat.heat_flow.base [point 1]": [-138.769956991, "W/m"],
+  "sweep.solved [2]": [1.0, "1"],
+  "probe.tip.heat.temperature [point 2]": [339.986141584, "K"],
+  "boundary.heat.heat_flow.base [point 2]": [-290.055090577, "W/m"],
+  "sweep.solved [3]": [1.0, "1"],
+  "probe.tip.heat.temperature [point 3]": [324.282537206, "K"],
+  "boundary.heat.heat_flow.base [point 3]": [-466.077333553, "W/m"],
+  "sweep.solved [4]": [1.0, "1"],
+  "probe.tip.heat.temperature [point 4]": [309.699878497, "K"],
+  "boundary.heat.heat_flow.base [point 4]": [-700.022984822, "W/m"]
+ }
+}

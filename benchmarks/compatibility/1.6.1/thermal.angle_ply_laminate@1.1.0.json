@@ -1,0 +1,53 @@
+{
+ "model": {
+  "path": "examples/thermal/angle_ply_laminate/model.yaml",
+  "first": "v1.1.0",
+  "last": "v1.6.1",
+  "key": "537d80b36f440da3"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 29145,
+  "vertices": 6794
+ },
+ "run": {
+  "unknowns": 46516,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   21.5
+  ]
+ },
+ "numbers": {
+  "field.steady.1.heat.temperature [min]": [293.15, "K"],
+  "field.steady.1.heat.temperature [max]": [313.15, "K"],
+  "boundary.steady.1.heat.heat_flow [hot]": [-0.00784554584086, "W"],
+  "boundary.steady.1.heat.heat_flow [cold]": [0.00784554584088, "W"],
+  "probe.steady.1.heat.temperature [gauge_a]": [307.161161224, "K"],
+  "probe.steady.1.heat.temperature [gauge_b]": [299.139014498, "K"],
+  "probe.steady.1.heat.temperature [inner_line, min]": [302.762457545, "K"],
+  "probe.steady.1.heat.temperature [inner_line, max]": [303.537668207, "K"],
+  "probe.steady.1.heat.temperature [outer_line, min]": [302.762415317, "K"],
+  "probe.steady.1.heat.temperature [outer_line, max]": [303.537102348, "K"],
+  "history.steady_heat.temperature [inner_line, min]": [302.762457545, "K"],
+  "history.steady_heat.temperature [inner_line, max]": [303.537668207, "K"],
+  "history.steady_heat.temperature [inner_line, mean]": [303.150047321, "K"],
+  "history.steady_heat.temperature.rows [inner_line]": [9.0, "1"],
+  "history.steady_heat.temperature [outer_line, min]": [302.762415317, "K"],
+  "history.steady_heat.temperature [outer_line, max]": [303.537102348, "K"],
+  "history.steady_heat.temperature [outer_line, mean]": [303.150074459, "K"],
+  "history.steady_heat.temperature.rows [outer_line]": [9.0, "1"]
+ }
+}

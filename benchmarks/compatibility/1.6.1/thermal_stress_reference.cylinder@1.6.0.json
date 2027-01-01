@@ -1,0 +1,70 @@
+{
+ "model": {
+  "path": "benchmarks/validation/thermal_stress_reference/cylinder.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.1",
+  "key": "a81d6ddde426b5e0"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "mesh": {
+  "cells": 134,
+  "vertices": 83
+ },
+ "run": {
+  "unknowns": 897,
+  "newton_iterations": 2,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   40.2
+  ]
+ },
+ "numbers": {
+  "field.main.1.heat.temperature [min]": [393.15, "K"],
+  "field.main.1.heat.temperature [max]": [673.15, "K"],
+  "field.main.1.solid.displacement [min]": [-1.27817294566e-10, "m"],
+  "field.main.1.solid.displacement [max]": [0.000197596418738, "m"],
+  "field.main.1.solid.von_mises_stress [min]": [486360398.055, "Pa"],
+  "field.main.1.solid.von_mises_stress [max]": [1252056473.77, "Pa"],
+  "boundary.main.1.heat.heat_flow [hot]": [-1080.20674264, "W"],
+  "boundary.main.1.heat.heat_flow [cool]": [1080.20674264, "W"],
+  "boundary.main.1.heat.heat_flow [bottom]": [0.0, "W"],
+  "boundary.main.1.heat.heat_flow [top]": [0.0, "W"],
+  "boundary.main.1.solid.reaction_force_r [hot]": [0.0, "N"],
+  "boundary.main.1.solid.reaction_force_r [cool]": [0.0, "N"],
+  "boundary.main.1.solid.reaction_force_r [bottom]": [0.0, "N"],
+  "boundary.main.1.solid.reaction_force_r [top]": [0.0, "N"],
+  "boundary.main.1.solid.reaction_force_z [hot]": [0.0, "N"],
+  "boundary.main.1.solid.reaction_force_z [cool]": [0.0, "N"],
+  "boundary.main.1.solid.reaction_force_z [bottom]": [1525873.5284, "N"],
+  "boundary.main.1.solid.reaction_force_z [top]": [-1525873.5284, "N"],
+  "probe.main.1.heat.temperature [bore]": [673.15, "K"],
+  "probe.main.1.heat.temperature [stainless]": [579.439564412, "K"],
+  "probe.main.1.heat.temperature [carbon]": [440.071766077, "K"],
+  "probe.main.1.heat.temperature [outside]": [393.15, "K"],
+  "probe.main.1.solid.displacement [bore, r]": [0.000158266040558, "m"],
+  "probe.main.1.solid.displacement [bore, z]": [-1.4430860192e-11, "m"],
+  "probe.main.1.solid.displacement [stainless, r]": [0.000175792887828, "m"],
+  "probe.main.1.solid.displacement [stainless, z]": [6.95852452647e-13, "m"],
+  "probe.main.1.solid.displacement [carbon, r]": [0.000193941805696, "m"],
+  "probe.main.1.solid.displacement [carbon, z]": [-2.17991335872e-12, "m"],
+  "probe.main.1.solid.displacement [outside, r]": [0.000197596413779, "m"],
+  "probe.main.1.solid.displacement [outside, z]": [3.98570050825e-12, "m"],
+  "probe.main.1.solid.von_mises_stress [bore]": [1251688975.24, "Pa"],
+  "probe.main.1.solid.von_mises_stress [stainless]": [861658171.514, "Pa"],
+  "probe.main.1.solid.von_mises_stress [carbon]": [487376780.102, "Pa"],
+  "probe.main.1.solid.von_mises_stress [outside]": [493570928.691, "Pa"]
+ }
+}

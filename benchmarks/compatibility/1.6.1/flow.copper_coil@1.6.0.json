@@ -1,0 +1,80 @@
+{
+ "model": {
+  "path": "examples/flow/copper_coil/model.yaml",
+  "first": "v1.6.0",
+  "last": "v1.6.1",
+  "key": "041a53b6cafcfa62"
+ },
+ "engine": {
+  "omphys": "1.6.1",
+  "modules": "omphys-battery, omphys-bio, omphys-chemistry, omphys-cosim, omphys-electric, omphys-flow, omphys-heat, omphys-multiphysics, omphys-pde, omphys-solid, omphys-species",
+  "where": "packages",
+  "fenics-dolfinx": "0.11.0",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "gmsh": "4.15.2",
+  "numpy": "2.5.5",
+  "python": "3.12.16",
+  "processor": "Intel(R) Core(TM) i7-8565U CPU @ 1.80GHz"
+ },
+ "status": "done",
+ "warnings": [
+  "warning: model.yaml:57: physics.heat.discretization.degree: physics heat: elements of degree 2 carried by a velocity of degree 2, whose divergence is zero only against degree 1: the energy balance closes only to the discretisation error; degree 1 here, or 3 for the velocity, makes it exact"
+ ],
+ "mesh": {
+  "cells": 31124,
+  "vertices": 8067
+ },
+ "run": {
+  "unknowns": 136600,
+  "newton_iterations": 9,
+  "dolfinx": "0.11.0",
+  "petsc": "3.25.6",
+  "seconds": [
+   154.8
+  ]
+ },
+ "numbers": {
+  "field.steady.1.flow.velocity [min]": [-0.0663801972198, "m/s"],
+  "field.steady.1.flow.velocity [max]": [0.0670866155152, "m/s"],
+  "field.steady.1.flow.pressure [min]": [-0.00423059246319, "Pa"],
+  "field.steady.1.flow.pressure [max]": [14.0310903104, "Pa"],
+  "field.steady.1.heat.temperature [min]": [291.578357497, "K"],
+  "field.steady.1.heat.temperature [max]": [313.532304931, "K"],
+  "boundary.steady.1.flow.volumetric_flow [inlet]": [-1.15890964486e-07, "m^3/s"],
+  "boundary.steady.1.flow.volumetric_flow [outlet]": [1.15890964486e-07, "m^3/s"],
+  "boundary.steady.1.flow.volumetric_flow [symmetry]": [1.05250638294e-22, "m^3/s"],
+  "boundary.steady.1.flow.volumetric_flow [wall]": [0.0, "m^3/s"],
+  "boundary.steady.1.flow.force_x [inlet]": [-4.85508648826e-05, "N"],
+  "boundary.steady.1.flow.force_x [outlet]": [2.71568493742e-11, "N"],
+  "boundary.steady.1.flow.force_x [symmetry]": [0.0, "N"],
+  "boundary.steady.1.flow.force_x [wall]": [5.8855217247e-05, "N"],
+  "boundary.steady.1.flow.force_y [inlet]": [9.07572961569e-11, "N"],
+  "boundary.steady.1.flow.force_y [outlet]": [-1.05465528101e-23, "N"],
+  "boundary.steady.1.flow.force_y [symmetry]": [0.0, "N"],
+  "boundary.steady.1.flow.force_y [wall]": [-2.17379968917e-07, "N"],
+  "boundary.steady.1.flow.force_z [inlet]": [-1.00882491614e-07, "N"],
+  "boundary.steady.1.flow.force_z [outlet]": [1.05905750119e-07, "N"],
+  "boundary.steady.1.flow.force_z [symmetry]": [-0.00256668816227, "N"],
+  "boundary.steady.1.flow.force_z [wall]": [0.00256654085661, "N"],
+  "boundary.steady.1.heat.heat_flow [inlet]": [2.93831241901, "W"],
+  "boundary.steady.1.heat.heat_flow [outlet]": [0.0, "W"],
+  "boundary.steady.1.heat.heat_flow [symmetry]": [0.0, "W"],
+  "boundary.steady.1.heat.heat_flow [outside]": [-10.5210425033, "W"],
+  "boundary.steady.1.heat.heat_flow [wall, water to copper]": [-7.54474008555, "W"],
+  "boundary.steady.1.heat.heat_flow [wall, copper to water]": [7.54474008555, "W"],
+  "boundary.steady.1.heat.enthalpy_flow [inlet]": [-141.491651214, "W"],
+  "boundary.steady.1.heat.enthalpy_flow [outlet]": [149.652269285, "W"],
+  "boundary.steady.1.heat.enthalpy_flow [symmetry]": [1.62620505421e-13, "W"],
+  "boundary.steady.1.heat.enthalpy_flow [outside]": [0.0, "W"],
+  "region.steady.1.heat.temperature_min [water]": [291.578357497, "K"],
+  "region.steady.1.heat.temperature_max [water]": [313.162397533, "K"],
+  "region.steady.1.heat.temperature_mean [water]": [306.116464417, "K"],
+  "region.steady.1.heat.temperature_min [copper]": [307.875131269, "K"],
+  "region.steady.1.heat.temperature_max [copper]": [313.532304931, "K"],
+  "region.steady.1.heat.temperature_mean [copper]": [313.141438051, "K"],
+  "region.steady.1.heat.temperature_min [all]": [291.578357497, "K"],
+  "region.steady.1.heat.temperature_max [all]": [313.532304931, "K"],
+  "region.steady.1.heat.temperature_mean [all]": [309.012558736, "K"]
+ }
+}
