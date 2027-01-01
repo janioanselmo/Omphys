@@ -99,7 +99,7 @@ def read_sides(value: Any) -> tuple[SideRow, ...] | None:
     """Return the rows of ``sides``, or ``None`` where a table cannot hold it."""
     if value is None:
         return ()
-    if not _simple_map(value):
+    if not is_simple_map(value):
         return None
     rows: list[SideRow] = []
     for name, sides in value.items():
@@ -118,11 +118,11 @@ def read_interfaces(value: Any) -> tuple[InterfaceRow, ...] | None:
     """Return the rows of ``interfaces``, or ``None`` where a table cannot hold it."""
     if value is None:
         return ()
-    if not _simple_map(value):
+    if not is_simple_map(value):
         return None
     rows = []
     for name, entry in value.items():
-        if not _simple_map(entry) or set(entry) != {"between"}:
+        if not is_simple_map(entry) or set(entry) != {"between"}:
             return None
         between = entry["between"]
         if not _texts(between) or len(between) != 2:
@@ -131,27 +131,28 @@ def read_interfaces(value: Any) -> tuple[InterfaceRow, ...] | None:
     return tuple(rows)
 
 
-def _shared(value: Any) -> bool:
+def is_shared(value: Any) -> bool:
     """Whether a value has an anchor: a change of it would be one of other places too."""
     anchor = value.yaml_anchor() if hasattr(value, "yaml_anchor") else None
     return anchor is not None and anchor.value is not None  # one without a name is of no text
 
 
-def _simple_map(value: Any) -> bool:
+def is_simple_map(value: Any) -> bool:
+    """Whether a value is a map of names with no anchor and nothing merged into it."""
     return (
         isinstance(value, Mapping)
-        and not _shared(value)
+        and not is_shared(value)
         and not getattr(value, "merge", None)
-        and all(isinstance(key, str) and not _shared(key) for key in value)
+        and all(isinstance(key, str) and not is_shared(key) for key in value)
     )
 
 
 def _text(value: Any) -> bool:
-    return isinstance(value, str) and not _shared(value)
+    return isinstance(value, str) and not is_shared(value)
 
 
 def _texts(value: Any) -> bool:
-    listed = isinstance(value, Sequence) and not isinstance(value, str) and not _shared(value)
+    listed = isinstance(value, Sequence) and not isinstance(value, str) and not is_shared(value)
     return listed and all(map(_text, value))
 
 

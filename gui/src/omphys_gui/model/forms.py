@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any
 
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
-from omphys_gui.model import exchange_edit, freecad, geometry_tables
+from omphys_gui.model import exchange_edit, freecad, geometry_tables, refinement_table
 from omphys_gui.model.builder import (
     BOUNDARIES,
     PRIMITIVES_KEY,
@@ -172,6 +172,7 @@ class FieldKind(StrEnum):
     OUTLINE = "outline"
     SIDES = "sides"
     INTERFACES = "interfaces"
+    REFINEMENTS = "refinements"
     YAML = "yaml"
 
 
@@ -370,7 +371,13 @@ def form_at(
             for spec in specs
         )
     if path == ("geometry",):
-        specs = tuple(_geometry_table(index, spec, value) for spec in specs)
+        specs = tuple(
+            _geometry_table(index, spec, value)
+            for spec in specs
+            if spec.path != geometry_tables.SIDES[:-1] or not _made_in_the_tree(value)
+        )
+    if path == ("mesh",):
+        specs = tuple(_zones_table(spec, value) for spec in specs)
     if path[:-1] == SHAPES:
         kinds = _kinds_in(data)
         specs = tuple(
@@ -535,7 +542,8 @@ def apply_edit(document: ModelDocument, index: SchemaIndex, path: KeyPath, value
             _drop_unknown(document, index, path[:1])
         return True
     document.set_value(path, yaml_value(value))
-    a_table = path in (geometry_tables.SIDES, geometry_tables.INTERFACES)  # maybe one now
+    tables = (geometry_tables.SIDES, geometry_tables.INTERFACES, refinement_table.REFINEMENTS)
+    a_table = path in tables  # maybe one now
     return switched or a_table or _names_in_document(document, path)
 
 
@@ -625,7 +633,10 @@ def yaml_value(value: Any) -> Any:
 # ---------------------------------------------------------------------- building
 def _hidden(path: KeyPath) -> frozenset[str]:
     if not path:
-        return frozenset((*SECTION_KEYS, "schemas"))  # omphys migrate writes the latter
+        # The versions are of the file, not of the model; omphys migrate writes the last one.
+        return frozenset((*SECTION_KEYS, "schema_version", "schemas"))
+    if path == ("mesh",):
+        return frozenset(("level",))  # the buttons above the view choose it
     if len(path) == 1:
         return frozenset(BLOCK_GROUPS.get(str(path[0]), ()))
     if len(path) == 2 and isinstance(path[0], str):
@@ -726,6 +737,23 @@ def _geometry_table(index: SchemaIndex, spec: FieldSpec, geometry: Any) -> Field
             for each in spec.fields
         ),
     )
+
+
+def _made_in_the_tree(geometry: Any) -> bool:
+    """Whether there is no source yet, or it is of shapes, each with a form of its own."""
+    source = geometry.get("source") if isinstance(geometry, Mapping) else None
+    return not source or source_kind(source) == "shapes"
+
+
+def _zones_table(spec: FieldSpec, mesh: Any) -> FieldSpec:
+    """Make a table of the zones with smaller cells, where one can hold them."""
+    written = mesh.get("refinements") if isinstance(mesh, Mapping) else None
+    if spec.path != refinement_table.REFINEMENTS:
+        return spec
+    if refinement_table.read_refinements(written) is None:
+        return spec
+    text = tr("Where the cells are smaller than in the rest of the geometry, and how much.")
+    return replace(spec, kind=FieldKind.REFINEMENTS, description=text)
 
 
 def _renamed(

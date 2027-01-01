@@ -1276,6 +1276,8 @@ class MainWindow(QMainWindow):
             field = self.form.widget_of(row.path) if self.form is not None else None
             if field is not None:
                 self.settings.keep_in_sight(field)
+            elif row.path in (builder.SOURCE, builder.SHAPES):
+                self.geometry_bar.buttons["create"].setFocus(Qt.FocusReason.OtherFocusReason)
         if row.line is not None:
             block = self.yaml_editor.document().findBlockByLineNumber(row.line - 1)
             cursor = self.yaml_editor.textCursor()
