@@ -163,6 +163,9 @@ All notable changes to this project are documented here. The format follows
 - `omphys validate` refuses a probe outside a geometry described in the model file, a line probe with more than 1 000 000
   points, an empty `reference` and `true` where a whole number goes. It warns of a `mesh.max_size` or a time step far too
   small for the model, and of a pattern of `sweep.results` that matches no result.
+- GUI: a run that fails or is stopped leaves the results as they were. Before, the old manifest stayed beside new, incomplete
+  fields, which looked whole when opened again. The window now keeps the run before the latest in `results/<model>_previous`
+  (ADR 0088). `omphys run` still writes over the results that are there.
 - GUI: an update stopped at the instant it starts to remove a version could leave the uninstaller held, without running, and
   that version on the computer until Windows restarted, with a wait of 10 minutes at the next start.
 - `omphys validate` warns of a parameter set of a battery cell that PyBaMM does not have, with the closest name; only the run
