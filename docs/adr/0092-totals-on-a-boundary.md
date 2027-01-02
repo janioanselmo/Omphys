@@ -1,10 +1,6 @@
----
-orphan: true
----
-
 # ADR 0092: A total force, power or current on a boundary
 
-- **Status:** Proposed (asked for by the author, 2027-01-01)
+- **Status:** Accepted (Jânio, 2027-01-01)
 - **Date:** 2027-01-01
 - **Ticket:** `FACE_TOTALS`
 - **Relates to:** ADR 0020 (faces between regions), ADR 0025 (physics on part of the regions), ADR 0073 (texts)
@@ -29,6 +25,7 @@ by it as the traction, the heat flux or the current density that it already had.
   flow is integrated at more points, and the two agree to about 1e-6 on a very coarse mesh.
 - **In plane 2D the value is per metre of depth, in 1D per square metre**, as the totals of the results and the `charge`
   of a floating conductor are. A note of the run says the area and this.
+  Accepted by the author on 2027-01-01: for 100 N on a plate 5 mm thick one writes 20 kN, and the help says so.
 - **The total may vary in time only.** In space it has no meaning; with a field it would be a feedback on an average.
 - **Large displacements:** the area before the body deforms, and a fixed direction, as `traction`.
 - **Not with the value per unit area on the same boundary.** A type says of which other one it is the total
