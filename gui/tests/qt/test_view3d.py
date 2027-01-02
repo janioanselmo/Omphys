@@ -471,7 +471,7 @@ def test_a_click_on_the_view_picks_the_face_under_the_mouse(
     assert pick.boundary == "cooled"
     assert picked == [pick]
     assert main.view.highlighted == preview.cells_of_entity(pick.entity, 2)
-    main.view.color_box.setCurrentIndex(1)  # colour by boundary
+    main.view.color_box.setCurrentIndex(main.view.color_box.findData("boundaries"))
     assert scene.color_by == "boundaries"
     main.close()
 

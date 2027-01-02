@@ -79,6 +79,7 @@ from omphys_gui.model.forms import (
     REMOVE,
     SWEEP_PATH,
     DocumentEdit,
+    FieldSpec,
     apply_edit,
     form_at,
     known_names,
@@ -134,6 +135,7 @@ from omphys_gui.model.search import Entry, everything
 from omphys_gui.model.steps import Step, first_node, states, step_of
 from omphys_gui.model.sweep import FAILED
 from omphys_gui.model.titles import choice_text, field_title, in_words, plain
+from omphys_gui.model.together import Together, together
 from omphys_gui.model.transforms import axes as axes_of
 from omphys_gui.model.unit_table import System
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
@@ -145,6 +147,7 @@ from omphys_gui.model.validation import (
     node_marks,
     with_preview,
 )
+from omphys_gui.model.value_table import Variable, variables
 from omphys_gui.qt import language, old_versions
 from omphys_gui.qt.assistant import AssistantPage
 from omphys_gui.qt.builder import PATH_ROLE, GeometryRows, ModelTree, is_part, path_of
@@ -408,6 +411,8 @@ class MainWindow(QMainWindow):
         self.view.area_picked.connect(self._area_picked)
         self.view.takes_regions = self._picks_regions
         self.view.axis_names = lambda: axes_of(self._document.value(("geometry", "space")))
+        self.view.pairs = self._interface_pairs
+        self.view.all_wanted.connect(lambda: self.builder.hide_shapes(()))
         self.view.names_requested.connect(self.name_faces)
         self.view.interface_requested.connect(lambda place: self.name_interfaces([place]))
         self.geometry_bar = GeometryBar(self)
@@ -421,6 +426,7 @@ class MainWindow(QMainWindow):
         self.view.drawing_given_up.connect(self._show_tools)
         self.meshing = Meshing(self)
         self.conditions = Conditions(self)
+        self.model_panel.fill_region = self.conditions.fill_region
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
@@ -1484,6 +1490,8 @@ class MainWindow(QMainWindow):
                 spec,
                 lambda path: self._document.value(path),
                 self._names_to_pick,
+                together=self._names_together,
+                variables=self._variables_of,
             )
             if head is not None:
                 form.put_head(head)
@@ -1522,6 +1530,51 @@ class MainWindow(QMainWindow):
         head.value_requested.connect(self._give_value)
         return head
 
+    def give_material_to(self, region: str, name: str = "", *, library: bool = False) -> bool:
+        """Make a region of a material: one of the model, of the library or a new one.
+
+        Parameters
+        ----------
+        region : str
+            The region; the material that it was of no longer has it.
+        name : str, optional
+            A material of the model.
+        library : bool, optional
+            Whether to ask for one of the library, where there is no ``name``. Without either, the
+            new one has properties to fill in.
+
+        Returns
+        -------
+        bool
+            Whether the model changed.
+        """
+        chosen = ""
+        if library:
+            question = self.tr('What is the region "{0}" made of?').format(region)
+            chosen = self.ask_library_material(question) or ""
+            if not chosen:
+                return False
+        self._flush_text()
+        before, gone = self._document.text, ""
+
+        def give() -> KeyPath:
+            nonlocal gone
+            path, gone = nodes.move_region(self._document, region, name, chosen)
+            return path
+
+        said = self.tr("Material of {0}: {1}").format(
+            region, name or chosen or self.tr("own properties")
+        )
+        if not self._build(give, said):
+            return False
+        if gone:
+            said += self.tr(". {0} was of no other region and was taken out: Undo has it").format(
+                gone
+            )
+        self.statusBar().showMessage(said)
+        self.tabs.setCurrentWidget(self.settings)
+        return self._document.text != before
+
     def _give_value(self, path: KeyPath) -> None:
         """Give the keyboard to a field of the form shown."""
         widget = self.form.widget_of(path) if self.form is not None else None
@@ -1558,6 +1611,28 @@ class MainWindow(QMainWindow):
             return known_names(self._document.data, picks)
         preview = self._last_preview.preview if self._last_preview is not None else None
         return preview.side_choices() if preview is not None else ()
+
+    def _names_together(self, path: KeyPath, kind: str) -> Together:
+        """Return the names that a field may take at once, by the geometry shown."""
+        preview = self.view.preview
+        beside = preview.regions_beside("boundaries") if preview is not None else None
+        return together(self._document.data, path, kind, beside)
+
+    def _variables_of(self, spec: FieldSpec) -> tuple[Variable, ...]:
+        """Return what the value of a field may be tabulated against."""
+        if self._index is None:
+            return ()
+        return variables(self._index, self._document.data, spec.path, spec.varies_in)
+
+    def _interface_pairs(self) -> dict[str, tuple[str, ...]]:
+        """Return the two regions of each interface of the model."""
+        every = self._document.value(("geometry", "interfaces"))
+        found: dict[str, tuple[str, ...]] = {}
+        for name, entry in every.items() if isinstance(every, Mapping) else ():
+            between = entry.get("between") if isinstance(entry, Mapping) else None
+            if isinstance(between, list) and len(between) == 2:
+                found[str(name)] = (str(between[0]), str(between[1]))
+        return found
 
     def _hide_shapes(self, names: Sequence[str]) -> None:
         """Hide shapes in the view (nothing of it goes to the model file)."""
@@ -2320,6 +2395,8 @@ class MainWindow(QMainWindow):
             hidden = self.builder.hidden
             if path[:-1] == builder.SHAPES and path[-1] in hidden:  # it stays hidden
                 self.builder.hide_shapes([name if n == path[-1] else n for n in hidden])
+            if path[:-1] == builder.REGIONS:
+                self.view.rename_region(str(path[-1]), name)
             return (*path[:-1], name)
 
         return self._build(rename, self.tr("Renamed {0} to {1}").format(path[-1], name))

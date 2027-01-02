@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from omphys_gui.model.builder import REGIONS
 from omphys_gui.model.document import KeyPath
 from omphys_gui.model.icons import BLOCK_ICONS, area_icon
 from omphys_gui.model.nodes import (
@@ -332,6 +333,8 @@ class ModelPanel(QWidget):
     ) -> None:
         super().__init__(parent)
         self._menus = menus
+        self.fill_region: Callable[[QMenu, str], None] | None = None
+        """Puts in the menu of a region what can be done with it in the view."""
         self.add_button = QToolButton(self)
         self.add_button.setText(self.tr("Add"))
         self.add_button.setIcon(icon("add"))
@@ -550,6 +553,8 @@ class ModelPanel(QWidget):
         place = (str(path[0]), "*") if len(path) == 2 else tuple(map(str, path))
         for block in _CHILDREN.get(place, ()):
             self._menus.fill_one(menu, self._words(block)[1], block)
+        if path[:-1] == REGIONS and self.fill_region is not None:
+            self.fill_region(menu, str(path[-1]))
         menu.addSeparator()
         for actions in (
             (self.duplicate_action, self.rename_action),
