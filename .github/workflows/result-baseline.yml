@@ -1,33 +1,76 @@
-# The models of the released versions solved with the released image, and compared with the results
-# kept in benchmarks/compatibility/<version>, which were solved on another computer (test C2 of
-# docs/explanation/validation-plan-2-0.md). By hand only: one to three hours of one processor, in
-# four jobs. The new results are an artifact; nothing is written to the repository.
-# `Compare` fails if a number is further off than scripts/result_baseline.py accepts, and always
-# says the largest difference of each model: the noise between two computers.
+# The models of 1.x with the code of this branch, or with a released image (tests C1 and C2 of
+# docs/explanation/validation-plan-2-0.md).
+#
+# `Open` reads each model of every tag of 1.x, and those of their guides, and migrates it: some
+# minutes, also in pull requests that change what reads the files. No engine.
+#
+# `Models` solves them and `Compare` compares them with the results kept in
+# benchmarks/compatibility/<version>, which were solved on another computer: one to three hours of
+# one processor, in four jobs, every week and by hand. `engine: checkout` is the code of the
+# branch, with the FEM stack of conda-lock.yml; `engine: released` is the image of the version,
+# and shows the noise between two computers. The new results are an artifact; nothing is written to
+# the repository. `Compare` fails if a number is further off than scripts/result_baseline.py
+# accepts and no intended change explains it, and always says the largest difference of each model.
 name: Result baseline
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Released version (X.Y.Z)"
+        description: "Released version whose results are kept (X.Y.Z)"
         type: string
         default: "1.6.1"
         required: true
+      engine:
+        description: "What solves the models: this branch, or the image of the version"
+        type: choice
+        options: [checkout, released]
+        default: checkout
+        required: true
+  schedule:
+    - cron: "40 3 * * 6"
+  pull_request:
+    paths:
+      - ".github/workflows/result-baseline.yml"
+      - "scripts/result_baseline.py"
+      - "core/src/omphys/application/dto/**"
+      - "core/src/omphys/application/use_cases/mig*"
+      - "core/src/omphys/application/use_cases/validate_model.py"
+      - "core/src/omphys/domain/**"
+      - "modules/*/src/*/domain/**"
+      - "modules/*/src/*/migrations.py"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ inputs.version }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}-${{ inputs.version }}-${{ inputs.engine }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 env:
-  VERSION: ${{ inputs.version }}
+  VERSION: ${{ inputs.version || '1.6.1' }}
+  ENGINE: ${{ inputs.engine || 'checkout' }}
 
 jobs:
+  open:
+    name: Open
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the models are read from the tags
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      - name: Files of the tags
+        run: uv run python scripts/result_baseline.py prepare 1.99.99 --work "$RUNNER_TEMP/work" # every 1.x
+      - name: Each model as it is, and as omphys migrate writes it
+        run: uv run python scripts/result_baseline.py open 1.99.99 --work "$RUNNER_TEMP/work"
+
   solve:
     name: Models, part ${{ matrix.part }} of 4
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     strategy:
@@ -42,7 +85,26 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Files of the tags
         run: uv run --locked python scripts/result_baseline.py prepare "$VERSION" --work "$RUNNER_TEMP/work"
-      - name: Solve
+      - name: The FEM stack, for the code of this branch
+        if: env.ENGINE == 'checkout'
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-file: conda-lock.yml
+          environment-name: omphys
+          cache-environment: true
+      # Without omphys-rf, as in the image: no result of its models is kept.
+      - name: Solve with the code of this branch
+        if: env.ENGINE == 'checkout'
+        shell: bash -el {0}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          pip install -e ./core -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species -e ./modules/flow -e ./modules/pde -e ./modules/multiphysics -e ./modules/bio -e ./modules/cosim -e ./modules/chemistry -e ./modules/battery
+          now=$(python -c "import omphys; print(omphys.__version__)")
+          python scripts/result_baseline.py run "$now" --models "$VERSION" --engine here \
+            --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/results" --part "$PART/4"
+      - name: Solve with the released image
+        if: env.ENGINE == 'released'
         env:
           PART: ${{ matrix.part }}
         run: >
@@ -69,9 +131,14 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: part-*
-          path: ${{ runner.temp }}/${{ inputs.version }}
+          path: ${{ runner.temp }}/results
           merge-multiple: true
       - name: Against the results in the repository
-        run: >
-          uv run --locked python scripts/result_baseline.py compare
-          "benchmarks/compatibility/$VERSION" "$RUNNER_TEMP/$VERSION" --largest
+        # The name of the folder says which intended changes count.
+        run: |
+          now=$VERSION
+          if [ "$ENGINE" = checkout ]; then now=$(uv version --package omphys --short); fi
+          mkdir -p "$RUNNER_TEMP/new"
+          mv "$RUNNER_TEMP/results" "$RUNNER_TEMP/new/$now"
+          uv run --locked python scripts/result_baseline.py compare \
+            "benchmarks/compatibility/$VERSION" "$RUNNER_TEMP/new/$now" --largest

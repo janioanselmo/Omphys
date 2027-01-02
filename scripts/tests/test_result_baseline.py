@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import json
 import sys
@@ -484,3 +485,68 @@ def test_the_command_compares_two_folders(
     said = capsys.readouterr().out
     assert "moved: a: 1 before, 1.1 now (0.1 K)" in said
     assert "1 of 2 models are the same; 1 differences to explain" in said
+
+
+# ------------------------------------------------------------------------------ the migration
+BEAM = """\
+schema_version: 1
+name: beam
+geometry: {space: 3d, regions: [a], boundaries: [wall]}
+materials:
+  steel: {regions: a, properties: {youngs_modulus: 200 GPa, poissons_ratio: 0.3}}
+physics:
+  beam:
+    type: solid_mechanics
+    boundary_conditions:
+      - {type: fixed, boundaries: wall}
+studies:
+  main: {steps: [{type: stationary}]}
+"""
+
+
+def test_a_model_of_1_x_opens_as_it_is_and_once_migrated(tmp_path: Path) -> None:
+    assert baseline.not_opened(BEAM, tmp_path) == []
+
+
+def test_why_a_model_does_not_open(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from omphys.interfaces import api
+
+    [refused] = baseline.not_opened(BEAM.replace("boundaries: wall", "boundaries: top"), tmp_path)
+    assert refused.startswith("refused: ") and "top" in refused
+    new = BEAM.replace("schema_version: 1", "schema_version: 2")
+    assert baseline.not_opened(new, tmp_path) == ["it is not a file of an older version"]
+
+    real = api.migrate_text
+
+    def degree_2(text: str) -> Any:  # the default of 2.0 in place of that of 1.x
+        report = real(text)
+        return dataclasses.replace(report, after=report.after.replace("degree: 1", "degree: 2"))
+
+    monkeypatch.setattr(api, "migrate_text", degree_2)
+    assert baseline.not_opened(BEAM, tmp_path) == ["another model once migrated"]
+
+
+def test_a_refusal_counts_unless_it_is_meant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    case = _case()
+    folder = tmp_path / case.folder
+    folder.mkdir(parents=True)
+    (folder / case.model).write_text(BEAM.replace("fixed", "glued"), encoding="utf-8")
+    assert baseline.open_all([case], {"guide": BEAM}, tmp_path, "1.6.1", "2.0.0") == 1
+    assert "a@1.0.0: refused: " in capsys.readouterr().out
+
+    meant = {"id": "no_glue", "version": "2.0.0", "affects": {"numbers": ["status"]}}
+    file = tmp_path / "changes.yaml"
+    file.write_text(yaml.safe_dump({"changes": [meant]}), encoding="utf-8")
+    monkeypatch.setattr(baseline, "CHANGES", file)
+    assert baseline.open_all([case], {}, tmp_path, "1.6.1", "2.0.0") == 0
+    assert "[no_glue]" in capsys.readouterr().out
+
+
+def test_the_complete_models_of_the_guides_count_once() -> None:
+    listed = "1. Write:\n\n   ```yaml\n" + "".join(f"   {x}\n" for x in BEAM.splitlines())
+    page = f"```yaml\nphysics: {{}}\n```\n{listed}   ```\n"
+    pages = [("v1.0.0", "docs/a.md", page), ("v1.1.0", "docs/a.md", page)]
+    assert baseline.guide_models(pages) == {"docs/a.md#1@1.0.0": BEAM}
+    assert baseline.guide_models([("v1.1.0", "docs/explanation/architecture.md", page)]) == {}

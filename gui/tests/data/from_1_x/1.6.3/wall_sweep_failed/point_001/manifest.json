@@ -1,0 +1,263 @@
+{
+  "omphys_version": "1.6.3",
+  "provenance": {
+    "core": {
+      "distribution": "omphys",
+      "version": "1.6.3"
+    },
+    "modules": [
+      {
+        "distribution": "omphys-heat",
+        "version": "1.6.3",
+        "provides": [
+          "heat_transfer"
+        ]
+      }
+    ]
+  },
+  "model": {
+    "name": "wall_sweep_failed",
+    "file": "/tmp/tmp2ya9xjmd/model.yaml",
+    "sha256": "51922ef32898b298d3a2f979b159ffe81d39acc978098b1ce53b9c6e8fe09a12",
+    "source_sha256": "daaa2da1b59513881383d26e8ee9a234f48019f18e47a417cb7c8c29ecc1a1c6",
+    "schema_version": {
+      "read": 1,
+      "used": 1
+    },
+    "content": {
+      "schema_version": 1,
+      "name": "wall_sweep_failed",
+      "output": {
+        "formats": [
+          "vtk"
+        ]
+      },
+      "description": "Plane wall at 200 degC on one face, cooled by air at 20 degC, swept over k and L.",
+      "parameters": {
+        "k": "14.9 W/(m*K)",
+        "L": "0.2 m",
+        "h": "50.0 W/(m^2*K)",
+        "T_hot": "473.15 K",
+        "T_air": "293.15 K"
+      },
+      "sweep": {
+        "parameters": {
+          "k": [
+            "14.9 W/(m*K)",
+            "50 W/(m*K)"
+          ],
+          "L": [
+            "10 cm",
+            "20 cm"
+          ]
+        },
+        "combine": "product",
+        "results": [
+          "probe.*",
+          "boundary.heat.heat_flow.*"
+        ]
+      },
+      "geometry": {
+        "space": "1d",
+        "regions": [
+          "wall"
+        ],
+        "boundaries": [
+          "hot_face",
+          "cooled_face"
+        ],
+        "source": {
+          "primitive": "interval",
+          "size": [
+            "0.2 m"
+          ],
+          "sides": {
+            "hot_face": "xmin",
+            "cooled_face": "xmax"
+          }
+        }
+      },
+      "mesh": {
+        "max_size": "0.02 m"
+      },
+      "materials": {
+        "wall_material": {
+          "regions": "wall",
+          "properties": {
+            "thermal_conductivity": "14.9 W/(m*K)"
+          }
+        }
+      },
+      "physics": {
+        "heat": {
+          "type": "heat_transfer",
+          "boundary_conditions": [
+            {
+              "type": "temperature",
+              "boundaries": "hot_face",
+              "temperature": "473.15 K"
+            },
+            {
+              "type": "convection",
+              "boundaries": "cooled_face",
+              "heat_transfer_coefficient": "50.0 W/(m^2*K)",
+              "external_temperature": "293.15 K"
+            }
+          ]
+        }
+      },
+      "studies": {
+        "steady": {
+          "steps": [
+            {
+              "type": "stationary"
+            }
+          ]
+        }
+      },
+      "probes": {
+        "cooled": {
+          "point": [
+            "0.2 m"
+          ]
+        },
+        "deep": {
+          "point": [
+            "15 cm"
+          ]
+        }
+      }
+    }
+  },
+  "parameters": {
+    "k": {
+      "value": 14.9,
+      "unit": "W/(m*K)"
+    },
+    "L": {
+      "value": 0.2,
+      "unit": "m"
+    },
+    "h": {
+      "value": 50.0,
+      "unit": "W/(m^2*K)"
+    },
+    "T_hot": {
+      "value": 473.15,
+      "unit": "K"
+    },
+    "T_air": {
+      "value": 293.15,
+      "unit": "K"
+    }
+  },
+  "started": "2027-01-02T03:56:27.482094+00:00",
+  "finished": "2027-01-02T03:56:27.689141+00:00",
+  "elapsed_s": 0.207,
+  "python": "3.12.16",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "mesh": {
+    "cells": 10,
+    "vertices": 11
+  },
+  "physics": {
+    "heat": {
+      "type": "heat_transfer",
+      "discretization": {
+        "degree": 1
+      }
+    }
+  },
+  "engine": {
+    "engine": "fenicsx",
+    "dolfinx": "0.11.0",
+    "petsc": "3.25.6",
+    "processes": 1,
+    "unknowns": 11,
+    "solve_s": 0.096,
+    "elements": [
+      {
+        "physics": "heat",
+        "elements": [
+          {
+            "family": "Lagrange",
+            "degree": 1,
+            "fields": [
+              "temperature"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "fields": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "temperature",
+      "unit": "K",
+      "min": 400.8608433734932,
+      "max": 473.15,
+      "files": [
+        "/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001/steady_heat.pvd"
+      ]
+    }
+  ],
+  "boundary_quantities": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "hot_face",
+      "unit": "W/m^2",
+      "value": -5385.542168674935
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "cooled_face",
+      "unit": "W/m^2",
+      "value": 5385.542168674661
+    }
+  ],
+  "probes": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "field": "temperature",
+      "probe": "cooled",
+      "kind": "point",
+      "unit": "K",
+      "point": [
+        0.2
+      ],
+      "value": 400.8608433734932,
+      "file": "/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001/steady_heat_probes.csv"
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "field": "temperature",
+      "probe": "deep",
+      "kind": "point",
+      "unit": "K",
+      "point": [
+        0.15
+      ],
+      "value": 418.9331325301198,
+      "file": "/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001/steady_heat_probes.csv"
+    }
+  ],
+  "files": [
+    "/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001/steady_heat_probes.csv",
+    "/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001/steady_heat.pvd",
+    "/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001/steady_heat000000.pvtu",
+    "/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001/steady_heat_p0_000000.vtu"
+  ]
+}

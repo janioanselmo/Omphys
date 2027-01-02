@@ -1,0 +1,155 @@
+{
+  "omphys_version": "1.0.0",
+  "model": {
+    "name": "cantilever",
+    "file": "/tmp/tmpwezmjm5n/model.yaml",
+    "sha256": "c5b4026dde281b2a9ac0b214bf402bef3be2f94939e1d6b1ae1771272b90ca80"
+  },
+  "started": "2027-01-02T03:51:52.358285+00:00",
+  "finished": "2027-01-02T03:52:49.066371+00:00",
+  "elapsed_s": 56.708,
+  "python": "3.12.16",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "mesh": {
+    "cells": 166,
+    "vertices": 126
+  },
+  "physics": {
+    "solid": {
+      "type": "solid_mechanics_plane_stress",
+      "discretization": {
+        "degree": 2
+      },
+      "options": {
+        "material_model": "linear_elastic",
+        "stress_field": "continuous"
+      }
+    }
+  },
+  "engine": {
+    "engine": "fenicsx",
+    "dolfinx": "0.11.0",
+    "petsc": "3.25.6",
+    "processes": 1,
+    "unknowns": 834,
+    "solve_s": 56.642
+  },
+  "fields": [
+    {
+      "physics": "solid",
+      "name": "displacement",
+      "unit": "m",
+      "min": -0.0001601023045996726,
+      "max": 5.996534775844955e-06
+    },
+    {
+      "physics": "solid",
+      "name": "von_mises_stress",
+      "unit": "Pa",
+      "min": 6124.051359420554,
+      "max": 1194902.3892387704
+    }
+  ],
+  "boundary_quantities": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "name": "reaction_force_x",
+      "boundary": "clamped",
+      "unit": "N/m",
+      "value": 9.607902029529214e-09
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "name": "reaction_force_x",
+      "boundary": "tip",
+      "unit": "N/m",
+      "value": 0.0
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "name": "reaction_force_y",
+      "boundary": "clamped",
+      "unit": "N/m",
+      "value": 1000.0000000317812
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "name": "reaction_force_y",
+      "boundary": "tip",
+      "unit": "N/m",
+      "value": -1000.0000000000002
+    }
+  ],
+  "probes": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "field": "displacement",
+      "probe": "axis",
+      "kind": "line",
+      "unit": "m",
+      "from": [
+        0.0,
+        0.05
+      ],
+      "to": [
+        2.0,
+        0.05
+      ],
+      "components": [
+        "x",
+        "y"
+      ],
+      "points": 11,
+      "min": [
+        -5.357497988597368e-11,
+        -0.00016010034978414332
+      ],
+      "max": [
+        6.547744734560562e-12,
+        -1.0767162207249695e-24
+      ],
+      "file": "/tmp/tmpwezmjm5n/results/cantilever/steady_solid_probes.csv"
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "solid",
+      "field": "von_mises_stress",
+      "probe": "axis",
+      "kind": "line",
+      "unit": "Pa",
+      "from": [
+        0.0,
+        0.05
+      ],
+      "to": [
+        2.0,
+        0.05
+      ],
+      "points": 11,
+      "min": 7314.693593618327,
+      "max": 80272.38354772078,
+      "file": "/tmp/tmpwezmjm5n/results/cantilever/steady_solid_von_mises_stress_probes.csv"
+    }
+  ],
+  "files": [
+    "/tmp/tmpwezmjm5n/results/cantilever/steady_solid_probes.csv",
+    "/tmp/tmpwezmjm5n/results/cantilever/steady_solid.pvd",
+    "/tmp/tmpwezmjm5n/results/cantilever/steady_solid000000.pvtu",
+    "/tmp/tmpwezmjm5n/results/cantilever/steady_solid_p0_000000.vtu",
+    "/tmp/tmpwezmjm5n/results/cantilever/steady_solid_von_mises_stress.pvd",
+    "/tmp/tmpwezmjm5n/results/cantilever/steady_solid_von_mises_stress000000.pvtu",
+    "/tmp/tmpwezmjm5n/results/cantilever/steady_solid_von_mises_stress_p0_000000.vtu",
+    "/tmp/tmpwezmjm5n/results/cantilever/steady_solid_von_mises_stress_probes.csv"
+  ]
+}

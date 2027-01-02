@@ -1,0 +1,14 @@
+# What programs and command lines written for 1.x do not find any more in the public names, and is
+# meant. scripts/public_api.py compares them with the names kept in api_<version>.json.
+#
+#   what     the break, as `public_api.py compare` prints it
+#   change   what to do, and who sees it
+#   source   pull requests, ADRs or the section of the changelog
+breaks:
+  - what: >-
+      omphys.domain.physics.PhysicsInterface: argument 16, given by its place, is result_rules; it
+      was parameters
+    change: >-
+      `result_rules`, `level_advice` and `picard` are between the earlier fields. Only a module that
+      gives 16 or more fields by their place sees it; give them by name, as the guide does.
+    source: "ADR 0086, ADR 0033"
