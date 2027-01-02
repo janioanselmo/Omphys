@@ -64,7 +64,9 @@ that of a rate that divides by the temperature, is measured against its residual
 start or, if larger, that of its linearisation at the zero field:
 :func:`_data_scales`); a residual at the round-off of its own terms is accepted too
 (:func:`round_off_norms`), unless it is above :math:`\|R_i(0)\|` and the residual itself has no
-such round-off (:func:`_refuse_unsolved`). With an iterative linear solver
+such round-off (:func:`_refuse_unsolved`). A field that nothing drives, such as a potential
+whose electrodes went back to zero, would be compared with itself, and its change never falls: its
+solution is zero, which it is given (:func:`_without_drive`). With an iterative linear solver
 each member's Krylov solve stops by the true residual, the norm the loop
 measures (:func:`_member_options`). The zero-field residual carries the data of
 the problem (sources, Dirichlet values, the previous time level) in the residual's own
@@ -112,7 +114,8 @@ Newton's method has stopped by the norm of the whole residual, each row is also
 checked against its own data: :math:`\|R_i(u)\| \le \mathrm{rtol}\,
 \|R_i(0)\|` (when :math:`\|R_i(0)\|` is zero or not finite, the scale is that
 of the segregated loop; or below ``absolute_tolerance``, if given; or at the
-round-off of the row's own terms, :func:`round_off_norms`), measured with
+round-off of the row's own terms, :func:`round_off_norms`; a field that nothing drives is
+given its solution, zero, as in the segregated loop), measured with
 :func:`~omphys.infrastructure.fenicsx.blocks.block_norms`; a row that is not
 converged gets more Newton iterations (at most :data:`ROW_RETRIES` more runs,
 from the accepted state, with whole steps and without the continuation; a run
@@ -291,6 +294,9 @@ from omphys.infrastructure.fenicsx.user_state import (
 )
 
 _TINY = 1e-300
+
+LEAST_NORM = 1e-150
+"""A norm below this is zero: double precision does not hold its square, so nothing measures it."""
 
 ROW_RETRIES = 3
 """Extra Newton runs of a monolithic group whose rows are not all converged on their own."""
@@ -930,6 +936,22 @@ class _Member:
     def accept(self) -> None:
         """Check what only the final fields of the others can tell; nothing for one field."""
 
+    def rest_if_undriven(self) -> bool:
+        """Set the field to zero if that is its solution (:func:`_without_drive`); say if so."""
+        saved = self.u.x.array.copy()
+        load = self.residual_norm(linearised=True)
+        noise = self.round_off()
+        self.rest()
+        if _without_drive(self.residual_norm(), load, noise):
+            return True
+        self.u.x.array[:] = saved
+        return False
+
+    def rest(self) -> None:
+        """Set the field to zero."""
+        self.u.x.array[:] = 0.0
+        self.tie()
+
     def change(self) -> float:
         """Relative L2 change of the field over the last solve, on every process."""
         import ufl
@@ -944,7 +966,7 @@ class _Member:
         comm = self.context.mesh.comm
         diff = comm.allreduce(float(fem.assemble_scalar(self._diff)), op=MPI.SUM)
         size = comm.allreduce(float(fem.assemble_scalar(self._size)), op=MPI.SUM)
-        if diff <= 0.0:
+        if diff <= LEAST_NORM**2:
             return 0.0
         return math.sqrt(diff) / max(math.sqrt(max(size, 0.0)), _TINY)
 
@@ -1525,6 +1547,28 @@ class _Block:
             for u, values in zip(unknowns, saved, strict=True):
                 u.x.array[:] = values
 
+    def _rest_undriven(self, zero: Sequence[float]) -> None:
+        """Set the fields that nothing drives to their solution, zero (:func:`_without_drive`).
+
+        The linear solver leaves in them the round-off of the whole system, which is that of the
+        other fields, and no scale of their own equations allows it. ``zero`` holds the residuals
+        at zero fields; only a row without one is looked at.
+        """
+        lacking = [i for i, value in enumerate(zero) if value == 0.0]
+        if not lacking:
+            return
+        now = self.row_norms()
+        lacking = [i for i in lacking if now[i] > 0.0]
+        if not lacking:
+            return
+        loads, noise = self.row_norms(linearised=True), self.round_off()
+        for i in lacking:
+            member = self.members[i]
+            saved = member.u.x.array.copy()
+            member.rest()
+            if not _without_drive(self.row_norms()[i], loads[i], noise[i]):
+                member.u.x.array[:] = saved
+
     def balances(self, rtol: float) -> list[RowBalance]:
         """Measure each member's equations of its free values, at the current fields.
 
@@ -1641,6 +1685,7 @@ class _Block:
             If Newton's method fails, or a row is still not converged after
             :data:`ROW_RETRIES` more runs.
         """
+        atol = max(atol, LEAST_NORM)
         zero = self.row_norms(at_zero=True)
         data = scales = _row_scales(zero, self.row_norms)
 
@@ -1669,6 +1714,7 @@ class _Block:
                         labels = [m.label for m in self.members]
                         raise PhysicsFailedError(msg, labels, error.location) from error
                     stuck = True  # the accepted fields are left as they were
+                self._rest_undriven(zero)
                 norms = self.row_norms()
                 relative = [n / scale for n, scale in zip(norms, scales, strict=True)]
                 if not retry and not converged():
@@ -1684,6 +1730,7 @@ class _Block:
                 self._not_converged(relative, rtol)
             if more := self._finish(rtol, atol):
                 iterations += more
+                self._rest_undriven(zero)
                 norms = self.row_norms()
                 relative = [n / s for n, s in zip(norms, scales, strict=True)]
             self._refuse_unsolved(norms, data, atol)
@@ -1748,6 +1795,18 @@ def _row_scales(zero: Sequence[float], current: Callable[[], Sequence[float]]) -
         value = now[i]
         scales[i] = value if math.isfinite(value) and value > 0 else 1.0
     return scales
+
+
+def _without_drive(at_zero: float, load: float, noise: float) -> bool:
+    """Whether the solution of a field's equations is zero, whatever its present values are.
+
+    Its residual ``at_zero``, with the other fields as they are, is exactly zero: no source, no
+    prescribed value, nothing of the last instant nor of the other fields. And its equations are
+    linear there: the ``load`` (:func:`linearised_zero_norms`) is round-off of their terms, the
+    ``noise``, so there is no other solution. However small, a field that something drives has a
+    residual at zero, and is solved and judged as any other.
+    """
+    return at_zero == 0.0 and load <= noise
 
 
 def _data_scales(
@@ -2948,6 +3007,7 @@ def _iterate(
         If it does not converge within ``settings.max_iterations`` sweeps, or where it does is no
         solution (:func:`_refuse_unsolved`).
     """
+    floor = max(floor, LEAST_NORM)
     zero = [m.residual_norm(at_zero=True) for m in group]
     data = start = _row_scales(zero, lambda: [m.residual_norm() for m in group])
     scales = {m.label: scale for m, scale in zip(group, start, strict=True)}
@@ -2963,7 +3023,7 @@ def _iterate(
         """Set each residual relative to its scale."""
         for m in group:
             scale, least = m.judged(scales[m.label], floor)
-            floors[m.label] = max(least, noise.get(m.label, 0.0))
+            floors[m.label] = max(least, noise.get(m.label, 0.0), LEAST_NORM)
             residuals[m.label] = norms[m.label] / scale
 
     def converged() -> bool:
@@ -2976,10 +3036,17 @@ def _iterate(
     )
     # An accelerated loop takes the plain sweep as its map and mixes after it.
     relaxation = settings.relaxation if accelerator is None else 1.0
+    resting: set[str] = set()  # the fields that nothing drives, at zero
     for sweep in range(1, settings.max_iterations + 1):
         for member in group:
             _solve_member(member, relaxation)
         changes = {m.label: m.change() for m in group}
+        for m, size in zip(group, zero, strict=True):
+            if changes[m.label] == 0.0:
+                continue
+            resting.discard(m.label)
+            if size == 0.0 and changes[m.label] > settings.tolerance and m.rest_if_undriven():
+                resting.add(m.label)
         norms = {m.label: m.residual_norm() for m in group}
         measure()
         agree = all(change <= settings.tolerance for change in changes.values())
@@ -3007,6 +3074,9 @@ def _iterate(
             return
         if accelerator is not None:
             accelerator.mix()
+            for m in group:
+                if m.label in resting:  # not a mixture with what it was before
+                    m.rest()
     _accept(group)
     worst = max(group, key=lambda m: residuals.get(m.label, 0.0))
     listing = ", ".join(

@@ -148,7 +148,10 @@ class BalancedSolver:
         ``left`` holds ``b``, ``change`` the first estimate of the solution; ``right`` is for
         work.
         """
+        from petsc4py import PETSc
+
         assert self._rows is not None
+        reasons = PETSc.KSP.ConvergedReason
         sizes = self._mean_diagonals(self._rows.matrix)
         loads = self._loads(b, change, right, sizes)
         reason = done = 0
@@ -156,8 +159,10 @@ class BalancedSolver:
             self._weigh(loads, sizes)
             right.pointwiseMult(left, self._rows.factors)
             size = right.norm()
-            if not (math.isfinite(size) and size > 0.0):
-                break
+            if not all(map(math.isfinite, (size, *loads))):
+                return int(reasons.DIVERGED_NANORINF), done
+            if size == 0.0:  # solved exactly
+                return reason or int(reasons.CONVERGED_ATOL), done
             self._outer.setTolerances(rtol=self._tolerance * min(1.0, 1.0 / size), atol=0.0)
             self._outer.solve(right, change)
             done += int(self._outer.getIterationNumber())

@@ -864,3 +864,19 @@ Tickets `FIELDSPLIT_SMALL_ROW` and `ITERATIVE_ZERO_FIELD_GROUP`; changes the not
 Rejected: scaling the matrix itself, which changes what Newton's method measures; a looser check of a
 field that is zero, which would hide one that is wrong.
 
+### Note (2027-01-02): a field that nothing drives is zero
+
+- **The problem.** The electrodes of a potential that the heat reads go back to 0 V. The segregated
+  loop compared the change of the potential with the potential, both round-off: the field fell by 1e14
+  in each sweep and its relative change stayed at 1e14. The loop ended when the squares of the norms
+  fell below the smallest number of double precision, or stopped there with "did not converge"; with
+  `relaxation: 0.5` it never ended. In a monolithic group the same field was judged by the residual it
+  started from, round-off too, and the run stopped.
+- **The decision.** Where the residual of a field at zero, the other fields as they are, is exactly zero,
+  and the load of its equations (the residual without what its own field adds, linearised) is round-off of
+  their terms, its only solution is zero. The field is then set to zero, and the tests judge it as any
+  other. A field that something drives, however small, has a residual at zero and never gets there.
+- A norm below 1e-150, whose square double precision does not hold, counts as zero in these tests.
+
+Rejected: comparing the change with the largest value the field has had, which would accept a small field
+that is wrong.
