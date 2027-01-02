@@ -94,7 +94,8 @@ find the engine. Up to 1.4.0 the distribution was called `Omphys`, without a ver
   `-KeepDownload`, `-WslFile <file>` with `-Sha256 <hex>` (a `.wsl` already on
   disk, e.g. the `engine-assets` artifact of the *Engine image* workflow; the
   `SHA256SUMS` file next to it is used if present), `-Uninstall` (removes every Omphys engine, or
-  the one of `-Version`, after asking, and the engine file if it points to it).
+  the one of `-Version`, after asking, and the engine file if it points to it; if the one of `-Version` was in use,
+  the newest final version that stays is used from then on).
 - **A shell in the engine:** `wsl -d Omphys-<version>` (`wsl --list` shows the names); the first time it
   asks for a Linux user name. Administrator tasks: `wsl -d Omphys-<version> -u root`.
 

@@ -18,8 +18,9 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from omphys.domain.geometry import Space
-from omphys.domain.physics import PhysicsSetup, SolvedField
+from omphys.domain.physics import CoarseCells, PhysicsSetup, SolvedField
 from omphys.domain.study import Step
+from omphys.infrastructure.fenicsx.velocity_measures import cell_divergences, crossing
 
 if TYPE_CHECKING:
     from omphys.application.ports import MeshedGeometry
@@ -147,18 +148,80 @@ class Measures:
             if volume > 0
         }
 
+    def crossing(self, boundary: str) -> tuple[float, float]:
+        """Return what a velocity carries in and out through an outer boundary (the protocol)."""
+        import numpy as np
+        from mpi4py import MPI
+
+        found = np.zeros(2)
+        tags = {**self._meshed.boundary_tags, **self._meshed.interface_tags}
+        if boundary in tags and self._seen.parents == [None]:
+            facets = self._meshed.handle.facet_tags.find(tags[boundary])
+            found[:] = crossing(self._seen.functions[0], facets, self._axisymmetric)
+        self._mesh.comm.Allreduce(MPI.IN_PLACE, found, op=MPI.SUM)
+        return float(found[0]), float(found[1])
+
+    def coarse_cells(self, diffusivity: float, limit: float) -> CoarseCells | None:
+        """Cells where a velocity that should have no divergence has too much (the protocol)."""
+        import numpy as np
+        from mpi4py import MPI
+
+        comm, dim = self._mesh.comm, self._mesh.geometry.dim
+        parts = [
+            cell_divergences(function, tags, self._axisymmetric)
+            for function, tags in zip(self._seen.functions, self._tags, strict=True)
+        ]
+        volumes, sizes, squares, divergences, tags = (
+            np.concatenate(column) for column in list(zip(*parts, strict=True))[:5]
+        )
+        middles = np.concatenate([part[5] for part in parts])
+        volume = self._sum(volumes.sum())
+        speed = math.sqrt(self._sum(volumes @ squares) / volume) if volume > 0 else 0.0
+        if speed == 0.0:
+            return None
+        carried = np.sqrt(np.sqrt(squares) * sizes / diffusivity)
+        coarse = sizes * np.sqrt(divergences) * carried > limit * speed
+        weights = volumes * coarse
+        numbers = [self._meshed.region_tags[name] for name in self._regions]
+        found = np.array(
+            [
+                weights.sum(),
+                weights @ sizes,
+                *(weights @ middles),
+                *(weights[tags == number].sum() for number in numbers),
+            ]
+        )
+        comm.Allreduce(MPI.IN_PLACE, found, op=MPI.SUM)
+        total = float(found[0])
+        if total <= 0:
+            return None
+        centre, by_region = found[2 : 2 + dim] / total, found[2 + dim :]
+        nearest: tuple[float, tuple[float, ...]] = (math.inf, ())
+        if coarse.any():
+            distances = np.linalg.norm(middles[coarse] - centre, axis=1)
+            index = int(distances.argmin())
+            nearest = float(distances[index]), tuple(middles[coarse][index].tolist())
+        place = min(comm.allgather(nearest))[1]
+        region = self._regions[int(by_region.argmax())]
+        return CoarseCells(total / volume, region, place, float(found[1]) / total)
+
     @cached_property
-    def _parts(self) -> list[_Part]:
-        """The field at the middle of the cells of this process, for each of its functions."""
+    def _tags(self) -> list[Any]:
+        """The region tag of each cell of each function, ghosts included."""
         import numpy as np
 
         tags = self._meshed.handle.cell_tags
         cells = self._mesh.topology.index_map(self._mesh.topology.dim)
         regions = np.full(cells.size_local + cells.num_ghosts, -1, dtype=np.int64)
         regions[tags.indices] = tags.values
+        return [regions if parents is None else regions[parents] for parents in self._seen.parents]
+
+    @cached_property
+    def _parts(self) -> list[_Part]:
+        """The field at the middle of the cells of this process, for each of its functions."""
         return [
-            _at_middles(function, regions if parents is None else regions[parents], self._weights)
-            for function, parents in zip(self._seen.functions, self._seen.parents, strict=True)
+            _at_middles(function, tags, self._weights)
+            for function, tags in zip(self._seen.functions, self._tags, strict=True)
         ]
 
     def _weights(self, points: Any) -> Any:

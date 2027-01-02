@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from contextlib import suppress
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -426,6 +427,39 @@ def test_a_coupled_group_is_never_wrong_in_silence(
         said = str(report.problems[0])
         assert "electric_potential in metal" in said
         assert "Give that region a property closer" in said
+
+
+@pytest.mark.parametrize("failed", ["p", "q"])
+def test_only_the_physics_that_failed_is_blamed(
+    solve: Solve, failed: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The contrast is that of ``p``: it says nothing of a solve of ``q`` that failed."""
+    from omphys.infrastructure.fenicsx import coupled
+    from omphys.infrastructure.fenicsx.nonlinear import NewtonFailedError
+
+    given = coupled._Member.solve
+
+    def refused(member: coupled._Member, relaxation: float) -> None:
+        with suppress(NewtonFailedError):  # as the contrast may make that of ``p``
+            given(member, relaxation)
+        if member.label == failed:
+            raise NewtonFailedError("Newton's method did not converge")
+
+    monkeypatch.setattr(coupled._Member, "solve", refused)
+    text = _line(
+        "electric_currents",
+        1e12,
+        more=HEATED,
+        properties=", thermal_conductivity: 1 W/(m*K)",
+    ).replace(
+        "electrical_conductivity: 1e-12 S/m",
+        "electrical_conductivity: {expression: '1e-12[S/m]*(1 + (temperature - 300[K])/1000[K])'}",
+    )
+    text = text.replace("{main: {steps", "{main: {coupling_strategy: segregated, steps")
+    report, _ = solve(text)
+    said = str(report.problems[0])
+    assert f"physics {failed}: Newton's method did not converge" in said
+    assert ("surroundings hold the electric_potential in metal" in said) is (failed == "p")
 
 
 def test_more_pieces_than_are_measured_say_so(

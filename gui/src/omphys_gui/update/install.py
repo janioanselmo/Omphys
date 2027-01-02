@@ -47,7 +47,7 @@ from omphys_gui.update.install_files import (
 from omphys_gui.update.install_record import Phase, Record, RecordError, same_folder
 from omphys_gui.update.old_versions import Answer, Engine, Interface, Kept, Removal
 from omphys_gui.update.uninstaller import Worker
-from omphys_gui.update.versions import is_older
+from omphys_gui.update.versions import is_before_release, is_older
 
 OPEN_TIMEOUT = 300.0
 """Seconds for the new interface to say that it works: its first start is the slowest."""
@@ -700,7 +700,9 @@ class _Work:
             self._wait_until_closed(folder, end)
             gone.append(self._remove_interface(folder, record.old_version))
         engine = Engine(record.old_engine, record.old_engine_version)
-        if record.engine and engine.distribution.lower() not in keep:
+        # A candidate is tried beside a final version and may use its engine, which then stays.
+        borrowed = is_before_release(record.old_version) and not is_before_release(engine.version)
+        if record.engine and not borrowed and engine.distribution.lower() not in keep:
             gone += self._remove_old_engine(engine)
         kept = any(removal.kept is not None for removal in gone)
         if kept and self._try_again():

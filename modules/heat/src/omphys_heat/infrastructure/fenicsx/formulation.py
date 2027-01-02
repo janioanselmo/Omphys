@@ -998,11 +998,11 @@ def _known_value(
     if isinstance(value, Quantity):
         return value.si_value
     assert isinstance(value, Expression)
+    if reads_field(value):  # a variable of the model too, which constant_value does not know
+        return None
     folded = constant_value(value)
     if folded is not None:
         return folded
-    if reads_field(value):
-        return None
     from dolfinx import fem
     from mpi4py import MPI
 

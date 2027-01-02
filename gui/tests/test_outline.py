@@ -82,3 +82,27 @@ def test_names_that_are_not_texts_have_a_node() -> None:
     node = find(outline(document.data), ("physics", "1"))
     assert node is not None
     assert node.path == ("physics", "1")
+
+
+def test_a_condition_a_source_and_a_material_say_where_they_are() -> None:
+    nodes = outline(
+        {
+            "materials": {"steel": {"library": "metals/x", "regions": ["a", "b"]}},
+            "physics": {
+                "heat": {
+                    "type": "heat_transfer",
+                    "boundary_conditions": [
+                        {"type": "temperature", "boundaries": ["hot", "warm", "top"]},
+                        {"type": "convection", "interfaces": "joint"},
+                        {"type": "insulation"},
+                    ],
+                    "sources": [{"type": "heat_source", "regions": ["a"]}],
+                }
+            },
+        }
+    )
+    beside = {node.path: node.type_beside for root in nodes for node in root.walk()}
+    conditions = ("physics", "heat", "boundary_conditions")
+    assert [beside[*conditions, n] for n in range(3)] == ["hot + 2", "joint", ""]
+    assert beside["physics", "heat", "sources", 0] == "a"
+    assert beside["materials", "steel"] == "a + 1"

@@ -281,3 +281,33 @@ def test_a_component_along_an_axis_of_another_space_is_told_in_plain_words(
     (about,) = [item for item in found if item.path[-1:] == ("traction_z",)]
     assert about.message == "This model has no axis z: clear this value."
     assert "components of a 2d" in about.detail
+
+
+def test_every_blank_is_told_at_once(index: SchemaIndex, examples: Path) -> None:
+    """The check stops at the first stage that finds a problem; what lacks elsewhere is told."""
+    folder = examples / "bio" / "muscle_slab"
+    data = _read(folder / "model.yaml")
+    data["studies"] = {}
+    conditions = ("physics", "tissue", "boundary_conditions")
+    data["physics"]["tissue"]["boundary_conditions"] = [
+        {"type": "temperature", "boundaries": ["deep"]},
+        {"type": "convection", "boundaries": [], "external_temperature": ""},
+    ]
+    del data["geometry"]["source"]["size"]
+    _, found = _check(index, data, folder)
+    lacking = {item.path for item in found if item.severity is Severity.MISSING}
+    assert lacking >= {
+        ("studies",),
+        (*conditions, 0, "temperature"),
+        (*conditions, 1, "boundaries"),
+        (*conditions, 1, "external_temperature"),
+        (*conditions, 1, "heat_transfer_coefficient"),
+    }
+    assert all(item.line for item in found)
+
+
+def test_a_complete_model_has_no_blank(index: SchemaIndex, examples: Path) -> None:
+    wrong = Finding(Severity.ERROR, "something else", ("mesh", "max_size"))
+    for file in sorted(examples.glob("*/*/model.yaml")):
+        found = explained((wrong,), index, _read(file), lambda _path: 1)
+        assert found == (wrong,), file

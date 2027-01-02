@@ -65,6 +65,7 @@ from omphys.infrastructure.gmsh.common import (
     mesh_plan,
     model_tags,
     outer_boundary_names,
+    small_shapes_told,
     tag_interfaces,
 )
 from omphys.infrastructure.gmsh.locations import (
@@ -310,6 +311,12 @@ class Shape:
     def dimension(self) -> int:
         """1, 2 or 3."""
         return SHAPE_DIMENSION[self.kind]
+
+    @property
+    def smallest(self) -> float:
+        """Its smallest length, in m; of a hollow shape, also that of its wall."""
+        lengths = (*self.size, self.height, self.inner_radius, self.radius - self.inner_radius)
+        return min(length for length in lengths if length > 0)
 
     @property
     def measure(self) -> float:
@@ -1179,7 +1186,8 @@ def csg_plan(model: SimulationModel, csg: CsgModel) -> GmshPlan:
 
     def build(gmsh: Any, generate: int) -> dict[str, Any]:
         gmsh.model.add(str(model.name))
-        report = build_csg(gmsh, csg, region_tags, boundary_tags)
+        with small_shapes_told(min(shape.smallest for shape in csg.shapes.values())):
+            report = build_csg(gmsh, csg, region_tags, boundary_tags)
         report.update(match_sides(gmsh, model))
         report.update(apply_mesh_settings(gmsh, model, generate))
         gmsh.model.mesh.generate(generate)
@@ -1212,6 +1220,8 @@ def csg_plan(model: SimulationModel, csg: CsgModel) -> GmshPlan:
 _OCC_PADDING = 1e-7
 _SAME_SIZE = 1e-12
 """Relative difference in size of a region from which a cut has removed nothing."""
+_MAY_BE_LOST = 1e-3
+"""Size, in m, above which no hole is looked for again: boxes of 1e-5 m were lost in a block."""
 _ENTITY = {3: "volume", 2: "face", 1: "edge", 0: "point"}
 _SIZE = {3: "volume_m3", 2: "area_m2", 1: "length_m"}
 
@@ -1243,10 +1253,15 @@ def _evaluate(
                 occ.remove(rest, recursive=True)
             return first
         apart = [not part or _apart(occ, first, part) for part in parts[1:]]
+        small = [_size(occ, part) < _MAY_BE_LOST for part in parts[1:]]
         whole = sum(float(occ.getMass(d, t)) for d, t in first)
         out, _ = occ.cut(first, rest)
         left = sum(float(occ.getMass(d, t)) for d, t in out if d == dim)
         same = math.isclose(left, whole, rel_tol=_SAME_SIZE)  # they may only touch it
+        for index, (operand, tiny) in enumerate(zip(operands[1:], small, strict=True)):
+            if tiny and (apart[index] or same):
+                apart[index] = not _cuts(gmsh, operands[0], operand, shapes)
+                same = same and apart[index]
         idle += [
             operand if isinstance(operand, str) else str(describe_expression(operand))
             for operand, away in zip(operands[1:], apart, strict=True)
@@ -1261,6 +1276,50 @@ def _evaluate(
                 continue
             out, _ = occ.intersect(out, part)
     return [(int(d), int(t)) for d, t in out if d == dim]
+
+
+def _size(occ: Any, entities: Sequence[Any]) -> float:
+    """Return the diagonal, in m, of the largest box around one of some entities."""
+    boxes = [occ.getBoundingBox(*entity) for entity in entities]
+    return max((math.dist(box[:3], box[3:]) for box in boxes), default=0.0)
+
+
+def _cuts(gmsh: Any, one: Expression, other: Expression, shapes: Mapping[str, AnyShape]) -> bool:
+    """Whether an expression takes something from another, both built again and removed.
+
+    In a shape of some 1e-5 m, the distance from it to one that it contains is not zero.
+
+    Raises
+    ------
+    SimulationError
+        If they have a part in common and the cut changes neither the faces nor the size.
+    """
+    occ = gmsh.model.occ
+    first, second = (_evaluate(gmsh, expression, shapes, []) for expression in (one, other))
+    if not first or not second:
+        occ.remove(first + second, recursive=True)
+        return False
+    dim = first[0][0]
+    common, _ = occ.intersect(first, second)
+    shared = any(d == dim for d, _ in common)
+    occ.remove(common, recursive=True)
+    if not shared:
+        return False
+    others = len(occ.getEntities(dim - 1))
+    first = _evaluate(gmsh, one, shapes, [])
+    before = len(occ.getEntities(dim - 1)) - others
+    whole = sum(float(occ.getMass(*entity)) for entity in first)
+    out, _ = occ.cut(first, _evaluate(gmsh, other, shapes, []))
+    after = len(occ.getEntities(dim - 1)) - others
+    left = sum(float(occ.getMass(*entity)) for entity in out)
+    occ.remove(out, recursive=True)
+    if after == before and math.isclose(left, whole, rel_tol=_SAME_SIZE):
+        msg = (
+            f"{describe_expression(other)} is inside what it is taken from, and the CAD kernel "
+            "lost the hole"
+        )
+        raise SimulationError(msg, (*SOURCE, "regions"))
+    return True
 
 
 def _apart(occ: Any, first: Sequence[Any], second: Sequence[Any]) -> bool:
@@ -1300,7 +1359,7 @@ def _build_regions(gmsh: Any, csg: CsgModel, idle: dict[str, list[str]]) -> dict
     Raises
     ------
     SimulationError
-        If a region is empty or two regions overlap.
+        If a region is empty, two regions overlap or OpenCASCADE loses a hole.
     """
     occ = gmsh.model.occ
     dim = csg.space.dimension

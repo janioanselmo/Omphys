@@ -297,10 +297,7 @@ class BrokenField:
         for index, parents in enumerate(self.parent_cells):
             group[parents] = index
         data: list[tuple[int, Any]] = []
-        names = list(context.model.geometry.boundary_names)
-        if context.view is not None:
-            names.extend(Identifier(name) for name in context.view.one_sided)
-        for name in names:
+        for name in context.model.geometry.boundary_names:  # the interfaces too
             if str(name) not in context.meshed.boundary_tags and str(name) not in (
                 context.meshed.interface_tags
             ):  # pragma: no cover - mesher tags all

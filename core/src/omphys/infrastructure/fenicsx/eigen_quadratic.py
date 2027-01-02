@@ -48,6 +48,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
+from types import TracebackType
 from typing import Any
 
 from omphys.application.ports.eigen import EigenProblem, EigenRequest
@@ -60,6 +61,7 @@ from omphys.infrastructure.fenicsx.eigen import (
     ModeResult,
     SlepcEigenSolver,
     diagonal_ratio,
+    free_failed,
     has_modal_mass,
     normalise_pair,
     petsc_code,
@@ -631,10 +633,15 @@ class _Slowest:
         self._problem.tolerance = float(self._pep.getTolerances()[0])
         return self
 
-    def __exit__(self, *error: object) -> None:
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        failure: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
         """Free it."""
         self._problem.inverse = None
-        self._configured.__exit__(None, None, None)
+        self._configured.__exit__(kind, failure, trace)
 
     def covers(self, distance: float) -> bool:
         """Whether every eigenvalue with ``|lambda|`` up to ``distance`` was found."""
@@ -755,12 +762,21 @@ class _Around:
         self._ksp.solve(right, solution)
         return solution.array_r[: x.size] + 1j * solution.array_r[x.size :]
 
-    def __exit__(self, *error: object) -> None:
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        failure: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
         """Free the solvers and the options."""
         from petsc4py import PETSc
 
         self._problem.inverse = None
-        for thing in (self._eps, self._shell, self._ksp, self._matrix, *self._work, *self._parts):
+        if failure is None:
+            self._eps.destroy()
+        else:
+            free_failed(self._eps, failure)
+        for thing in (self._shell, self._ksp, self._matrix, *self._work, *self._parts):
             thing.destroy()
         database = PETSc.Options()
         for name in self._given:
@@ -1015,7 +1031,11 @@ def _configured(
             msg = f"the eigensolver failed (PETSc error {petsc_code(error)})"
             raise SimulationError(msg) from error
         yield pep
-    finally:
+    except BaseException as failure:
+        free_failed(pep, failure)
+        raise
+    else:
         pep.destroy()
+    finally:
         for name in given:
             database.delValue(name)

@@ -86,12 +86,18 @@ class Canvas(QWidget):
                 self.grid.addWidget(part, row, column)
 
     def say(self, text: str = "") -> None:
-        """Say in place of the first drawing why there is none yet; nothing gives the hint back.
+        """Say in place of the drawing why there is none yet; nothing gives the hint back.
 
         That this machine cannot draw stays said.
         """
         if not self._refused:
             self.placeholder.setText(text or self._hint)
+
+    def cover(self, *, on: bool) -> None:
+        """Put the text of :meth:`say` in the place of the drawing, or take it away."""
+        if isinstance(self.plotter, QWidget):
+            self.placeholder.setVisible(on)
+            self.plotter.setVisible(not on)
 
     def _refuse(self, text: str) -> None:
         self._refused = True

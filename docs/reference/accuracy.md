@@ -116,7 +116,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 - *Weak:* a nearly incompressible solid in motion (`formulation: mixed` with inertia): when a support moves or the body heats, the
   pressure of the first steps is off by up to 19 % and the reaction force by up to 4 %. The validation and the run warn.
 - *Weak:* `pressure_direction: fixed` under a fluid, in a `buckling` step or in frequencies with `prestress: previous`, which was the
-  only one up to version 1.6.2: a thin pipe pressed from outside buckles, and its first frequency reaches zero, at three
+  only one up to version 1.6.3: a thin pipe pressed from outside buckles, and its first frequency reaches zero, at three
   quarters of the load found. The validation and the run warn. The default is now `follows_surface`, which gives the right one.
 - *Refused:* `follows_surface`, also as the default, with a pressure that varies, or on a surface with a free edge.
 - *Weak:* thin 3D parts: the critical load and the frequencies converge slowly with cells larger than the thickness (above).
@@ -189,7 +189,8 @@ At Ra 10³ the 0.09 % of the cube does not fall with the mesh: NGSolve gives the
 - *Refused or absent:* turbulence, gases that compress, free surfaces, moving walls that change the shape, swirl in axisymmetric models.
 - **The program does not know that a flow is turbulent.** It may return a steady solution that does not exist in reality. Compute the
   Reynolds number first.
-- *Weak:* a coarse mesh oscillates, or the run stops, at high Reynolds numbers; there is no stabilisation. Curved walls that let the fluid slip need
+- *Weak:* a coarse mesh oscillates, or the run stops, at high Reynolds numbers; there is no stabilisation. A note tells of a
+  velocity that is far off, [not of every one](../theory/laminar-flow.md#is-the-mesh-fine-enough). Curved walls that let the fluid slip need
   `mesh.geometric_order: 2`: with straight cells the velocity there was 4 to 12 % low.
 - *Weak:* large 3D models. The default solver is direct: the cube with 82 392 unknowns took 1.5 GB and 6 minutes. The
   [iterative solver](model-studies.md#iterative-solver-of-a-flow) takes less memory (273 666 unknowns in 1.7 GB and 45 minutes), for low and
@@ -317,6 +318,32 @@ ends 4 to 6 % too soon. No value was adjusted to the discharges.
 - *Refused or absent:* more than one physics on the side of Omphys, axisymmetric models, contacts, the mixed form of solids, sweeps.
 - *Not verified:* **with OpenFOAM, SU2 or any other fluid program.** Begin with a case whose answer you know.
 - *Weak:* an exchange once per window has an error of its own, of first order in the window.
+
+## Very small, very large, very weak, very strong
+
+The same models were solved from 1 nm to 1 km and with loads from 10⁻¹² to 10¹² of the normal one, in other units of length,
+mass, time, temperature, current and amount of substance: the answer must then be the same number. It is, within
+10⁻⁶ of the largest value of each kind, and with the direct solver most often within 10⁻¹³
+([test](https://github.com/janioanselmo/Omphys/blob/main/core/tests/integration/test_extreme_scales.py)).
+
+| Physics | Cases |
+| --- | --- |
+| Heat | a source and convection, a conductivity that follows the temperature, radiation, a transient with events, periodic sides, the iterative solver |
+| Electric | currents and electrostatics, with the forces |
+| Solid | linear and neo-Hookean |
+| Species, your own equation, tissue | a saturating reaction, a term in u², perfusion |
+| Flow | a cavity whose lid moves, without inertia |
+| Together | Joule heating (monolithic) and thermal expansion |
+
+The mesh came from a file there. What does have a limit:
+
+| What | Limit | What happens beyond it |
+| --- | --- | --- |
+| Shapes drawn in the model, 2D and 3D | Safe from about 10 µm; most shapes still work at 1 µm. The CAD kernel takes points 0.1 µm apart as one | The run stops and says so. For smaller parts, mesh the geometry elsewhere in a larger unit and give the [file with its unit](model-geometry.md): nanometres work. Intervals, in 1D, have no such limit |
+| Spheres | 300 km works, 1000 km does not | The run stops: Gmsh makes no cells. Use a file here too |
+| A small change over a large value | About 10⁻¹² of the large value. In a part at 300 K that warms by 10⁻¹⁰ K, the warming was off by 0.8 % and the heat flow by 4 %; with 10⁻⁷ K, by 10⁻⁵ and 5·10⁻⁵ | **Nothing tells you**: it is round-off. Count the temperature from the one around the part, when no property and no radiation depend on it |
+| Hyperelastic solids with tiny strains | Strains of 5·10⁻⁹ work, 5·10⁻¹⁰ do not | The run stops: Newton's method does not converge. Use `linear_elastic`, which has no such limit |
+| Transient flow with inertia, density times velocity below 10⁻⁹ kg/(m²·s) | At 3·10⁻⁹ the force was right to 10⁻⁹; at 3·10⁻¹² it was off by 10⁻⁴ | **Nothing tells you**: the inertia is neglected. Use `inertia: false`, which has no such limit, when the Reynolds number allows it |
 
 ## Two things that hold for every module
 

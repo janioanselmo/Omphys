@@ -945,7 +945,9 @@ def _guess(setup: PhysicsSetup) -> float:
             value = condition.parameters.value(name)
             if isinstance(value, Quantity):
                 found.append(value.si_value)
-            elif isinstance(value, Expression) and (folded := constant_value(value)) is not None:
+            elif not isinstance(value, Expression) or value.depends_on():
+                continue  # it varies, or reads a field or a variable of the model
+            elif (folded := constant_value(value)) is not None:
                 found.append(folded)
     if found:
         return sum(found) / len(found)

@@ -35,6 +35,45 @@ class FieldMeasures(Protocol):
     def strains(self) -> Mapping[str, float]:
         """Root mean square of the symmetric gradient of a vector field, by region."""
 
+    def coarse_cells(self, diffusivity: float, limit: float) -> CoarseCells | None:
+        r"""Cells where a velocity that should have no divergence has too much; ``None`` if none.
+
+        Those with :math:`h \, |\nabla \cdot \mathbf{u}| \sqrt{|\mathbf{u}| h / \nu} > c U`:
+        :math:`h` is the edge of a regular cell of the same volume, :math:`\nu` the
+        ``diffusivity`` (the kinematic viscosity, in m^2/s) and :math:`U` the root mean square of
+        the velocity; :math:`c` is the ``limit``. The divergence and the velocity are root mean
+        squares over the cell.
+        """
+
+    def crossing(self, boundary: str) -> tuple[float, float]:
+        """Flow of a velocity into the body and out of it through an outer boundary.
+
+        Both positive, in m^3/s (m^2/s in a plane model); zero for a name that is not on the
+        outer surface.
+        """
+
+
+@dataclass(frozen=True, slots=True)
+class CoarseCells:
+    """Cells too large for a flow without divergence (:meth:`FieldMeasures.coarse_cells`).
+
+    Parameters
+    ----------
+    share : float
+        Their part of the volume of the field, from 0 to 1.
+    region : str
+        The region with the largest volume of them.
+    place : tuple of float
+        Coordinates, in m, of the middle of one of them, the nearest to the centre of them all.
+    size : float
+        Their mean size, the edge of a regular cell of the same volume, in m.
+    """
+
+    share: float
+    region: str
+    place: tuple[float, ...]
+    size: float
+
 
 @dataclass(frozen=True, slots=True)
 class SolvedField:

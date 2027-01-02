@@ -17,12 +17,60 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 
-from omphys_gui.model.language import tr
-from omphys_runner import RunnerConfig, config_from_engine_file, run_command
+from omphys_gui.model.language import later, tr
+from omphys_runner import RunnerConfig, RunProgress, config_from_engine_file, run_command
 from omphys_runner.engine import MODES, default_mode
 from omphys_runner.engine_file import EngineFile
 
 _VERSION = re.compile(r"(\d+\.\d+(?:\.\d+)?(?:[.\-+]?[0-9A-Za-z.]+)?)")
+
+_PHASES = tuple(
+    (re.compile(pattern), text)
+    for pattern, text in (
+        (r"starting", later("starting")),
+        (r"validated (.+)", later("model checked: {0}")),
+        (r"meshing", later("making the mesh")),
+        (r"mesh: (\d+) cells, (\d+) vertices", later("mesh: {0} cells, {1} vertices")),
+        (r"sweep of (\d+) points", later("sweep of {0} points")),
+        (r"point (\S+) \(0 to (\d+)\)", later("point {0} (0 to {1})")),
+        (r"point (\S+) \(0 to (\d+)\): (\w+)", later("point {0} (0 to {1}): {2}")),
+        (r"(.+): step (\d+) of (\d+) \((\w+)\)", later("{0}: step {1} of {2} ({3})")),
+        (r"(.+): t = (\S+) of (\S+) s", later("{0}: t = {1} of {2} s")),
+        (r"finished", later("finished")),
+        (r"failed", later("failed")),
+    )
+)
+"""What the runner says that a run is doing, and its sentence to show."""
+
+_WORDS = {
+    "stationary": later("stationary"),
+    "transient": later("transient"),
+    "eigenfrequency": later("eigenfrequencies"),
+    "eigenvalue": later("eigenvalues"),
+    "buckling": later("buckling"),
+    "done": later("done"),
+    "skipped": later("skipped"),
+    "failed": later("failed"),
+}
+"""The last word of some: the type of a step, or how a point ended."""
+
+
+def progress_text(progress: RunProgress) -> str:
+    """Return the line of a run going on in the language in use.
+
+    The runner's own, :attr:`omphys_runner.RunProgress.text`, stays in English.
+    """
+    said = progress.phase
+    for pattern, text in _PHASES:
+        if match := pattern.fullmatch(progress.phase):
+            *names, last = match.groups() or ("",)
+            said = tr(text).format(*names, tr(_WORDS.get(last, last)))
+            break
+    if progress.residual is None or progress.iteration is None:
+        return said
+    return tr("{0}; iteration {1}, residual {2:.3g}").format(
+        said, progress.iteration, progress.residual
+    )
 
 
 @dataclass(frozen=True, slots=True)

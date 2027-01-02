@@ -85,6 +85,7 @@ from omphys.infrastructure.gmsh.common import (
     mesh_plan,
     model_tags,
     outer_boundary_names,
+    small_shapes_told,
     tag_interfaces,
 )
 from omphys.infrastructure.gmsh.csg import (
@@ -350,7 +351,8 @@ class GmshPrimitiveMesher:
             size = [sum(thickness for _, thickness in layers)]
 
         def build(gmsh: Any, generate: int) -> dict[str, Any]:
-            report = _build(gmsh, spec, size, origin, layers, model)
+            with small_shapes_told(math.inf if layers else min(size)):
+                report = _build(gmsh, spec, size, origin, layers, model)
             gmsh.model.mesh.generate(generate)
             return report
 

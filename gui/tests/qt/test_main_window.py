@@ -3,11 +3,20 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from PySide6.QtCore import QStandardPaths
 from PySide6.QtGui import QImage, QPainter
-from PySide6.QtWidgets import QStyledItemDelegate, QStyleOptionViewItem, QToolBar, QToolButton
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QToolBar,
+    QToolButton,
+)
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
+from omphys_gui.model.recent import Recent
+from omphys_gui.qt import main_window
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.panels import ProblemRow
 
@@ -247,3 +256,27 @@ def test_the_message_of_an_updated_model_can_be_closed(window: MainWindow) -> No
     assert ".bak" not in window.format_bar.message.text()  # it has no file
     window.format_bar.button.click()
     assert window.format_bar.isHidden()
+
+
+def test_a_new_model_is_saved_in_the_last_folder_or_in_documents(
+    window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    documents, last = tmp_path / "Documents", tmp_path / "last"
+    documents.mkdir()
+    last.mkdir()
+    monkeypatch.setattr(QStandardPaths, "writableLocation", lambda _where: str(documents))
+    monkeypatch.setattr(main_window, "_recent_files", lambda: ())
+    asked: list[str] = []
+
+    def ask(_parent: object, _title: str, start: str, _filter: str) -> tuple[str, str]:
+        asked.append(start)
+        return "", ""
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", ask)
+    window.set_document(ModelDocument())
+    window.save_as()
+    assert Path(asked[-1]).parent == documents
+    gone = Recent(tmp_path / "gone" / "a.yaml", "a")
+    monkeypatch.setattr(main_window, "_recent_files", lambda: (gone, Recent(last / "b.yaml", "b")))
+    window.save_as()
+    assert Path(asked[-1]).parent == last

@@ -9,6 +9,7 @@ colours in the light alone, a value moves by at most :data:`SHIFT` of the range
 shape to show and gets no light: its colours are exactly those of the bar.
 
 Where a displacement is nearly zero, the body is drawn as metal, and so is that end of the bar.
+What the metal reflects is never brighter than the bar shows it (:data:`GLINT`).
 """
 
 from __future__ import annotations
@@ -85,9 +86,10 @@ FLOOR_SIZE = 1.3
 SHADOW = 0.85
 """How dark the shadow is."""
 
-GLINT = 1.0
-"""The brightest light that the metal reflects when the camera goes around it: a flat face would
-turn white all at once."""
+GLINT = 0.5
+"""The brightest light that the metal reflects. With more, a flat face that reflects the boxes of
+light is white, a colour that the bar does not have: with this it stays between the two edges of
+the end of the bar, :data:`METAL_SEEN` and its shade."""
 
 FLOOR_ACTOR = "omphys-floor"
 METAL_ACTOR = "omphys-metal"
@@ -614,9 +616,7 @@ class Studio:
             )
         if self.plotter.renderer.actors.get(METAL_ACTOR) is not None:
             renderer = self.plotter.renderer
-            self.plotter.set_environment_texture(
-                _surroundings_texture(GLINT if self.arc else math.inf)
-            )
+            self.plotter.set_environment_texture(_surroundings_texture(GLINT))
             renderer.UseSphericalHarmonicsOff()
             renderer.SetEnvironmentUp(*eye.direction(0.0, 1.0, 0.0))
             renderer.SetEnvironmentRight(*eye.direction(1.0, 0.0, 0.0))

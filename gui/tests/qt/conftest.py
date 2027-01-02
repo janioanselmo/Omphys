@@ -13,7 +13,7 @@ from PySide6.QtCore import QSettings
 
 from omphys_gui.model.unit_table import System
 from omphys_gui.model.units import use_system
-from omphys_gui.qt import legend, recovery, tool_groups, unit_settings
+from omphys_gui.qt import legend, recovery, tool_groups, unit_settings, video
 from omphys_gui.qt.main_window import MainWindow
 
 
@@ -42,7 +42,7 @@ def _copies_in_a_folder_of_the_test(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 def _controls_of_their_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Start each test with the controls of the results as on a new computer."""
     file = str(tmp_path / "tool-settings.ini")
-    for module in (tool_groups, legend):
+    for module in (tool_groups, legend, video):
         monkeypatch.setattr(
             module, "QSettings", lambda: QSettings(file, QSettings.Format.IniFormat)
         )

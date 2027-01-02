@@ -79,6 +79,7 @@ NOT_SAID = (
     "a function on a mesh that is not related",
     "heat of the wave given to the temperature",
     "heat of the walls given to the temperature",
+    "the eigensolver was not freed either",  # a note in the traceback only
 )
 """Texts of the engine that no user reads in a run: mistakes of a module, and what the manifest
 says of a quantity."""

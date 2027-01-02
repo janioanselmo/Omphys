@@ -31,6 +31,12 @@
    53.7
   ]
  },
+ "scales": {
+  "main.1.solid.reaction_force": [
+   660441.6,
+   "N"
+  ]
+ },
  "numbers": {
   "field.main.1.heat.temperature [min]": [438.217446095, "K"],
   "field.main.1.heat.temperature [max]": [562.478363111, "K"],

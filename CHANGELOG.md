@@ -6,8 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.7.0] - 2027-01-02
+
+A window that is easier to start with, and results that are never wrong in silence. Model files of 1.6 open as they are.
+
+- **Easier:** three questions make a complete model; a right-click on a face adds what fits there; the conditions show on the
+  geometry; a click on a result reads its value; two runs side by side; pictures and animations ready for a presentation.
+- **More reliable:** a run says when a result is out of its model, when the mesh is too coarse for a flow and when a property
+  falls below its least value; a solve that did not solve the equations stops, and says when, where and what to do.
+- **Results that change**, all told under *Changed* and *Fixed*: linear buckling and natural frequencies under a `pressure`, which
+  now turns with the surface (`options: {pressure_direction: fixed}` gives the earlier numbers); the von Mises stress, by less
+  than 1 % in our examples but for sharp corners; heat and species carried by a flow with the heat of a current, of a wave or
+  of reactions. Models with no single solution are now refused, and so is an angle added to a number without a unit.
+
 ### Added
 
+- Accuracy page: what was verified from 1 nm to 1 km with loads from 1e-12 to 1e12, and the limits (#834).
+- A flow with inertia whose mesh is too coarse for it gets a note, with the share of the volume, the region, a place and what
+  to do; and one when fluid comes back in through an outlet, where the equations may have more than one solution
+  (ADR 0086, addendum, #826).
+- Every example is solved weekly and the numbers of its README are checked (`scripts/example_numbers.py`,
+  `benchmarks/example_numbers.yaml`, #817).
+- Release candidates (`2.0.0rc1`): built, signed and published as pre-releases, and offered to nobody; who has one is offered
+  the final version (#825). When it opens, it does not offer to remove the final version installed beside it; *Help → Remove
+  older versions...* still does.
 - A run warns when a property given by an expression falls below the least value it may have, such as a conductivity
   that becomes negative in the solution, where the equations may have another solution. The warning gives the
   property, the regions, the lowest value, where it is and, in a transient step, when. It is in the terminal, in
@@ -97,6 +119,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- GUI: the model tree says where each condition, source and material is (`hot + 2`) (#836).
+- GUI: a new model is saved in the last folder used, or in Documents; *Export...* keeps the last look and format (#836).
+- The READMEs of nine examples give the number of the run, beside the closed form or the published value where there is one.
+- The two solutions behind a step at Re 400 come from an outlet that cuts the eddies, not from the mesh: the page of the
+  theory of the flow said otherwise (#826).
+- The FreeCAD add-on follows the branch `stable`, the last final version, instead of `main` (#828).
+- A material value given at one temperature warns only when the field goes more than 10 K from it (#829).
 - Docs: the reference of the model file, one page of 35 000 words, is now an entry page with a table of every key and seven
   pages by subject: geometry, mesh, materials and values, physics and conditions, studies and solvers, couplings and
   co-simulation, results and checks. The old addresses lead to the new places (#819).
@@ -121,14 +150,14 @@ All notable changes to this project are documented here. The format follows
   sources alone act on a connected part of the domain, a piece left loose by a gap included. It has no single solution, and
   the run used to end with a meaningless value such as 1e14 K. The message names the region and what to give (ADR 0086).
 - **Behaviour change: linear buckling under a `pressure`** (ADR 0081, #754). In a `buckling` step of `linear_elastic` the
-  pressure now turns with the surface, as that of a fluid, unless the model says otherwise. Versions 1.1.0 to 1.6.2 kept its
+  pressure now turns with the surface, as that of a fluid, unless the model says otherwise. Versions 1.1.0 to 1.6.3 kept its
   direction, which is on the unsafe side for a wall under a fluid: a long thin pipe pressed from outside got 4 E'I/R³ instead
   of 3 E'I/R³, a third too much load. The validation and the run note it. A pressure on a surface with a free edge, or one
   that varies, now stops the buckling step with advice. To get the earlier factors: `options: {pressure_direction: fixed}`;
   for a force on a free end, `traction`.
 - **Behaviour change: natural frequencies under a `pressure`** (ADR 0081). In an `eigenfrequency` step with
   `prestress: previous` of `linear_elastic` the pressure now turns with the surface too, as in a `buckling` step. Versions up
-  to 1.6.2 kept its direction: the first frequency of a long thin pipe pressed from outside reached zero at 4 E'I/R³ instead
+  to 1.6.3 kept its direction: the first frequency of a long thin pipe pressed from outside reached zero at 4 E'I/R³ instead
   of 3 E'I/R³. The validation and the run note it. A pressure on a surface with a free edge, or one that varies, now stops the
   step with advice. To get the earlier frequencies: `options: {pressure_direction: fixed}`. Nothing changes without a
   `pressure`, without `prestress: previous` or for a hyperelastic solid.
@@ -156,6 +185,38 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The flow or the force reported on a boundary one element wide between two fixed ones, with elements of degree 1, had a part
+  of the reaction of its neighbours, without a word: 0.5 W/m where 1 W/m was prescribed. Since 0.1.0. The fields and the sum
+  over the boundaries were right and do not change (#841).
+- A physics on part of the regions, with a contact and a condition on an interface at its edge, no longer ends the run in a
+  ValueError (#841).
+- GUI: the window tells everything that a model lacks at once, also while it has no study: the values left empty in the
+  conditions were not told (#836).
+- GUI: opening another model no longer shows the shape, the state of the run or the saved files of the one before (#836).
+- GUI: a condition that accepts interfaces, such as a temperature, offers them in its list and takes them from a click on the
+  view (#836).
+- GUI: a preview of the geometry that takes too long is a warning, not an error of the model (#836).
+- GUI: the chosen answers of the three questions can be read in every style of Windows; the line of a run is in the language
+  of the window; the materials show °C; the last column of the table of an outline is no longer cut (#836).
+- GUI: the presentation look no longer turns a flat metal face white, and a deformed body stays over the colour bar (#836).
+- Parts of some micrometres: each side of a hole or a cylinder of 1 um is found alone (the `bottom` of a cylinder also took
+  its other faces, and the result was wrong), and a probe reads the cell that holds its point. A cavity that the CAD kernel
+  loses is now an error, and shapes too small for it, or too large for Gmsh, say what to do (#834).
+- Periodic sides work in meshes of nanometres; the energy density of weak electric fields in small parts is no longer 0;
+  events in steps shorter than 1e-12 s come at their time (#834).
+- An `external_temperature` that reads the temperature or a global variable no longer stops the run with a traceback (#834).
+- A run no longer ends in PETSc's own error (code 101) after a matrix that the direct solver finds singular: the next solve
+  starts with a new factorisation, an adaptive step is tried again, smaller, and a run that cannot go on says when, which
+  physics and what to do (ADR 0029, #831).
+- When a coupled group fails, the message says that only far weaker surroundings hold a region only if that physics is the one
+  whose solve failed; in a monolithic group, any of its physics (#831).
+- Updating from a release candidate to its release removes only the engine of a candidate: the engine of a final version that
+  the candidate was using stays. `Install-Omphys.ps1 -Uninstall -Version` of the engine in use now goes back to the newest
+  final engine that stays, instead of leaving none set (#832).
+- An eigenvalue, buckling or damped step whose solver fails always gives the error of that failure. Now and then, mostly under
+  MPI, a body without supports gave instead a raw PETSc error 58, from freeing the solver (ADR 0051, #830).
+- Updating: an uninstaller of the old version that stands still is given up after 1 minute instead of 10, and tried again at
+  the next start; one that never ran no longer holds the folder until Windows restarts (#825).
 - `formulation: mixed` with `dynamics: dynamic`: a stiff part held by a soft compressible one started the motion from a wrong
   shape, with no message. Off by 1.6 % of the motion where the stiff part had 10⁴ times the modulus, and by far more above
   that. It now starts as the displacement form does (ADR 0037, note of 2027-01-01, #824).
@@ -249,6 +310,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Tests
 
+- `scripts/random_solutions.py` writes random valid models whose solution is known, solves them with every solver and reduces
+  each wrong one to the fewest choices that show it; a short run with fixed seeds is an integration test (#837).
 - More of the physics is verified outside 2D: manufactured solutions for `bioheat` and the coupling `reactions` in 3D and
   `2d_axisymmetric`, for heat and a species carried by a solved flow in both, and for `heat_transfer` in 3D. With adaptive
   time steps, the errors of `bioheat`, its thermal damage and `reactions` follow the tolerance as the theory says. No result
@@ -2407,7 +2470,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.6.3...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/janioanselmo/Omphys/compare/v1.6.3...v1.7.0
 [1.6.3]: https://github.com/janioanselmo/Omphys/compare/v1.6.2...v1.6.3
 [1.6.2]: https://github.com/janioanselmo/Omphys/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/janioanselmo/Omphys/compare/v1.6.0...v1.6.1
