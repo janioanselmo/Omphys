@@ -121,3 +121,5 @@ def test_the_example_matches_the_shooting_solution(name: str, shared_dir: Path) 
         made = {q["name"]: q["value"] for q in entry["quantities"] if q["region"] is None}
         assert made["reaction_rate_1"] == pytest.approx(uptake, rel=1e-6)
         assert made["reaction_heat"] == pytest.approx(-DH * uptake, rel=1e-6)
+        # c_p has next to no residual at zero fields: relative to that one, it was 1.5e15
+        assert all(value <= entry["tolerance"] for value in entry["residuals"].values())

@@ -68,6 +68,7 @@ from omphys.infrastructure.fenicsx.coupled import (
     _Member,
     _pointwise,
     _row_scales,
+    reported_residuals,
 )
 from omphys.infrastructure.fenicsx.fields import (
     WITHOUT_CONTINUATION,
@@ -194,7 +195,7 @@ class FieldsBlock(_Block):
         iterations = self.newton.statistics.iterations - before
         statistics.iterations += iterations
         statistics.largest = max(statistics.largest, iterations)
-        statistics.residuals.update(self.test.residuals)
+        statistics.residuals.update(self.test.reported())
         statistics.changes.update(self.test.changes)
 
     def _run(self) -> None:
@@ -334,6 +335,7 @@ class _GroupTest:
         self._rtol = self._atol = 0.0
         self._zero: list[float] = []
         self._scales: list[float] = []
+        self._norms: list[float] = []  # of the last test
         self._judged_by_data = False
         self._attached = False
         self._steady = 0  # handle of the solver of the problem itself
@@ -454,6 +456,23 @@ class _GroupTest:
                 return False
         return True
 
+    def reported(self) -> dict[str, float]:
+        """Relative residuals of the last test, for the report (:func:`.reported_residuals`)."""
+        labels = [m.label for m in self.members]
+        shown = reported_residuals(
+            [self.residuals[label] for label in labels],
+            self._norms,
+            [
+                m.judged(scale, self._atol)[0]
+                for m, scale in zip(self.members, self._scales, strict=True)
+            ],
+            self._rtol,
+            lambda: [
+                m.judged(m.residual_norm(linearised=True), self._atol)[0] for m in self.members
+            ],
+        )
+        return dict(zip(labels, shown, strict=True))
+
     def _round_off(self, snes: Any, iteration: int, block: int, weight: Any) -> float:
         """Return the norm of a block's rows that is round-off of all their terms."""
         sizes = self._rows(snes, iteration, block, weight, True)[1]
@@ -495,6 +514,7 @@ class _GroupTest:
     def _judge(self, norms: Sequence[float], noise: Sequence[float]) -> None:
         """Set each residual relative to its scale, and whether all are small enough or noise."""
         self.solved = True
+        self._norms = list(norms)
         for member, scale, norm, least in zip(
             self.members, self._scales, norms, noise, strict=True
         ):

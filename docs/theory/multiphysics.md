@@ -189,6 +189,10 @@ The manifest gets a `coupling` entry per step and cluster: groups, strategy,
 tolerance, iteration limit, relaxation (and acceleration), number of solves (instants), total
 fixed-point iterations, the largest per solve, the last residuals and changes
 of each member, and the couplings' region quantities. `omphys run` prints it.
+The residual of a member is relative to the one at zero fields. Where that is
+next to nothing (a product whose reaction stops without reactant) and the
+equations were accepted at the round-off of their terms, the residual given is
+relative to what drives them instead, with the other fields as they are.
 
 ## Monolithic strategy (one Newton's method)
 

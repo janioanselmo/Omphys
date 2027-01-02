@@ -63,7 +63,8 @@ the tolerance (a row whose :math:`\|R_i(0)\|` is zero or not finite, such as
 that of a rate that divides by the temperature, is measured against its residual at the
 start or, if larger, that of its linearisation at the zero field:
 :func:`_data_scales`); a residual at the round-off of its own terms is accepted too
-(:func:`round_off_norms`), unless it is above :math:`\|R_i(0)\|` and the residual itself has no
+(:func:`round_off_norms`; the report then gives it relative to the data of its equations,
+:func:`reported_residuals`), unless it is above :math:`\|R_i(0)\|` and the residual itself has no
 such round-off (:func:`_refuse_unsolved`). A field that nothing drives, such as a potential
 whose electrodes went back to zero, would be compared with itself, and its change never falls: its
 solution is zero, which it is given (:meth:`_Member.rest_if_undriven`). With an iterative
@@ -346,7 +347,8 @@ class CouplingStatistics:
     largest : int
         Most sweeps (or Newton iterations) one coupled group needed at one instant.
     residuals : dict of str to float
-        Relative residual of each member at the last convergence test.
+        Relative residual of each member at the last convergence test
+        (:func:`reported_residuals`).
     changes : dict of str to float
         Relative change of each member's field at the last convergence test
         (segregated only).
@@ -1745,6 +1747,9 @@ class _Block:
                 norms = self.row_norms()
                 relative = [n / s for n, s in zip(norms, scales, strict=True)]
             self._refuse_unsolved(norms, data, atol)
+            relative = reported_residuals(
+                relative, norms, scales, rtol, lambda: self.row_norms(linearised=True)
+            )
         finally:
             self.newton.continuation = continuation
             self.newton.full_steps = False
@@ -1824,6 +1829,32 @@ def _data_scales(
     return [
         max(scale, value) if lacks and math.isfinite(value) else scale
         for scale, lacks, value in zip(scales, lacking, data(), strict=True)
+    ]
+
+
+def reported_residuals(
+    relative: Sequence[float],
+    norms: Sequence[float],
+    scales: Sequence[float],
+    tolerance: float,
+    data: Callable[[], Sequence[float]],
+) -> list[float]:
+    """Return the relative residuals to report of rows that have been accepted.
+
+    One above the ``tolerance`` was accepted at round-off: the residual at the zero field,
+    its scale, may be next to nothing, as that of a product of a reaction, whose rate is nil
+    where every field is zero. It is given relative to its ``data`` instead, if those are larger:
+    the norms of :func:`linearised_zero_norms`, with the other fields as they are. Only what is
+    reported changes, not what is accepted.
+    """
+    above = [value > tolerance for value in relative]
+    if not any(above):
+        return list(relative)
+    return [
+        norm / size if high and math.isfinite(size) and size > scale else value
+        for value, norm, scale, high, size in zip(
+            relative, norms, scales, above, data(), strict=True
+        )
     ]
 
 
@@ -3058,6 +3089,16 @@ def _iterate(
             scales = {m.label: scale for m, scale in zip(group, start, strict=True)}
             noise = {m.label: m.round_off() for m in group}
             measure()
+        done = agree and converged()
+        if done:
+            shown = reported_residuals(
+                [residuals[m.label] for m in group],
+                [norms[m.label] for m in group],
+                [m.judged(scales[m.label], floor)[0] for m in group],
+                settings.tolerance,
+                lambda: [m.judged(m.residual_norm(linearised=True), floor)[0] for m in group],
+            )
+            residuals = {m.label: value for m, value in zip(group, shown, strict=True)}
         statistics.iterations += 1
         statistics.residuals.update(residuals)
         statistics.changes.update(changes)
@@ -3067,7 +3108,7 @@ def _iterate(
             residual=max(residuals.values(), default=0.0),
             change=max(changes.values(), default=0.0),
         )
-        if agree and converged():
+        if done:
             statistics.largest = max(statistics.largest, sweep)
             _refuse_unsolved(group, norms, data, floor)
             _accept(group)

@@ -880,3 +880,15 @@ field that is zero, which would hide one that is wrong.
 
 Rejected: comparing the change with the largest value the field has had, which would accept a small field
 that is wrong.
+
+### Note (2027-01-02): the residual reported of a row accepted at round-off
+
+- **The problem.** A monolithic run with a product of a reaction converged and reported a last residual of
+  1.5e15 for it. The scale is the residual at zero fields, and there the rate is nil but for 3.4e-29,
+  which is not zero and so counted as data. The row had been accepted rightly, at the round-off of its
+  terms: 5e-14 left, where the reaction adds 0.018.
+- **The decision.** The residual of an accepted row that is above the tolerance is reported relative to its
+  data, the residual linearised at the solution with its own field at zero, if those are larger: 2.8e-12
+  here. What is accepted, the iterations and the results are those of before.
+
+Rejected: that scale in the test itself, which would change what is accepted.

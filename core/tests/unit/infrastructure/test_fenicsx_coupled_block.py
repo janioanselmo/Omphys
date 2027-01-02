@@ -23,6 +23,7 @@ from omphys.infrastructure.fenicsx.coupled import (
     _Block,
     _data_scales,
     _row_scales,
+    reported_residuals,
 )
 
 
@@ -139,12 +140,37 @@ def test_a_retry_that_cannot_improve_does_not_run_the_continuation() -> None:
 def test_a_row_at_the_round_off_of_its_terms_is_converged() -> None:
     """No solve lowers it; just above that, it is still an error."""
     states = [[3e-12, 1e-12], None]
-    block = _FakeBlock([1e-6, 1.0], [1.0, 1.0], states, noise=[4e-12, 0.0])
+    block = _FakeBlock([1e-6, 1.0], [1.0, 1.0], states, [1e-6, 1.0], noise=[4e-12, 0.0])
     block.solve(rtol=1e-8, atol=0.0, statistics=CouplingStatistics())
     assert block.newton.calls == [True]
     block = _FakeBlock([1e-6, 1.0], [1.0, 1.0], states, noise=[2e-12, 0.0])
     with pytest.raises(SimulationError, match="electric 3e-06"):
         block.solve(rtol=1e-8, atol=0.0, statistics=CouplingStatistics())
+
+
+def test_a_row_accepted_at_round_off_is_reported_relative_to_its_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A product of a reaction: nearly no residual at zero fields, and 0.018 at the others.
+
+    Its residual of 5e-14 was reported as 1.5e15, relative to 3.4e-29.
+    """
+    monkeypatch.setattr(_Block, "_refuse_unsolved", lambda *_: None)  # needs the matrix
+    states = [[5.2e-14, 1e-12]]
+    block = _FakeBlock([3.4e-29, 1.0], [5e-4, 1.0], states, [0.018, 7.0], noise=[9e-12, 0.0])
+    statistics = CouplingStatistics()
+    block.solve(rtol=1e-8, atol=0.0, statistics=statistics)
+    assert block.newton.calls == [True]
+    assert statistics.residuals["electric"] == pytest.approx(5.2e-14 / 0.018)
+    assert statistics.residuals["heat"] == pytest.approx(1e-12)  # below the tolerance: as it was
+
+
+def test_only_the_accepted_rows_above_the_tolerance_are_reported_anew() -> None:
+    kept = reported_residuals([1e-9], [1e-9], [1.0], 1e-8, lambda: pytest.fail("not needed"))
+    assert kept == [1e-9]
+    relative, norms, scales = [1e3, 1e3, 1e3], [1e-9] * 3, [1e-12] * 3
+    shown = reported_residuals(relative, norms, scales, 1e-8, lambda: [1e-3, 1e-15, NAN])
+    assert shown == [pytest.approx(1e-6), 1e3, 1e3]  # smaller data, or none: as it was
 
 
 def test_a_small_row_is_solved_without_an_absolute_tolerance() -> None:
