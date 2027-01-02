@@ -7,7 +7,7 @@ lookups themselves. dolfinx and ufl are imported inside the methods.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -1409,6 +1409,136 @@ class FenicsxContext:
         if not self.axisymmetric:
             return restricted
         return WeightedMeasure(restricted, 2 * math.pi * self.radius("+"))
+
+    def faces(self, boundary: Identifier, side: Identifier | None = None) -> Any:
+        """Return the faces of a boundary as ``(cell, local facet)``, one row each.
+
+        Each face has the cell that its values are taken from: the only one of an outer face,
+        or that of the region ``side`` on an interface between two regions of the physics
+        (ADR 0093). With ``side``, only the faces of the cells of that region. Each face is on
+        one process.
+        """
+        import numpy as np
+        from dolfinx import fem
+
+        topology = self.mesh.topology
+        tdim = topology.dim
+        topology.create_connectivity(tdim - 1, tdim)
+        topology.create_connectivity(tdim, tdim - 1)
+        tagged = self.facet_tags.find(self.facet_tag(boundary))
+        sides = self.model.geometry.boundary(boundary).sides
+        if sides is not None and set(sides) <= set(self.regions()):
+            kind = fem.IntegralType.interior_facet
+        else:
+            kind = fem.IntegralType.exterior_facet
+        found = np.array(
+            fem.compute_integration_domains(kind, topology, tagged), dtype=np.int32
+        ).reshape(-1, 2)
+        if side is None:
+            return found
+        return found[np.isin(found[:, 0], self.cell_tags.find(self.region_tag(side)))]
+
+    def ds_of(self, faces: Any) -> Any:
+        """Surface measure over some :meth:`faces`, read from the cell of each one.
+
+        Weighted by ``2 pi r`` on axisymmetric models.
+        """
+        import ufl
+
+        measure = ufl.Measure(
+            "ds",
+            domain=self.mesh,
+            subdomain_data=[(1, faces.reshape(-1))],
+            metadata=self.quadrature,
+        )
+        return self._weighted(measure(1))
+
+    def no_area(self) -> float:
+        """Area up to which faces have none: the round-off of those on the axis. Collective."""
+        import numpy as np
+        from mpi4py import MPI
+
+        if not self.axisymmetric:
+            return 0.0
+        size = float(np.abs(self.mesh.geometry.x).max(initial=0.0))
+        return 1e-12 * float(self.mesh.comm.allreduce(size, op=MPI.MAX)) ** 2
+
+    def area(self, boundaries: Iterable[Identifier], degree: int = 1) -> float:
+        """Area of some outer faces together, as the measure :meth:`ds` has it.
+
+        In :attr:`boundary_measure_unit`: m^2 in 3D and, with the revolution, on axisymmetric
+        models; m in plane 2D; a count of faces in 1D. Of the whole physics, also where the
+        field is broken along contacts. Collective.
+
+        Parameters
+        ----------
+        boundaries : iterable of Identifier
+            The faces.
+        degree : int, optional
+            Degree of the test functions of the form that the area is for. On curved cells the
+            quadrature is not exact, and the area is then integrated at the points of that
+            form, so that what is divided by it adds up again.
+        """
+        from dolfinx import default_scalar_type, fem
+        from mpi4py import MPI
+
+        simplex = self.mesh.topology.cell_name() in ("interval", "triangle", "tetrahedron")
+        straight = simplex and self.mesh.geometry.cmaps[0].degree == 1
+        one: Any = fem.Constant(self.mesh, default_scalar_type(1.0))
+        if not straight:
+            one = fem.Function(fem.functionspace(self.mesh, ("Lagrange", degree)))
+            one.x.array[:] = 1.0
+        local = fem.assemble_scalar(fem.form(one * self.ds(boundaries)))
+        return float(self.mesh.comm.allreduce(float(local), op=MPI.SUM))
+
+    def spread(
+        self,
+        totals: Sequence[ParameterValue],
+        boundaries: Sequence[Identifier],
+        what: str,
+        degree: int = 1,
+    ) -> list[Any]:
+        """Densities of totals spread evenly over some outer faces, as UFL, in SI units.
+
+        Each total (a power, a current, the components of a force) divided by the
+        :meth:`area` of the faces together, measured on this mesh, so that the integral of the
+        density over them is the total. The run's notes say the area. Collective.
+
+        Parameters
+        ----------
+        totals : sequence of Quantity or Expression
+            The totals; they may vary in time.
+        boundaries : sequence of Identifier
+            The faces that share them.
+        what : str
+            What is spread, for the note and the error (the type of the condition).
+        degree : int, optional
+            Degree of the test functions (see :meth:`area`).
+
+        Raises
+        ------
+        SimulationError
+            If the faces have no area, as those on the axis of revolution.
+        """
+        area = self.area(boundaries, degree)
+        names = ", ".join(map(str, boundaries))
+        if area <= self.no_area():
+            msg = (
+                f"physics {self.setup.label}: {what} on {names}: no area to spread it over; "
+                "a boundary on the axis of revolution has none"
+            )
+            raise SimulationError(msg)
+        unit = self.boundary_measure_unit
+        where = f"physics {self.setup.label}: {what} on {names}"
+        if unit == "m^2":
+            note = f"{where}: spread evenly over {area:.3g} m^2"
+        elif unit == "m":
+            note = f"{where}: spread evenly over {area:.3g} m; it is per metre of depth"
+        else:
+            note = f"{where}: spread evenly over {round(area)} point(s); it is per square metre"
+        if note not in self.notes:
+            self.notes.append(note)
+        return [self.value(total) / area for total in totals]
 
     def constant(self, value: Quantity) -> Any:
         """Return a dolfinx constant holding the SI value of a quantity."""

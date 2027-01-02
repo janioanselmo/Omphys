@@ -29,12 +29,12 @@ A model is a YAML file in five parts: geometry, mesh, materials, physics and
 studies. Physical values are text with a unit; Omphys converts them to SI.
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: steel_wall
 description: Stainless steel wall at 200 degC on one face, cooled by air at 20 degC on the other.
 ```
 
-`schema_version` is required and is `1` today. `name` names the model and,
+`schema_version` is required and is `2` today. `name` names the model and,
 by default, its results folder. `description` is free text.
 
 ```yaml

@@ -2,6 +2,7 @@
 
     uv run python scripts/translations.py                 # how much of each file is translated
     uv run python scripts/translations.py --missing heat  # the English texts it still lacks
+    uv run python scripts/translations.py --language es   # only of one language
     uv run python scripts/translations.py --outside       # texts of the interface out of tr()
 
 ``gui`` is the interface, ``core`` the model file, and the others are the installed modules. A
@@ -30,7 +31,8 @@ from pydantic_core._pydantic_core import list_all_errors
 
 ROOT = Path(__file__).resolve().parents[1]
 GUI = ROOT / "gui" / "src" / "omphys_gui"
-LANGUAGE = "pt_BR"
+LANGUAGES = tuple(sorted(f.stem for f in (GUI / "locales").glob("*.json") if "." not in f.stem))
+"""The languages to check: those of the interface. Each package must have them all."""
 MARKS = re.compile(r"\{[^{}]*\}|``[^`]+``|\$\w+|\w*_\w+")
 """What a translation must keep: places to fill in, names of the model file, symbols."""
 
@@ -129,7 +131,7 @@ def schema_texts() -> dict[str, frozenset[str]]:
     return found
 
 
-def translated(name: str, language: str = LANGUAGE) -> dict[str, str]:
+def translated(name: str, language: str) -> dict[str, str]:
     """Return the translations of ``gui``, ``core`` or a module."""
     from omphys.infrastructure.plugins.locales import read_texts
 
@@ -140,7 +142,7 @@ def translated(name: str, language: str = LANGUAGE) -> dict[str, str]:
     return read_texts(f"{package}:locales", language)
 
 
-def locale_file(name: str, language: str = LANGUAGE) -> Path:
+def locale_file(name: str, language: str) -> Path:
     """Return the file with the translations of ``gui``, ``core`` or a module."""
     if name == "gui":
         return GUI / "locales" / f"{language}.json"
@@ -150,11 +152,11 @@ def locale_file(name: str, language: str = LANGUAGE) -> Path:
     return ROOT / folder / "src" / package / "locales" / f"{language}.json"
 
 
-def orphans(name: str, texts: frozenset[str]) -> list[str]:
+def orphans(name: str, texts: frozenset[str], language: str) -> list[str]:
     """Return what to do about each translation whose English text is gone, with its line."""
-    file = locale_file(name)
+    file = locale_file(name, language)
     lines = file.read_text(encoding="utf-8").splitlines() if file.is_file() else []
-    there = translated(name)
+    there = translated(name, language)
     left = sorted(texts - there.keys())
     found = []
     for old in sorted(there.keys() - texts):
@@ -172,12 +174,12 @@ def orphans(name: str, texts: frozenset[str]) -> list[str]:
     return found
 
 
-def message_file(name: str, language: str = LANGUAGE) -> Path:
+def message_file(name: str, language: str) -> Path:
     """Return the file with the messages of the check, of ``core`` or a module."""
     return locale_file(name, language).with_suffix(".messages.json")
 
 
-def messages(name: str, language: str = LANGUAGE) -> dict[str, str]:
+def messages(name: str, language: str) -> dict[str, str]:
     """Return the sentences of the check that ``core`` or a module translates."""
     file = message_file(name, language)
     texts: dict[str, str] = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
@@ -189,14 +191,14 @@ def places(text: str) -> set[str]:
     return {place for _, place, *_ in Formatter().parse(text) if place is not None}
 
 
-def unsaid(name: str) -> list[str]:
+def unsaid(name: str, language: str) -> list[str]:
     """Return the sentences of the check that the program does not say any more, with the line.
 
     Each piece between two places of a sentence must stand in the code of the package, of the
     core, or of the libraries and the system whose errors the check passes on: in one text, or in
     some that join end to end, since the program puts many of its sentences together.
     """
-    sources = [ROOT / "core" / "src", message_file(name).parents[1]]
+    sources = [ROOT / "core" / "src", message_file(name, language).parents[1]]
     sources += [Path(str(find_spec(library).origin)).parent for library in ("yaml", "pint")]
     said = _Said(sources)
     library = [
@@ -204,9 +206,9 @@ def unsaid(name: str) -> list[str]:
         for error in list_all_errors()
     ]
     library += [re.compile(re.escape(os.strerror(number))) for number in errno.errorcode]
-    lines = message_file(name).read_text(encoding="utf-8").splitlines()
+    lines = message_file(name, language).read_text(encoding="utf-8").splitlines()
     found = []
-    for english in messages(name):
+    for english in messages(name, language):
         pieces = [text for text, *_ in Formatter().parse(english)]
         if any(each.fullmatch("0".join(pieces)) for each in library):
             continue
@@ -214,7 +216,7 @@ def unsaid(name: str) -> list[str]:
             if not said.has(piece) and piece.replace(" ", "_") not in said.texts:
                 key = f"{json.dumps(english, ensure_ascii=False)}:"
                 line = next(n for n, text in enumerate(lines, 1) if text.lstrip().startswith(key))
-                file = message_file(name).relative_to(ROOT).as_posix()
+                file = message_file(name, language).relative_to(ROOT).as_posix()
                 found.append(f"{file}:{line}: the program does not say {piece!r} any more")
     return found
 
@@ -273,6 +275,7 @@ def main() -> None:
     """Report how much is translated, or what is left."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])  # type: ignore[union-attr]
     parser.add_argument("--missing", metavar="NAME", help="list what gui, core or a module lacks")
+    parser.add_argument("--language", choices=LANGUAGES, help="only this one, and not all of them")
     parser.add_argument("--outside", action="store_true", help="list texts out of tr()")
     asked = parser.parse_args()
     if asked.outside:
@@ -282,17 +285,23 @@ def main() -> None:
                 print(f"    {text!r}")
         return
     said = {"gui": gui_texts(), **schema_texts()}
+    languages = (asked.language,) if asked.language else LANGUAGES
     if asked.missing:
         if asked.missing not in said:
             parser.error(f"no {asked.missing!r}: choose among {', '.join(said)}")
-        left = sorted(said[asked.missing] - translated(asked.missing).keys())
-        print(json.dumps(dict.fromkeys(left, ""), ensure_ascii=False, indent=2))
+        for language in languages:
+            left = sorted(said[asked.missing] - translated(asked.missing, language).keys())
+            if len(languages) > 1:
+                print(f"{language}:")
+            print(json.dumps(dict.fromkeys(left, ""), ensure_ascii=False, indent=2))
         return
-    for name, texts in said.items():
-        there = translated(name)
-        gone = len(there.keys() - texts)
-        note = f", {gone} orphans" if gone else ""
-        print(f"{name:14}{len(texts & there.keys()):5} of {len(texts)}{note}")
+    for language in languages:
+        print(f"{language}:")
+        for name, texts in said.items():
+            there = translated(name, language)
+            gone = len(there.keys() - texts)
+            note = f", {gone} orphans" if gone else ""
+            print(f"{name:14}{len(texts & there.keys()):5} of {len(texts)}{note}")
     print(f"{'out of tr()':14}{sum(map(len, outside_tr().values())):5} texts of the interface")
 
 

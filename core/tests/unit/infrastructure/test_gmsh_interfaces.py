@@ -25,7 +25,7 @@ from omphys.interfaces.cli import main
 from omphys.interfaces.cli.main import _mapping_lines, app
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: layered
 geometry:
   space: 3d

@@ -162,7 +162,7 @@ def _refusal(name: str) -> str:
     """Return why Omphys does not take a name for a parameter; empty when it does."""
     from omphys.interfaces.api import validate_text
 
-    report = validate_text(json.dumps({"schema_version": 1, PARAMETERS: {name: 1}}))
+    report = validate_text(json.dumps({"schema_version": 2, PARAMETERS: {name: 1}}))
     place = (PARAMETERS, name)
     return next(
         (in_language(p.message) for p in report.problems if tuple(p.location) == place), ""

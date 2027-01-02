@@ -26,6 +26,8 @@
   generated equals the sum over the boundaries of ``heat_flow`` plus
   ``enthalpy_flow`` to 1e-8 (the discrete balance is exact), and the plug-flow
   balance rho c_p Q (T_out - T_in) = P holds for the mixing-cup temperatures.
+- **Conductivity of the temperature or of the time**, without SUPG: two bars with a
+  known solution, at the rate of P1 elements (2) at the nodes.
 - A velocity that depends on time goes through Newton's method and gives the same
   solution; SUPG with it in a transient step is refused when asked for.
 
@@ -35,6 +37,7 @@ Each check holds under ``mpirun -n 2``.
 from __future__ import annotations
 
 import csv
+import itertools
 import math
 from collections.abc import Callable
 from pathlib import Path
@@ -711,6 +714,93 @@ def test_a_velocity_in_time_goes_through_newton_and_gives_the_same_solution(
     )
     assert max(values["layer_const"]) > 0.5
     assert difference < 1e-10
+
+
+def _nodal_error(
+    name: str, cells: int, text: str, exact: Callable[[float], float], write: Any
+) -> float:
+    """Run a bar of 1 m and return the largest error at its nodes, with the checks of the notes."""
+    text = text.replace(
+        "PROBES", ", ".join(f"p{i}: {{point: [{i / cells} m]}}" for i in range(cells + 1))
+    )
+    path = write(name, text)
+    report = run(path, path.parent / name)
+    assert report.ok, [str(p) for p in report.problems]
+    [note] = [n for n in _notes(report) if "Péclet" in n]
+    assert note.endswith("SUPG off"), note
+    values = _nodal_values(path.parent / name)
+    return max(abs(value - exact(i / cells)) for i, value in enumerate(values))
+
+
+def test_a_conductivity_of_the_temperature_without_supg(
+    write_model: Callable[[str, str], Path],
+) -> None:
+    """k = k_1 T / (1 K): the heat balance m T - k T' = m c, with m = rho c_p u, gives x(T).
+
+    x = k_1 / (m (1 K)) ((T - T_0) + c ln((T - c) / (T_0 - c))), here with c = 0.5 K.
+    """
+    start, c, slope = 1.0, 0.5, 2.0  # K, K, W/(m*K^2)
+
+    def place(t: float) -> float:
+        return slope / (RHO * CP) * (t - start + c * math.log((t - c) / (start - c)))
+
+    def exact(x: float) -> float:
+        low, high = start, 10.0
+        for _ in range(60):
+            middle = (low + high) / 2
+            low, high = (middle, high) if place(middle) < x else (low, middle)
+        return low
+
+    errors = []
+    for cells in (10, 20, 40):
+        text = BAR.format(
+            name="k_of_t",
+            max_size=f"{1 / cells} m",
+            k="K",
+            velocity="1 m/s",
+            supg=_stabilization("0"),
+            step="{type: stationary}",
+            probes="PROBES",
+        )
+        text = text.replace("K W/(m*K)", f'{{expression: "{slope}[W/(m*K)]*temperature/1[K]"}}')
+        text = text.replace("temperature: 0 K", f"temperature: {exact(1.0)!r} K")
+        errors.append(_nodal_error(f"k_of_t_{cells}", cells, text, exact, write_model))
+    rates = [math.log(a / b, 2) for a, b in itertools.pairwise(errors)]
+    print(f"heat advection with k(T), no SUPG: nodal errors {errors}, rates {rates}")
+    assert rates[-1] == pytest.approx(2, abs=0.15)
+    assert errors[-1] < 1e-3
+
+
+def test_a_conductivity_and_a_velocity_in_time_that_keep_the_profile(
+    write_model: Callable[[str, str], Path],
+) -> None:
+    """With k and u both proportional to 1 + t / (1 s), T = (1 K) e^(rho c_p u x / k) is steady.
+
+    SUPG is off by default, since the velocity depends on time.
+    """
+    ramp = "*(1 + t/1[s])"
+    errors = []
+    for cells in (10, 20, 40):
+        text = BAR.format(
+            name="k_of_time",
+            max_size=f"{1 / cells} m",
+            k="K",
+            velocity=f'{{expression: "1[m/s]{ramp}"}}',
+            supg="",
+            step="{type: transient, span: {end: 1 s, step: 0.25 s}}",
+            probes="PROBES",
+        )
+        text = text.replace("K W/(m*K)", f'{{expression: "3[W/(m*K)]{ramp}"}}')
+        text = text.replace("temperature: 0 K", f"temperature: {math.exp(2)!r} K")
+        start = '    initial: {temperature: {expression: "1[K]*exp(2*x/1[m])"}}\n    sources:'
+        text = text.replace("    sources:", start)
+        errors.append(
+            _nodal_error(f"k_of_time_{cells}", cells, text, lambda x: math.exp(2 * x), write_model)
+        )
+    rates = [math.log(a / b, 2) for a, b in itertools.pairwise(errors)]
+    print(f"heat advection with k(t) and u(t): nodal errors {errors}, rates {rates}")
+    assert rates[-1] == pytest.approx(2, abs=0.15)
+    assert errors[-1] < 1e-3
 
 
 def test_supg_with_a_velocity_in_time_is_refused_in_a_transient_step(

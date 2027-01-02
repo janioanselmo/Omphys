@@ -103,7 +103,7 @@ def test_a_model_recovered_during_the_check_leaves_the_check_alone(
     qtbot: QtBot,
     tmp_path: Path,
 ) -> None:
-    text = "schema_version: 1\nname: other\n"
+    text = "schema_version: 2\nname: other\n"
     lost = Copies(tmp_path / "unsaved")
     lost.keep(Snapshot("other", None, text, mark(""), time.time()))
     lost.close(keep=True)

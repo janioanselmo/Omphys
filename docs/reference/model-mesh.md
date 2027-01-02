@@ -33,8 +33,8 @@ than the cells, or a corner where the field has no limit. Run the next level and
 you need: if it changes too much, the mesh is not fine enough. [ADR 0075](../adr/0075-automatic-mesh-levels.md)
 has the errors measured on examples with a known solution.
 
-- **Bending and thin layers need elements of degree 2** (`discretization: {degree: 2}` in the physics). With
-  degree 1, which is what a solid has without it, the deflection of a slender beam was 11 % too small at `normal`, against
+- **Bending and thin layers need elements of degree 2**, the default of a solid
+  (`discretization: {degree: 2}` in the others). With degree 1 the deflection of a slender beam was 11 % too small at `normal`, against
   0.1 % with degree 2.
 - `level` replaces `max_size` and `min_size`: a file with both is refused. Without `level` the mesh
   is the same as before.

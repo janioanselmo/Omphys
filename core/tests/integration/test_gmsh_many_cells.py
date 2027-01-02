@@ -21,7 +21,7 @@ pytest.importorskip("dolfinx")  # first: the unit runners have gmsh without its 
 gmsh = pytest.importorskip("gmsh")
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: plate
 geometry:
   space: 2d

@@ -1,7 +1,7 @@
 # The cooled half of the wall in two_slabs: aluminium, with water on its right face.
 # It takes the heat flow of the joint from the other half and gives the temperature.
 # Start both halves together (see ../README.md); this one alone waits for the other.
-schema_version: 1
+schema_version: 2
 name: two_slabs_aluminium
 description: Aluminium half of a two-layer wall, co-simulated with the steel half.
 

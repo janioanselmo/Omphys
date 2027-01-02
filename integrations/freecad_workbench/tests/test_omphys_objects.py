@@ -647,3 +647,27 @@ def test_the_weak_form_writes_its_terms(fc: Any, tmp_path: Path) -> None:
     pytest.importorskip("omphys_pde")
     report = api.validate_text(dump_yaml(result.model), tmp_path, origin="weak")
     assert report.ok, [str(p) for p in report.problems]
+
+
+@pytest.mark.parametrize(
+    ("more", "warned"),
+    [
+        ("", True),
+        (", discretization: {quadrature_degree: 4}", True),
+        (", discretization: {degree: 1}", False),
+    ],
+)
+def test_a_solid_of_extra_yaml_without_a_degree_is_warned_of(
+    fc: Any, more: str, warned: bool
+) -> None:
+    extra = [f"physics: {{pad: {{type: solid_mechanics{more}}}}}"]
+    result = _bioheat(fc, solver=fc.solver(ExtraYaml=extra))
+    said = [text for text in result.warnings if "ExtraYaml: the solid pad" in text]
+    assert bool(said) is warned
+    assert all("has 2" in text and "it had 1" in text for text in said)
+
+
+def test_extra_yaml_that_says_its_own_version_is_not_warned_of(fc: Any) -> None:
+    extra = ["schema_version: 1", "physics: {pad: {type: solid_mechanics}}"]
+    result = _bioheat(fc, solver=fc.solver(ExtraYaml=extra))
+    assert not any("ExtraYaml: the solid" in text for text in result.warnings)

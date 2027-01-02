@@ -1,0 +1,7 @@
+# What programs and command lines written for 1.x do not find any more in the public names, and is
+# meant. scripts/public_api.py compares them with the names kept in api_<version>.json.
+#
+#   what     the break, as `public_api.py compare` prints it
+#   change   what to do, and who sees it
+#   source   pull requests, ADRs or the section of the changelog
+breaks: []

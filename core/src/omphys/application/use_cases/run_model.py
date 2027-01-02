@@ -180,7 +180,8 @@ def _field_entry(summary: FieldSummary) -> dict[str, Any]:
 def _boundary_entry(quantity: BoundaryQuantity) -> dict[str, Any]:
     """Manifest entry of a boundary quantity.
 
-    ``time`` (s) only for transient steps; ``from`` and ``to`` only on interfaces.
+    ``time`` (s) only for transient steps; ``from`` and ``to`` only on interfaces;
+    ``boundary`` is ``None`` for the boundaries of a user's integral together (ADR 0093).
     """
     entry: dict[str, Any] = {
         "study": quantity.study,
@@ -512,17 +513,24 @@ def range_left(warning: RangeWarning) -> str:
 
 
 def property_below(warning: PropertyWarning) -> str:
-    """Say where a property went below the least value it may have, and what to do."""
+    """Say where a property left the values it may have, and what to do."""
     lowest, bound = (f"{v:.6g} {warning.unit}".rstrip() for v in (warning.lowest, warning.bound))
     at = ", ".join(f"{name} = {value:.4g} m" for name, value in warning.point)
     if warning.time is not None:
         at += f" and t = {warning.time:.6g} s"
     since = ""
     if warning.since is not None and warning.since != warning.time:
-        since = f"; it is below since t = {warning.since:.6g} s"
+        since = (
+            f"; it is above since t = {warning.since:.6g} s"
+            if warning.above
+            else f"; it is below since t = {warning.since:.6g} s"
+        )
+    goes = "rises to" if warning.above else "falls to"
+    past = "above its greatest value" if warning.above else "below its least value"
+    places = "boundaries" if warning.condition else "regions"
     return (
-        f"{warning.physics}.{warning.property} falls to {lowest} in {warning.owner()} "
-        f"(regions {', '.join(warning.regions)}) at {at}, below its least value, "
+        f"{warning.physics}.{warning.property} {goes} {lowest} in {warning.owner()} "
+        f"({places} {', '.join(warning.regions)}) at {at}, {past}, "
         f"{bound}{since}; there the equations may have several solutions or none, and the result "
         "may not be the one sought; check the expression over the values that its fields take, "
         "and the initial values"
@@ -544,23 +552,38 @@ def warning_text(warning: RangeWarning | PropertyWarning) -> str:
 BELOW_MINIMUM = "below_minimum"
 """Manifest ``kind`` of a :class:`PropertyWarning`."""
 
+ABOVE_MAXIMUM = "above_maximum"
+"""The same of one above the greatest value."""
+
 RANGE_KEYS = {"extrapolated": "range_of_table", "outside_valid_for": "valid_for"}
 """Manifest key of the property's range, by kind of :class:`RangeWarning`."""
 
 
 def _property_entry(warning: PropertyWarning) -> dict[str, Any]:
-    """Manifest entry of a property below the least value it may have (ADR 0090)."""
+    """Manifest entry of a property past the least or the greatest value it may have (ADR 0090)."""
+    owner = next(
+        {key: name}
+        for key, name in (
+            ("condition", warning.condition),
+            ("source", warning.source),
+            ("material", warning.material),
+        )
+        if name or key == "material"
+    )
+    bound, reached = (
+        ("greatest_allowed", "highest") if warning.above else ("least_allowed", "lowest")
+    )
     return {
         "study": warning.study,
         "step": warning.step,
         "physics": warning.physics,
-        **({"source": warning.source} if warning.source else {"material": warning.material}),
+        **owner,
         "property": warning.property,
-        "regions": list(warning.regions),
+        "boundaries" if warning.condition else "regions": list(warning.regions),
         "unit": warning.unit,
-        "kind": BELOW_MINIMUM,
-        "least_allowed": warning.bound,
-        "lowest": warning.lowest,
+        "kind": ABOVE_MAXIMUM if warning.above else BELOW_MINIMUM,
+        bound: warning.bound,
+        reached: warning.lowest,
         "at_m": dict(warning.point),
         **({} if warning.time is None else {"time_s": warning.time, "since_s": warning.since}),
     }

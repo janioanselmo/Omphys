@@ -36,7 +36,7 @@ def _rename(document: MutableMapping[str, Any]) -> list[str]:
 
 
 DEMO = Migrator("demo", 1, "flux is heat_flux", _rename)
-MODEL = "schema_version: 1\nphysics:\n  a: {type: demo_heat, flux: 1}  # note\n"
+MODEL = "schema_version: 2\nphysics:\n  a: {type: demo_heat, flux: 1}  # note\n"
 
 
 def _manifest(name: str, version: int) -> ModuleManifest:
@@ -79,12 +79,12 @@ def _reader(*manifests: ModuleManifest, strict: bool = False) -> MigratingReader
 def test_a_module_migrates_its_blocks_and_records_its_version() -> None:
     document = _reader(_manifest("demo", 2)).parse(MODEL, "m.yaml")
     assert document.data == {
-        "schema_version": 1,
+        "schema_version": 2,
         "physics": {"a": {"type": "demo_heat", "heat_flux": 1}},
         "schemas": {"demo": 2},
     }
     assert [(r.scope, r.read, r.current) for r in document.migrations] == [
-        ("core", 1, 1),
+        ("core", 2, 2),
         ("demo", 1, 2),
     ]
     [warning] = migration_warnings(document)
@@ -99,7 +99,7 @@ def test_the_rewritten_text_has_the_module_version() -> None:
     schemas = EntryPointModuleSchemas(Modules(_manifest("demo", 2)))
     text = RuamelRewriter().rewrite(MODEL, SchemaMigrations(modules=schemas).upgrade)
     assert text == (
-        "schema_version: 1\nphysics:\n  a: {type: demo_heat, heat_flux: 1} # note\n"
+        "schema_version: 2\nphysics:\n  a: {type: demo_heat, heat_flux: 1} # note\n"
         "schemas:\n  demo: 2\n"
     )
     again = _reader(_manifest("demo", 2)).parse(text, "m.yaml")

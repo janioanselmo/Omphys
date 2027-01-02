@@ -1,5 +1,5 @@
 # Water heated in a pipe, carried by a velocity that is solved: see README.md
-schema_version: 1
+schema_version: 2
 name: heated_pipe
 geometry:
   space: 2d_axisymmetric

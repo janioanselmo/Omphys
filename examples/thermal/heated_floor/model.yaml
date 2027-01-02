@@ -1,6 +1,6 @@
 # A floor heated by warm water in pipes: is the floor evenly warm, and how much heat does it give?
 # Run it with:  omphys run examples/thermal/heated_floor/model.yaml
-schema_version: 1
+schema_version: 2
 name: heated_floor
 description: Section of a concrete floor with a pipe of warm water every 150 mm, tiles on top and insulation below.
 parameters:

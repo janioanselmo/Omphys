@@ -108,6 +108,8 @@ class ValidationResult:
         The values each swept parameter takes, in SI, ranges included.
     points : int, optional
         How many points a valid sweep has.
+    earlier : bool, optional
+        Whether the text is of an earlier version of the format.
     """
 
     findings: tuple[Finding, ...] = ()
@@ -116,6 +118,7 @@ class ValidationResult:
     sweep: str = ""
     axes: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     points: int = 0
+    earlier: bool = False
 
     @property
     def ok(self) -> bool:
@@ -189,6 +192,7 @@ def validate(
         sweep=sweep.describe() if sweep else "",
         axes=axes,
         points=sweep.size if sweep else 0,
+        earlier=any(each.migrated for each in report.migrations),
     )
 
 

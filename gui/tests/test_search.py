@@ -13,7 +13,7 @@ from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.search import Entry, everything, search
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: plate
 geometry: {space: 2d, regions: [a], boundaries: [hot, cold]}
 physics:
@@ -151,7 +151,7 @@ def test_what_is_already_there_says_so(catalog: Catalog) -> None:
     text = MODEL + "output: {boundary_series: true}\nverification: {}\n"
     entries = everything(catalog, ModelDocument(text).data)
     assert _named(entries, "Boundary series").refusal == "it is already in the model"
-    empty = everything(catalog, ModelDocument("schema_version: 1\nname: x\n").data)
+    empty = everything(catalog, ModelDocument("schema_version: 2\nname: x\n").data)
     assert (
         _named(empty, "Compare with an expected value").refusal == "needs a physics in the model"
     )

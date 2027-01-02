@@ -47,14 +47,14 @@ def test_side_of_a_cad_boundary_is_a_place() -> None:
 @pytest.mark.parametrize(
     ("old", "new", "place"),
     [
-        ("schema_version: 1", "schema_version: true", ("schema_version",)),
+        ("schema_version: 2", "schema_version: true", ("schema_version",)),
         ("output_every: 12", "output_every: true", ("output_every",)),
         ("reference: incropera", "reference: ''", ("thermal_conductivity", "reference")),
         ("regions: [slab]", "regions: [3x]", ("geometry", "regions", 0)),
         ("[hot_face, cold_face]", "[hot_face, 3x]", ("geometry", "boundaries", 1)),
         ("401 W/(m*K)", "[1, 2]", ("thermal_conductivity", "value")),
         ("size: [10 cm, 10 cm, 1 cm]", "null: 1", ("geometry", "source", "null")),
-        ("schema_version: 1", "null: 1\nschema_version: 1", ("null",)),
+        ("schema_version: 2", "null: 1\nschema_version: 2", ("null",)),
     ],
 )
 def test_wrong_value_is_refused_at_its_place(
@@ -87,7 +87,7 @@ def test_probe_on_the_corner_is_inside() -> None:
 
 
 SHAPES = """\
-schema_version: 1
+schema_version: 2
 name: plate
 geometry:
   space: 2d

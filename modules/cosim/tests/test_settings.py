@@ -24,7 +24,7 @@ from omphys_cosim.infrastructure.fenicsx.participant import (
 from omphys_cosim.manifest import MANIFEST
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: half
 geometry:
   space: 1d

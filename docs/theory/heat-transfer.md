@@ -83,6 +83,7 @@ essential condition on that boundary.
 | --- | --- | --- | --- |
 | `temperature` | Dirichlet | $T = T_D$ on $\Gamma_D$ | `temperature` (K) |
 | `heat_flux` | Neumann | $k \nabla T \cdot \mathbf{n} = q$ on $\Gamma_q$ | `heat_flux` (W/m²) |
+| `total_power` | Neumann | $q = P / A$, with $A$ the area of the boundaries given, together | `power` $P$ (W; W/m in plane 2D, W/m² in 1D) |
 | `convection` | Robin | $k \nabla T \cdot \mathbf{n} = h (T_\infty - T)$ on $\Gamma_h$ | `heat_transfer_coefficient` $h \ge 0$ (W/(m²·K)), `external_temperature` $T_\infty$ (K) |
 | `radiation` | Robin, nonlinear | $k \nabla T \cdot \mathbf{n} = \varepsilon \sigma (T_{amb}^4 - T^4)$ on $\Gamma_r$ | `emissivity` $0 \le \varepsilon \le 1$ (–), `ambient_temperature` $T_{amb}$ (K) |
 | (none) | natural | $k \nabla T \cdot \mathbf{n} = 0$ | – |
@@ -256,7 +257,10 @@ there. `streamline_stabilization` sets $s$ (0 to 2; 1 by default, as in
 `species_transport`). In a transient step the mass term gets the same test
 function; $\tau$ does not depend on the time step. A velocity that depends on
 time multiplies the unknown, so its terms go to Newton's method (one iteration);
-in a transient step SUPG is then off by default and refused if asked for. The run
+in a transient step SUPG is then off by default and refused if asked for. A
+conductivity given as an expression of the temperature, the time, a state or a global
+variable is taken only without SUPG (`streamline_stabilization: 0`), with a mesh fine
+enough for a cell Péclet number below 1; $\tau$ needs a reference value, which a table has. The run
 notes the largest cell Péclet number of the advection and whether SUPG is on.
 If the velocity or a material reads another field, the number is that of the solved
 fields at the end of the step, or, in an `eigenvalue` step, those of the steps before it.
@@ -1117,7 +1121,9 @@ Galerkin on a fine mesh, and Galerkin oscillates at Pe = 200 on the coarse mesh.
 channel with a Poiseuille profile (plane and pipe, P1 and P2), a uniform source,
 a fixed inlet temperature and a free outlet closes the energy balance
 `heat_flow` + `enthalpy_flow` = generated heat to 1e-8 (to round-off). A velocity
-in time through Newton's method equals the linear path to 1e-10. A Crank-Nicolson
+in time through Newton's method equals the linear path to 1e-10. Without SUPG, a bar with
+$k \propto T$, whose solution is known as $x(T)$, and one with $k$ and $u$ growing alike in
+time give nodal rates of 2.00 (P1). A Crank-Nicolson
 step with the SUPG mass keeps the rates in space (P1 1.99 and 2.02, P2 2.99 and
 3.04, plane and axisymmetric). Against a rule of degree 30 for the SUPG terms, their
 common quadrature degree changes the solution by less than 1e-3 of its

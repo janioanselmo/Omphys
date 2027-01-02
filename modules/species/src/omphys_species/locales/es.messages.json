@@ -1,0 +1,23 @@
+{
+  "concentration": "concentración",
+  "molar flow": "flujo molar",
+  "{0} amount": "cantidad de {0}",
+  "{0} total amount": "cantidad total de {0}",
+  "advection reads {0} along {1:names} only: {2} not given, taken as zero; give {3}: {{expression: {4}}}, or 0 m/s if that is meant": "la advección lee {0} a lo largo de {1} solamente: {2} no se dio y se toma como cero; dé {3}: {{expression: {4}}}, o 0 m/s si eso es lo que quiere",
+  "advection reads {0} along {1:names} only: {2:names} not given, taken as zero; give {3}: {{expression: {4}}}, {5}: {{expression: {6}}}, or 0 m/s if that is meant": "la advección lee {0} a lo largo de {1} solamente: {2} no se dieron y se toman como cero; dé {3}: {{expression: {4}}}, {5}: {{expression: {6}}}, o 0 m/s si eso es lo que quiere",
+  "a concentration or a mass transfer": "una concentración o una transferencia de masa",
+  "boundary condition {0} is not supported by the FEniCSx species transport formulation": "la formulación FEniCSx de transporte de especies no admite la condición de contorno {0}",
+  "the diffusivity depends on the concentration here": "la difusividad depende de la concentración aquí",
+  "source {0}: Arrhenius' law needs {1:names}": "fuente {0}: la ley de Arrhenius necesita {1}",
+  "source {0} is not a nonlinear reaction": "la fuente {0} no es una reacción no lineal",
+  "advection, largest cell Péclet number {0} (|u| h / 2D)": "advección, mayor número de Péclet de celda {0} (|u| h / 2D)",
+  "where it is above 1 the decay rates may be far off, and modes may oscillate that should not": "donde es mayor que 1 las tasas de decaimiento pueden estar muy lejos de lo correcto, y pueden oscilar modos que no deberían",
+  "refine the mesh until the rates stop changing (ADR 0051)": "refine la malla hasta que las tasas dejen de cambiar (ADR 0051)",
+  "a uniform concentration is kept only to the discretisation error": "una concentración uniforme solo se conserva hasta el error de discretización",
+  "SUPG on (streamline_stabilization {0})": "SUPG activado (streamline_stabilization {0})",
+  "SUPG off": "SUPG desactivado",
+  "SUPG off: {0:said}": "SUPG desactivado: {0}",
+  "SUPG on (streamline_stabilization {0}): {1:said}": "SUPG activado (streamline_stabilization {0}): {1}",
+  "boundary condition concentration: the value may not read {0}, a global variable": "condición de contorno concentration: el valor no puede leer {0}, una variable global",
+  "boundary condition concentration: the value may not read {0}, a state variable": "condición de contorno concentration: el valor no puede leer {0}, una variable de estado"
+}

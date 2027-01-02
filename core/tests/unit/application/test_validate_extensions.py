@@ -100,7 +100,7 @@ def doc(bc: dict[str, Any], discretization: dict[str, Any] | None = None) -> dic
     if discretization is not None:
         physics["discretization"] = discretization
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "m",
         "geometry": {"space": "2d", "regions": ["r"], "boundaries": ["wall"]},
         "physics": {"p": physics},

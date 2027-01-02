@@ -19,7 +19,7 @@ A WR-90 guide (22.86 mm x 10.16 mm) with a block of 6 mm of a material with loss
 wave comes in at `inlet`, 15 mm before the block, and goes out at `outlet`, 20 mm after it:
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: load
 geometry:
   space: 3d
@@ -197,7 +197,7 @@ The coupling `electromagnetic_heating` of `omphys-multiphysics` gives the losses
 The wave is solved first, then the heat. Here the walls are of copper, and those of the block are cooled:
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: heated_load
 geometry:
   space: 3d

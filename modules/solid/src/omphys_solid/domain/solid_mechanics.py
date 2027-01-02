@@ -52,8 +52,8 @@ Natural frequencies and mode shapes come from ``eigenfrequency`` steps (ADR 0028
 mass of the density, which the material then needs.
 
 A model chooses Lagrange elements of degree 1 or 2 for the displacement
-(``discretization: {degree: 2}``, ADR 0017); each is verified by MMS. P1
-elements are stiff in bending (shear locking): use P2 for beams and plates.
+(``discretization: {degree: 1}``, ADR 0017); each is verified by MMS. P2 is the
+default (ADR 0091): P1 elements are stiff in bending (shear locking).
 
 Both interfaces are quasi-static (no inertia, ADR 0018): in a transient step
 the displacement is the stationary solution at each instant, with that
@@ -174,7 +174,9 @@ def _spec(name: str, unit: str, description: str, **kw: object) -> ParameterSpec
     return ParameterSpec(Identifier(name), unit, description=description, **kw)  # type: ignore[arg-type]
 
 
-def _vector(prefix: str, unit: str, what: str) -> tuple[ParameterSpec, ...]:
+def _vector(
+    prefix: str, unit: str, what: str, varies_in: frozenset[Dependence] = SPACE_TIME
+) -> tuple[ParameterSpec, ...]:
     """Return the optional components ``<prefix>_x``, ``_y``, ``_z`` and ``_r`` of a vector."""
     return tuple(
         _spec(
@@ -182,7 +184,7 @@ def _vector(prefix: str, unit: str, what: str) -> tuple[ParameterSpec, ...]:
             unit,
             f"{what}, {axis} component.",
             required=False,
-            varies_in=SPACE_TIME,
+            varies_in=varies_in,
         )
         for axis in AXES
     )
@@ -223,6 +225,27 @@ BOUNDARY_CONDITIONS = (
         with_essential=True,
         synonyms=("force", "load", "shear"),
         symbol="force",
+    ),
+    BoundaryConditionType(
+        Identifier("total_force"),
+        BoundaryConditionKind.NEUMANN,
+        _vector(
+            "force",
+            "N",
+            "Total force on the body, per metre of depth in plane 2D",
+            frozenset({Dependence.TIME}),
+        ),
+        description=(
+            "Total force, spread evenly over the boundaries given: the traction is the force "
+            "divided by their area together, measured on the mesh before it deforms, and it "
+            "keeps its direction. Components left out are zero. Instead of traction; like it, it "
+            "may share a boundary with a prescribed_displacement. force_r is the outward push "
+            "added up around the axis, not a net force."
+        ),
+        with_essential=True,
+        synonyms=("load", "newtons"),
+        symbol="force",
+        total_of=Identifier("traction"),
     ),
     BoundaryConditionType(
         Identifier("pressure"),
@@ -325,6 +348,7 @@ MATERIAL_PROPERTIES = (
 VECTOR_PREFIXES = {
     "prescribed_displacement": "displacement",
     "traction": "traction",
+    "total_force": "force",
     "body_force": "force_density",
     "gravity": "acceleration",
 }
@@ -336,7 +360,7 @@ def solid_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
 
     Refuses a 1D model, plane stress outside plane 2D, a vector component the
     space does not have (``traction_z`` in 2D, ``displacement_x`` when
-    axisymmetric) and a ``prescribed_displacement`` without any component.
+    axisymmetric) and a ``prescribed_displacement`` or a ``total_force`` without any component.
     """
     if space is Space.LINE:
         yield Finding("solid mechanics needs a 2d, 2d_axisymmetric or 3d model, not 1d")
@@ -366,18 +390,18 @@ def solid_rules(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
                         f"model are {', '.join(axes)}",
                         (where, index, name),
                     )
-            if str(item.type) == "prescribed_displacement" and not any(
+            if str(item.type) in ("prescribed_displacement", "total_force") and not any(
                 name.removeprefix(f"{prefix}_") in axes for name in given
             ):
                 yield Finding(
-                    "prescribed_displacement gives no component; give some of "
+                    f"{item.type} gives no component; give some of "
                     + ", ".join(f"{prefix}_{a}" for a in axes),
                     (where, index),
                 )
     yield from _absorbed_loads(setup.boundary_conditions, axes)
 
 
-LOADS = frozenset({"traction", "pressure"})
+LOADS = frozenset({"traction", "total_force", "pressure"})
 """Boundary loads that act only on the free components of their boundary."""
 
 
@@ -386,7 +410,7 @@ def _absorbed_loads(
 ) -> Iterator[Finding]:
     """Warn of a load on a boundary whose every component is prescribed.
 
-    A ``traction`` or ``pressure`` next to ``fixed`` (or a
+    A ``traction``, ``total_force`` or ``pressure`` next to ``fixed`` (or a
     ``prescribed_displacement`` giving every component) on the same boundary
     is accepted, but the whole load goes into the reaction and moves nothing:
     most likely a mistake in the model (author's decision of 2026-12-13).
@@ -1049,6 +1073,7 @@ SOLID_MECHANICS = PhysicsInterface(
     source_types=SOURCES,
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
+    preferred_degree=2,
     quasi_static=True,
     rules=(solid_rules, mixed_rules, elastic_interface_rules, pressure_direction_rules),
     step_rules=(mixed_buckling_rule,),
@@ -1082,6 +1107,7 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     source_types=SOURCES,
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
+    preferred_degree=2,
     quasi_static=True,
     rules=(solid_rules, elastic_interface_rules, pressure_direction_rules),
     static_rules=(support_rules,),

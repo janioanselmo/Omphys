@@ -93,7 +93,9 @@ def _row_sizes(matrix: Any) -> Any:
     """Return the magnitude of the diagonal of this process' rows; of the largest entry if zero."""
     import numpy as np
 
-    size = np.abs(matrix.getDiagonal().getArray(readonly=True))
+    diagonal = matrix.getDiagonal()
+    size = np.abs(diagonal.getArray(readonly=True))
+    diagonal.destroy()
     low = matrix.getOwnershipRange()[0]
     for row in np.flatnonzero(size == 0.0):
         size[row] = np.abs(matrix.getRow(low + int(row))[1]).max(initial=0.0) or 1.0
@@ -195,6 +197,16 @@ class NonsymmetricSolver:
         self._seen: tuple[int, int] | None = None
         self._inner: Any = None
         self._used = 0  # of the preconditioners; it stays at the one that worked
+
+    def destroy(self, _: Any = None) -> None:
+        """Free what this holds of PETSc (collective); called by PETSc when it frees the solver.
+
+        As :meth:`.saddle.SaddleSolver.destroy`.
+        """
+        for item in (self._inner, self._matrix, self._factors):
+            if item is not None:
+                item.destroy()
+        self._inner = self._matrix = self._factors = self._seen = None
 
     def solve(self, solver: Any, b: Any, x: Any) -> None:
         """Solve ``A x = b``; called by PETSc."""

@@ -82,7 +82,8 @@ number of processes; verification (rule 6).
    tables in the own field: any expression works for them, in the bilinear form when
    it reads only space and other physics' fields, in the residual otherwise. The
    reference conductivity of the heat physics' streamline stabilisation refuses an
-   expression in the residual (it needs a value at Newton's start). Other properties
+   expression in the residual (it needs a value at Newton's start); without the
+   stabilisation such a conductivity is taken. Other properties
    (densities, capacities, elastic moduli, perfusion, ...) take expressions in space;
    a formulation that wants more uses the same helpers.
 7. **`norm` at zero.** `norm(v)` is translated as `sqrt(v·v)` where `v ≠ 0` and 0

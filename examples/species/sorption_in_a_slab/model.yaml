@@ -2,7 +2,7 @@
 # capacity, source immobile_exchange, ADR 0061), then the slab at equilibrium.
 # Run it with:  omphys run examples/species/sorption_in_a_slab/model.yaml
 # Expected (README.md): 50 % of the final amount after 1000 s; 4.98406e-3 mol/m^2 at the end.
-schema_version: 1
+schema_version: 2
 name: sorption_in_a_slab
 description: Uptake of a sorbing species by a slab 1 mm deep, exposed on one face.
 

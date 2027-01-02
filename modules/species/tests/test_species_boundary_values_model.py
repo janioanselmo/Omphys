@@ -135,6 +135,33 @@ def test_what_is_refused(
     assert any(expected in p for p in problems), problems
 
 
+GLOBAL = "global_variables: {held: {unit: mol/m^3, initial: 1 mol/m^3}}"
+STATE = (
+    "state_variables: {{held: {{physics: {}, unit: mol/m^3, initial: 1 mol/m^3, "
+    "rate: '0[mol/m^3/s]'}}}}"
+)
+
+
+@pytest.mark.parametrize(
+    ("declared", "what"),
+    [
+        (GLOBAL, "a global variable"),
+        (STATE.format("species"), "a state variable"),
+        (STATE.format("heat"), "a state variable"),
+    ],
+    ids=["global", "own state", "state of another"],
+)
+def test_a_fixed_value_that_reads_a_variable_of_the_model_is_refused(
+    tmp_path: Path, declared: str, what: str
+) -> None:
+    """The solver does not give it to an essential condition; a flux may read it."""
+    more = (("studies:", declared + "\nstudies:"), ("{type: stationary}", TRANSIENT))
+    [problem] = _problems(tmp_path, *more, ("FIXED", "2*held"))
+    assert f"concentration: the value may not read held, {what}; it may vary in space" in problem
+    assert "boundary_conditions[0].concentration" in problem
+    assert _problems(tmp_path, *more, ("FLUX", "-1e-3[m/s]*held")) == []
+
+
 PARTS = "two different parts of the regions"
 OUTSIDE = "reads temperature in metal, but temperature is solved by physics heat only in cover"
 

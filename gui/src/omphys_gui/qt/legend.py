@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from html import escape
 
 from PySide6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QPointF, QSettings, Qt, Signal
@@ -13,6 +13,7 @@ from omphys_gui.model.conditions import Shown
 from omphys_gui.model.symbols import SYMBOLS, family
 from omphys_gui.qt.panels import paint_of
 from omphys_gui.view3d.paint import Paint
+from omphys_gui.view3d.scene import UNNAMED_COLOR, material_order
 
 SHOW_KEY = "view/conditions"
 """Key of the choice to see the conditions on the geometry (on by default)."""
@@ -109,6 +110,72 @@ class Legend(QWidget):
         self.words.setToolTip("\n".join(every))
         self.words.setAccessibleName("; ".join(every))
         self.words.setVisible(self.box.isChecked())
+
+
+class MaterialsLegend(QLabel):
+    """What material each colour of the geometry is, and the regions that have none."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._materials: Mapping[str, str] = {}
+        self._without: tuple[str, ...] = ()
+        self.setTextFormat(Qt.TextFormat.RichText)
+        self.setWordWrap(True)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.setVisible(False)
+
+    def show_materials(self, materials: Mapping[str, str], regions: Sequence[str]) -> None:
+        """Say what each region is made of.
+
+        Parameters
+        ----------
+        materials : Mapping
+            The name of the material of each region that has one.
+        regions : sequence of str
+            Every region.
+        """
+        self._materials = dict(materials)
+        self._without = tuple(region for region in regions if region not in materials)
+        self._write()
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt's name)
+        """Draw the colours of a new palette."""
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.PaletteChange and hasattr(self, "_without"):
+            self._write()
+
+    def _write(self) -> None:
+        paint = paint_of(self.palette())
+        rows = [
+            (
+                paint.names[place % len(paint.names)],
+                name,
+                [region for region, of in self._materials.items() if of == name],
+            )
+            for name, place in material_order(self._materials).items()
+        ]
+        if self._without:
+            rows.append((UNNAMED_COLOR, self.tr("no material"), list(self._without)))
+        every = [f"{name}: {', '.join(regions)}" for _, name, regions in rows]
+        self.setText(
+            " &nbsp; ".join(
+                f"{_image(_swatch(colour))}&nbsp;{escape(text).replace(' ', '&nbsp;')}"
+                for (colour, _, _), text in zip(rows, every, strict=True)
+            )
+        )
+        self.setToolTip("\n".join(every))
+        self.setAccessibleName("; ".join(every))
+
+
+def _swatch(colour: str) -> QPixmap:
+    """Draw a square of a colour."""
+    side = _SIDE * _SHARP
+    picture = QPixmap(side, side)
+    picture.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(picture)
+    painter.fillRect(side // 6, side // 6, side * 2 // 3, side * 2 // 3, QColor(colour))
+    painter.end()
+    return picture
 
 
 def _image(picture: QPixmap) -> str:

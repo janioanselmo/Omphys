@@ -240,7 +240,7 @@ def test_nothing_is_written_where_the_file_says(tmp_path: Path) -> None:
 def _model(source: Any, **geometry: Any) -> dict[str, Any]:
     block = {"space": "3d", "regions": ["plate"], "boundaries": ["heated", "cooled"], **geometry}
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "part",
         "geometry": {**block, "source": source},
         "materials": {

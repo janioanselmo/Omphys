@@ -195,6 +195,43 @@ def test_field_variable_time_order() -> None:
             FieldVariable(i("u"), "m", time_order=wrong)  # type: ignore[arg-type]
 
 
+def test_a_total_and_its_density_do_not_share_a_boundary() -> None:
+    def kind(name: str, unit: str, of: str | None = None) -> BoundaryConditionType:
+        return BoundaryConditionType(
+            i(name),
+            BoundaryConditionKind.NEUMANN,
+            (spec("value", unit),),
+            total_of=None if of is None else i(of),
+        )
+
+    def physics(*types: BoundaryConditionType) -> PhysicsInterface:
+        return PhysicsInterface(
+            name=i("toy"),
+            variables=(FieldVariable(i("temperature"), "K"),),
+            boundary_condition_types=types,
+        )
+
+    def given(name: str, unit: str, *boundaries: str) -> BoundaryCondition:
+        names = tuple(i(b) for b in boundaries)
+        return BoundaryCondition(i(name), names, Parameters.of({"value": q(f"1 {unit}")}))
+
+    toy = physics(kind("flux", "W/m**2"), kind("power", "W", "flux"))
+    PhysicsSetup(
+        i("toy"),
+        toy,
+        boundary_conditions=(given("flux", "W/m**2", "a"), given("power", "W", "b", "c")),
+    )
+    with pytest.raises(InvariantViolationError, match="boundary b has power and also flux; give"):
+        PhysicsSetup(
+            i("toy"),
+            toy,
+            boundary_conditions=(given("flux", "W/m**2", "a", "b"), given("power", "W", "b")),
+        )
+    for of in ("nothing", "power"):
+        with pytest.raises(InvariantViolationError, match=f"power is the total of {of}, which"):
+            physics(kind("power", "W", of))
+
+
 def test_boundary_condition_kind() -> None:
     assert BoundaryConditionKind.DIRICHLET.is_essential
     assert not BoundaryConditionKind.NEUMANN.is_essential

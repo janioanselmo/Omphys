@@ -2,7 +2,7 @@
 # Run it with:  omphys run examples/thermal/oscillating_wall/model.yaml
 # The temperature of the wall oscillates +/- 10 K every 10 minutes. The block starts with the
 # temperature of the periodic regime, which has an exact solution (README.md).
-schema_version: 1
+schema_version: 2
 name: oscillating_wall
 description: Steel block, 30 cm by 30 cm, with a wall whose temperature oscillates; the mesh is refined under it.
 

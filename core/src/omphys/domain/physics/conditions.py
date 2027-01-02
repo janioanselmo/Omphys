@@ -120,6 +120,9 @@ class BoundaryConditionType:
         and ``velocity`` point along the vector of the parameters that end in ``_x``, ``_y``,
         ``_z`` and ``_r``; ``pressure``, and a ``velocity`` given by one parameter without an
         axis, point into the body where the value is positive.
+    total_of : Identifier or None, optional
+        For a condition that gives a total over its boundaries together (a force in N), the type
+        that gives the same per unit area (a traction in Pa). The two may not share a boundary.
 
     Raises
     ------
@@ -138,6 +141,7 @@ class BoundaryConditionType:
     title: str = ""
     synonyms: tuple[str, ...] = ()
     symbol: str = ""
+    total_of: Identifier | None = None
 
     def __post_init__(self) -> None:
         """Validate the invariants."""

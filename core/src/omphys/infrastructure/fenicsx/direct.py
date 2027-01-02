@@ -304,6 +304,11 @@ class _Retry:
         self._compared = False  # with many delayed pivots, scaled and as given
         self._blocks: list[_Retry] = []  # of a field split, in order
 
+    def __del__(self) -> None:
+        """Free the scaled copies with the solver, as dolfinx does with what its problems hold."""
+        if self._scaled is not None:
+            self._scaled.release()
+
     def __call__(self, solver: Any, b: Any, x: Any) -> None:
         pc = solver.getPC()
         if pc.getType() == "fieldsplit":

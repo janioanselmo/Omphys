@@ -34,7 +34,8 @@ whose components are named after the coordinates of the model's space
 expression in space and time or read another physics' field, never the temperature;
 the velocity of a flow is read by component, ``{expression: velocity_x}`` (ADR 0063).
 It is stabilised by the streamline-upwind Petrov-Galerkin method (SUPG), on by
-default (``streamline_stabilization`` :data:`DEFAULT_STREAMLINE_STABILIZATION`, as
+default (``streamline_stabilization``
+:data:`~omphys_heat.domain.needs.DEFAULT_STREAMLINE_STABILIZATION`, as
 in ``species_transport``), and off by default in a transient step whose velocity
 depends on time, where asking for it is refused. Advection needs ``density`` and
 ``heat_capacity`` in stationary studies too.
@@ -88,11 +89,6 @@ def _non_negative(unit: str) -> Quantity:
 SPACE_TIME = frozenset({Dependence.SPACE, Dependence.TIME})
 ANYTHING = frozenset({Dependence.SPACE, Dependence.TIME, Dependence.FIELD})
 
-DEFAULT_STREAMLINE_STABILIZATION = 1.0
-"""SUPG factor when the advection source gives none (ADR 0040), dimensionless.
-
-Off (0) instead in a transient step whose velocity depends on time.
-"""
 VELOCITY_COMPONENTS = ("velocity_x", "velocity_y", "velocity_z", "velocity_r")
 """Names of the velocity components a model may give (those of its space's coordinates)."""
 
@@ -171,6 +167,7 @@ def _partly_read(setup: PhysicsSetup, space: Space) -> Iterator[Finding]:
 HEAT_TRANSFER = PhysicsInterface(
     name=Identifier("heat_transfer"),
     boundary_flows=(Identifier("heat_flow"),),
+    boundary_integrals=(Identifier("net_radiation"), Identifier("enthalpy_flow")),
     adaptive_mesh=True,
     adaptive_transient=True,
     description=(
@@ -210,6 +207,28 @@ HEAT_TRANSFER = PhysicsInterface(
             placement=Placement.OUTER,
             synonyms=("heating", "insulated", "adiabatic"),
             symbol="heat",
+        ),
+        BoundaryConditionType(
+            Identifier("total_power"),
+            BoundaryConditionKind.NEUMANN,
+            (
+                _spec(
+                    "power",
+                    "W",
+                    "Total heat into the body through the boundaries given, together; negative "
+                    "leaves it. In plane 2D, per metre of depth; in 1D, per square metre.",
+                    varies_in=frozenset({Dependence.TIME}),
+                ),
+            ),
+            description=(
+                "Total heating power, spread evenly over the boundaries given: the heat flux is "
+                "the power divided by their area together, measured on the mesh. Instead of "
+                "heat_flux."
+            ),
+            placement=Placement.OUTER,
+            synonyms=("heating", "heater", "watts"),
+            symbol="heat",
+            total_of=Identifier("heat_flux"),
         ),
         BoundaryConditionType(
             Identifier("convection"),

@@ -11,7 +11,7 @@ lists every one.
 | Term | Meaning | Portuguese |
 | --- | --- | --- |
 | Model file | The YAML file that describes a problem: geometry, mesh, materials, physics, couplings, studies, probes, output. Checked by `omphys validate`, solved by `omphys run`. | Arquivo do modelo |
-| `schema_version` | Version of the model file format; `1` since release 0.1.0 (also in 1.0.0). | Versão do esquema |
+| `schema_version` | Version of the model file format; `1` from release 0.1.0 to the last 1.x, `2` since 2.0. | Versão do esquema |
 | Label | The name you give an entry of the model (a material, a physics, a coupling, a study, a probe), e.g. `heat` in `physics: {heat: {type: heat_transfer}}`. It names results files and links entries. | Rótulo |
 | `type` | Which physics, coupling, condition, source or step an entry is (`heat_transfer`, `convection`, `transient`...). Physics and coupling types come from modules. | Tipo |
 | Space | The dimension of the model: `1d`, `2d` (plane), `3d` or `2d_axisymmetric` (a body of revolution drawn in the (r, z) plane). | Espaço |
@@ -37,7 +37,7 @@ lists every one.
 | Boundary condition (`BoundaryCondition`) | What holds on a boundary: a fixed value (Dirichlet: `temperature`, `fixed`, `dirichlet`), a flux (Neumann: `heat_flux`, `traction`, `flux`) or a flux depending on the field (Robin: `convection`, `mass_transfer`). | Condição de contorno |
 | Source (`Source`) | A term inside the regions: `heat_source`, `body_force`, `gravity`, `reaction`, `advection`... | Fonte |
 | Initial value | The field at the start of a transient step (`initial`), constant or in space; for dynamic solids also the velocity. | Valor inicial |
-| Discretization, P1, P2, P3 | The finite elements: continuous Lagrange polynomials of degree 1 (default), 2 or 3 on each cell (`discretization: {degree: 2}`). | Discretização |
+| Discretization, P1, P2, P3 | The finite elements: continuous Lagrange polynomials of degree 1, 2 or 3 on each cell (`discretization: {degree: 2}`). | Discretização |
 | Locking | Linear triangles and tetrahedra are too stiff in bending; quadratic (P2) elements avoid it. | Travamento |
 | Plane strain, plane stress | The two plane 2D models of solids: a long body (`solid_mechanics` in `2d`) or a thin plate (`solid_mechanics_plane_stress`); both per metre of depth. | Deformação plana, tensão plana |
 | Axisymmetric | A body of revolution solved in its (r, z) section; integrals carry 2πr, so flows and forces are over the whole body. | Axissimétrico |

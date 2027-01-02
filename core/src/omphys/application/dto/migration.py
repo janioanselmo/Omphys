@@ -7,9 +7,8 @@ incompatible change. A :class:`Migrator` turns a document of version ``n`` into 
 that the steps of a scope have no gap and runs ``k -> k+1 -> ... -> current``.
 
 Model files, material files and each module have their own chain; :class:`SchemaMigrations`
-holds them all and migrates a parsed file. Only version 1 exists today, so the chains are
-empty (:data:`CORE_CHAIN`, :data:`MATERIAL_CHAIN`). This module imports no YAML library and
-no Pydantic: migration runs before the shape check.
+holds them all and migrates a parsed file. This module imports no YAML library and no
+Pydantic: migration runs before the shape check.
 """
 
 from __future__ import annotations
@@ -19,10 +18,12 @@ from collections.abc import Callable, Collection, Iterable, Mapping, MutableMapp
 from dataclasses import dataclass
 from typing import Any, Protocol, TypeGuard
 
+from omphys.application.dto.angle_units import write_angle_units
+
 CORE_SCOPE = "core"
 """Scope of the core's own keys; modules use their manifest name."""
 
-CORE_SCHEMA_VERSION = 1
+CORE_SCHEMA_VERSION = 2
 """Current schema version of the core's model files."""
 
 MATERIAL_SCOPE = "material"
@@ -35,7 +36,7 @@ VERSION_KEY = "schema_version"
 """Key that holds the core's schema version in a model or material file."""
 
 MODULES_KEY = "schemas"
-"""Key of a model file with the schema versions of modules that are not at 1."""
+"""Key of a model file with the schema versions of modules that its own does not imply."""
 
 MigrateStep = Callable[[MutableMapping[str, Any]], Iterable[str]]
 """Mutates a document of the source version in place; returns notes for the user."""
@@ -75,6 +76,10 @@ class Migrator:
     examples : tuple of (mapping, mapping)
         Pairs (before, after) of small documents, checked by :func:`check_examples`.
         ``after`` is the document the step leaves, without the version update.
+    core : int, optional
+        Of a step of a module: the schema version of the core released together with the
+        version it writes (ADR 0091). A model file of that version or later has the module's
+        new version without naming it in ``schemas``.
     """
 
     scope: str
@@ -82,6 +87,7 @@ class Migrator:
     summary: str
     step: MigrateStep
     examples: tuple[tuple[Mapping[str, Any], Mapping[str, Any]], ...] = ()
+    core: int | None = None
 
     def __post_init__(self) -> None:
         """Refuse a source version below 1."""
@@ -181,6 +187,22 @@ class MigrationChain:
             raise MigrationError(msg)
         object.__setattr__(self, "migrators", steps)
 
+    def implied_by(self, core: int) -> int:
+        """Return the version of a module in a model file that does not name it.
+
+        Parameters
+        ----------
+        core : int
+            The schema version of the file.
+
+        Returns
+        -------
+        int
+            The last version released together with that of the file, or an older one; 1 when
+            no step says so.
+        """
+        return max((m.target for m in self.migrators if m.core and m.core <= core), default=1)
+
     def upgrade(
         self,
         document: MutableMapping[str, Any],
@@ -247,11 +269,49 @@ class MigrationChain:
         return data, self.upgrade(data, key=key)
 
 
-CORE_CHAIN = MigrationChain(CORE_SCOPE, CORE_SCHEMA_VERSION)
-"""The chain of model files; empty while only ``schema_version: 1`` exists."""
+CORE_CHAIN = MigrationChain(
+    CORE_SCOPE,
+    CORE_SCHEMA_VERSION,
+    (
+        Migrator(
+            CORE_SCOPE,
+            1,
+            "an angle needs its unit; one without it was read in radians "
+            "(in degrees in feature_angle)",
+            write_angle_units,
+            examples=(
+                (
+                    {"geometry": {"source": {"cad": "a.stl", "feature_angle": 40}}},
+                    {"geometry": {"source": {"cad": "a.stl", "feature_angle": "40 deg"}}},
+                ),
+                (
+                    {"materials": {"ply": {"orientation": {"angle": 45}}}},
+                    {"materials": {"ply": {"orientation": {"angle": "45 rad"}}}},
+                ),
+                (
+                    {
+                        "parameters": {"n": 6, "turn": "30 deg"},
+                        "constraints": {
+                            "a": {"rotation": {"angle": "$(2*pi/n)"}},
+                            "b": {"rotation": {"angle": "$turn"}},
+                        },
+                    },
+                    {
+                        "parameters": {"n": 6, "turn": "30 deg"},
+                        "constraints": {
+                            "a": {"rotation": {"angle": {"expression": "2*pi/n"}}},
+                            "b": {"rotation": {"angle": "$turn"}},
+                        },
+                    },
+                ),
+            ),
+        ),
+    ),
+)
+"""The chain of model files."""
 
 MATERIAL_CHAIN = MigrationChain(MATERIAL_SCOPE, MATERIAL_SCHEMA_VERSION)
-"""The chain of material files; empty while only ``schema_version: 1`` exists."""
+"""The chain of material files; empty while only version 1 of them exists."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,7 +366,7 @@ class ModuleSchemaSource(Protocol):
     def schemas(self, named: Collection[str] = ()) -> Mapping[str, ModuleSchema]:
         """Return the modules that publish migrators and, if installed, those ``named``.
 
-        A module in neither group is at version 1.
+        A module in neither group publishes no migrator.
         """
         ...
 
@@ -356,9 +416,12 @@ class SchemaMigrations:
             module = found[name]
             if name not in recorded and not module.used_by(document):
                 continue
-            versions = {name: recorded.get(name, 1)}
-            result = module.chain().upgrade(document, key=name, versions=versions)
-            if result.migrated:
+            chain = module.chain()
+            core = results[0]
+            versions = {name: recorded.get(name, chain.implied_by(core.read))}
+            result = chain.upgrade(document, key=name, versions=versions)
+            implied = name not in recorded and result.current == chain.implied_by(core.current)
+            if result.migrated and not implied:
                 document.setdefault(MODULES_KEY, {})[name] = result.current
             results.append(result)
         return tuple(results)
@@ -389,6 +452,34 @@ def rename_key(mapping: MutableMapping[str, Any], old: str, new: str) -> None:
     mapping[new] = mapping.pop(old)
     for key in later:
         mapping[key] = mapping.pop(key)
+
+
+def put_after(
+    mapping: MutableMapping[str, Any], after: str, key: str, value: Mapping[str, Any]
+) -> None:
+    """Add a block after another key, for migrators: to set it would put it at the end.
+
+    A round-trip mapping gets it on one line, ``key: {name: value}``. It holds the comment lines
+    above the next key with the key before, so those go on to the new one.
+    """
+    insert = getattr(mapping, "insert", None)
+    if callable(insert):
+        block = type(mapping)()
+        block.update(value)
+        block.fa.set_flow_style()  # type: ignore[attr-defined]
+        insert(list(mapping).index(after) + 1, key, block)
+        held = mapping.ca.items.get(after)  # type: ignore[attr-defined]
+        if held and held[2] is not None:
+            first, _, below = held[2].value.partition("\n")
+            if below:
+                moved = copy.copy(held[2])
+                moved.value, held[2].value = "\n" + below, first + "\n"
+                mapping.ca.items[key] = [None, None, moved, None]  # type: ignore[attr-defined]
+        return
+    keys = list(mapping)
+    mapping[key] = dict(value)
+    for later in keys[keys.index(after) + 1 :]:
+        mapping[later] = mapping.pop(later)
 
 
 def check_examples(migrator: Migrator) -> list[str]:

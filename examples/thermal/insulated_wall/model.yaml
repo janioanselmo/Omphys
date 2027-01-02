@@ -1,7 +1,7 @@
 # The same brick wall twice, on a cold day: bare, and with 10 cm of mineral wool on the inside.
 # Run it with:  omphys run examples/thermal/insulated_wall/model.yaml
 # README.md does the sum by hand: 65.98 W/m^2 through the bare wall, 7.13 W/m^2 through the other.
-schema_version: 1
+schema_version: 2
 name: insulated_wall
 description: A brick wall without and with 10 cm of mineral wool, 20 degC inside and 0 degC outside.
 

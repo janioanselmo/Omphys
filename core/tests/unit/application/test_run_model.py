@@ -37,7 +37,7 @@ from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
 from omphys.infrastructure.plugins.physics_catalog import EntryPointPhysicsCatalog
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: bar
 geometry:
   space: 1d
@@ -59,7 +59,7 @@ studies:
 STEEL = "{regions: rod, properties: {thermal_conductivity: 16 W/(m*K)}}"
 
 LAYERED = """\
-schema_version: 1
+schema_version: 2
 name: joined_bar
 geometry:
   space: 1d
@@ -877,10 +877,11 @@ def test_manifest_records_a_property_below_its_least_value(
             warnings = (
                 PropertyWarning("main", 1, "heat", "steel", *what),
                 PropertyWarning("main", 1, "heat", "", *what, 5.0, 2.0, "diffusion"),
+                PropertyWarning("main", 1, "heat", "", *what, condition="radiation", above=True),
             )
             return replace(super().solve(model, mesh, output_dir), warnings=warnings)
 
-    steady, timed = _run(model_file, tmp_path / "out", solver=Below()).manifest["warnings"]
+    steady, timed, above = _run(model_file, tmp_path / "out", solver=Below()).manifest["warnings"]
     common = {
         "study": "main",
         "step": 1,
@@ -895,6 +896,10 @@ def test_manifest_records_a_property_below_its_least_value(
     }
     assert steady == {**common, "material": "steel"}
     assert timed == {**common, "source": "diffusion", "time_s": 5.0, "since_s": 2.0}
+    for key in ("regions", "kind", "least_allowed", "lowest"):
+        del common[key]
+    limit = {"kind": "above_maximum", "greatest_allowed": 0.0, "highest": -1.5}
+    assert above == {**common, **limit, "condition": "radiation", "boundaries": ["rod"]}
 
 
 def test_manifest_without_warnings_has_no_warning_section(

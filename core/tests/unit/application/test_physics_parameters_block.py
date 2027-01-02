@@ -74,7 +74,7 @@ def document(parameters: dict[str, Any] | None) -> dict[str, Any]:
     if parameters is not None:
         physics["parameters"] = parameters
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "block",
         "geometry": {"space": "2d", "regions": ["body"], "boundaries": ["left"]},
         "materials": {"stone": {"library": "toy/stone", "regions": "body"}},

@@ -22,16 +22,6 @@ pytestmark = pytest.mark.integration
 
 pytest.importorskip("dolfinx")
 
-NOT_FLOWS = {
-    "heat_transfer": {"net_radiation", "enthalpy_flow"},
-    "bioheat": {"net_radiation", "enthalpy_flow"},
-    "electric_currents": {"contact_power"},
-    "electrostatics": {"layer_energy", "maxwell_force"},
-    "laminar_flow": {"volumetric_flow"},
-    "electromagnetic_waves": {"outgoing_power", "wall_dissipated_power"},
-}
-"""What each formulation reports and does not declare, on purpose: integrals of an expression."""
-
 ONE = ["1 cm", "1 cm"]
 SQUARE = {
     "regions": ["body"],
@@ -290,4 +280,5 @@ def test_the_flows_declared_are_those_reported(
         report = run(path, folder / f"out_{number}")
         assert report.ok, report.problems
     assert flows == {str(name) for name in DECLARED[kind].boundary_flows}
-    assert integrals == NOT_FLOWS.get(kind, set())
+    others = getattr(DECLARED[kind], "boundary_integrals", ())  # a configurable one has none
+    assert integrals == {str(name) for name in others}

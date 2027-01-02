@@ -43,5 +43,7 @@
   "a radius is negative: axisymmetric coordinates are (r, z), r >= 0": "há um raio negativo: as coordenadas axissimétricas são (r, z), com r >= 0",
   "a segment lies on the axis (r = 0): it has no area": "há um segmento no eixo (r = 0): ele não tem área",
   "a facet has zero size (repeated or collinear vertices)": "há uma faceta de tamanho zero (vértices repetidos ou alinhados)",
-  "surface-to-surface radiation in enclosure {0}: {1:said}": "radiação entre superfícies na cavidade {0}: {1}"
+  "surface-to-surface radiation in enclosure {0}: {1:said}": "radiação entre superfícies na cavidade {0}: {1}",
+  "advection with streamline stabilisation needs a reference conductivity: a thermal_conductivity given as an expression of the temperature, time, a state or a global variable is not supported with it yet (ADR 0045)": "a advecção com estabilização pelas linhas de corrente precisa de uma condutividade de referência: com ela, thermal_conductivity ainda não pode ser uma expressão da temperatura, do tempo, de um estado ou de uma variável global (ADR 0045)",
+  "use a table, or turn the stabilisation off (streamline_stabilization 0) with a fine mesh": "use uma tabela, ou desligue a estabilização (streamline_stabilization 0) com uma malha fina"
 }

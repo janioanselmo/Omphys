@@ -1,6 +1,6 @@
 # A cup of coffee that cools on the table: when can it be drunk?
 # Run it with:  omphys run examples/thermal/cup_of_coffee/model.yaml
-schema_version: 1
+schema_version: 2
 name: cup_of_coffee
 description: Porcelain cup at 22 degC with coffee at 85 degC, cooled by the air of the room for an hour.
 parameters:

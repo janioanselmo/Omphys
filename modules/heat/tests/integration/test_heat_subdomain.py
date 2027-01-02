@@ -538,7 +538,7 @@ studies:
         (
             "top",
             "physics heat: boundary top touches its regions (left) on only 75 % of its area; "
-            "a condition applies to a whole boundary",
+            "a condition or an integral applies to a whole boundary",
         ),
         ("far", "physics heat: boundary far does not touch its regions (left)"),
     ],

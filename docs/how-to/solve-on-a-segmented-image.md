@@ -172,7 +172,7 @@ Label 0 of the map is the background and makes no segment. Number the materials 
 ### 4. Solve in Omphys
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: ball-in-a-block
 geometry:
   space: 3d

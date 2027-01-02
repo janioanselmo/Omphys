@@ -308,6 +308,95 @@ def test_zero_at_a_point_and_round_off_are_not_negative(folder: Path) -> None:
     assert not _warnings(folder, _model(physics, given))
 
 
+# ------------------------------------------------ conditions, sources and greatest values
+
+
+def _film(coefficient: str, outside: str = "300 K") -> dict[str, Any]:
+    return {
+        "type": "convection",
+        "boundaries": "left",
+        "heat_transfer_coefficient": {"expression": coefficient},
+        "external_temperature": outside,
+    }
+
+
+def test_a_film_coefficient_below_zero_is_told_at_its_boundary(folder: Path) -> None:
+    """The field there is 300 K at most; the same law is positive at the other end, 400 K.
+
+    Steady, k = 1 W/(m K): h (T - 300 K) = (400 K - T) k / (2 m) at the left face.
+    """
+    law = "0.1[W/(m^2*K)]*(temperature - 380[K])/10[K]"
+    physics = _heat(_film(law), _fixed("right", "400 K"), initial={"temperature": "300 K"})
+    given = {r: _gives("1 W/(m*K)") for r in "ab"}
+    found = _warnings(folder, _model(physics, given))
+    places = [(w.condition, w.property, w.regions, w.owner()) for w in found]
+    told = "boundary condition convection"
+    assert places == [("convection", "heat_transfer_coefficient", ("left",), told)]
+    temperature = 380 + 100 * found[0].lowest
+    flow = found[0].lowest * (temperature - 300)
+    assert flow == pytest.approx((400 - temperature) / 2, rel=1e-6)
+    assert dict(found[0].point)["x"] == pytest.approx(0, abs=1e-12)
+
+
+def test_only_the_faces_of_a_condition_count(folder: Path) -> None:
+    """h is negative in the rest of the body, one node away from the boundary."""
+    law = "1[W/(m^2*K)]*(0.1 - x/1[m])"
+    physics = _heat(_film(law), _fixed("right", "400 K"))
+    given = {r: _gives("1 W/(m*K)") for r in "ab"}
+    assert not _warnings(folder, _model(physics, given))
+
+
+@pytest.mark.parametrize(("top", "told"), [(1.5, True), (1.0, False)])
+def test_an_emissivity_above_one_is_told(folder: Path, top: float, told: bool) -> None:
+    faces = {
+        "type": "radiation",
+        "boundaries": "left",
+        "emissivity": {"expression": f"{top}*(1 - y/1[m])"},
+        "ambient_temperature": "300 K",
+    }
+    given = {r: _gives("1 W/(m*K)") for r in "ab"}
+    found = _warnings(folder, _model(_heat(faces, _fixed("right", "400 K")), given))
+    assert bool(found) is told
+    if told:
+        assert (found[0].above, found[0].bound, found[0].regions) == (True, 1, ("left",))
+        assert found[0].lowest == pytest.approx(top)
+        assert dict(found[0].point)["y"] == pytest.approx(0, abs=1e-12)
+
+
+def test_a_poissons_ratio_above_one_half_is_told(folder: Path) -> None:
+    physics = {
+        "solid": {
+            "type": "solid_mechanics",
+            "boundary_conditions": [{"type": "fixed", "boundaries": "left"}],
+        }
+    }
+
+    def given(end: float) -> dict[str, Any]:
+        ratio = {"expression": f"0.3 + {end - 0.3}*x/2[m]"}
+        return {r: {"youngs_modulus": "1 GPa", "poissons_ratio": ratio} for r in "ab"}
+
+    assert not _warnings(folder, _model(physics, given(0.4999)))
+    [found] = _warnings(folder, _model(physics, given(0.6)))
+    assert (found.property, found.above, found.regions) == ("poissons_ratio", True, ("b",))
+    assert (found.bound, found.lowest) == (0.5, pytest.approx(0.6))
+
+
+def test_a_rate_constant_below_zero_is_told(folder: Path) -> None:
+    reaction = {"type": "reaction", "rate_constant": {"expression": "1e-3[1/s]*(1.5 - x/1[m])"}}
+    fixed = {"type": "concentration", "boundaries": "left", "concentration": "1 mol/m^3"}
+    physics = {
+        "c": {
+            "type": "species_transport",
+            "boundary_conditions": [fixed],
+            "sources": [reaction],
+        }
+    }
+    given = {r: {"diffusivity": "1e-2 m^2/s"} for r in "ab"}
+    [found] = _warnings(folder, _model(physics, given))
+    assert (found.source, found.property, found.regions) == ("reaction", "rate_constant", ("b",))
+    assert found.lowest == pytest.approx(-0.5e-3)
+
+
 def test_what_may_be_negative_is_not_told(folder: Path) -> None:
     """A Poisson's ratio, whose least value is -1, and a thermal expansion, which has none."""
     physics = _heat(_fixed("left", "300 K"), _fixed("right", "310 K"))

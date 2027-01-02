@@ -94,7 +94,7 @@ class Reader:
 
 def doc(physics: dict[str, Any]) -> dict[str, Any]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "m",
         "geometry": {"space": "2d", "regions": ["a", "b"], "boundaries": ["wall"]},
         "physics": {"p": physics},

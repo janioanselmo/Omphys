@@ -519,7 +519,7 @@ def field_warnings(
         )
         if not ours:
             continue
-        if entry.get("kind") == "below_minimum":
+        if entry.get("kind") in ("below_minimum", "above_maximum"):
             found.append(_property_words(entry))
             continue
         unit = str(entry.get("unit") or "")
@@ -549,23 +549,34 @@ def field_warnings(
 
 
 def _property_words(entry: Mapping[str, Any]) -> str:
-    """Say that a property given by an expression fell below the least value it may have."""
+    """Say that a property given by an expression left the values that it may have."""
     unit = unit_words(str(entry.get("unit") or ""))
     name, _, part = str(entry.get("property")).partition("[")
     title = _inside(property_title(name))
     if part:  # one of the principal values
         title += f" ({part.rstrip(']')})"
-    given = (entry.get(key) for key in ("lowest", "least_allowed"))
-    lowest, least = (
+    high = entry.get("kind") == "above_maximum"
+    keys = ("highest", "greatest_allowed") if high else ("lowest", "least_allowed")
+    given = (entry.get(key) for key in keys)
+    reached, bound = (
         f"{number_words(value) if isinstance(value, int | float) else '?'} {unit}".rstrip()
         for value in given
     )
-    text = tr(
+    fell = tr(
         "The {0} falls to {1} in {2}, and it may not be less than {3}: with such a value the "
         "equations may have another solution, and this one may be wrong."
-    ).format(title, lowest, ", ".join(map(str, entry.get("regions") or ())) or "-", least)
+    )
+    rose = tr(
+        "The {0} rises to {1} in {2}, and it may not be more than {3}: with such a value the "
+        "equations may have another solution, and this one may be wrong."
+    )
+    places = entry.get("regions") or entry.get("boundaries") or ()
+    text = (rose if high else fell).format(
+        title, reached, ", ".join(map(str, places)) or "-", bound
+    )
     if isinstance(time := entry.get("time_s"), int | float):
-        text += " " + tr("The lowest value is at {0} s.").format(number_words(time))
+        at = tr("The highest value is at {0} s.") if high else tr("The lowest value is at {0} s.")
+        text += " " + at.format(number_words(time))
     return text
 
 

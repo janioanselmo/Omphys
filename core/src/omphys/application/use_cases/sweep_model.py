@@ -503,7 +503,8 @@ def _scalars(manifest: Mapping[str, Any], steps: _Steps) -> dict[str, Scalar]:
                 name = base if component is None else f"{base}.{component}"
                 put(_named(name + suffix, e, steps.outputs), value, unit)
     for e in manifest.get("boundary_quantities", ()):
-        name = f"boundary.{e['physics']}.{e['name']}.{e['boundary']}"
+        name = f"{e['physics']}.{e['name']}"
+        name = f"boundary.{name}.{e['boundary']}" if e["boundary"] else f"total.{name}"
         put(_named(name, e, steps.outputs), e.get("value"), str(e.get("unit", "")))
     for e in manifest.get("region_quantities", ()):
         name = f"{e['physics']}.{e['name']}"

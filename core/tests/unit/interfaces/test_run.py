@@ -31,7 +31,7 @@ from omphys.interfaces.cli.main import app
 runner = CliRunner()
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: slab
 geometry:
   space: 1d
@@ -210,6 +210,18 @@ def test_range_lines_say_where_and_when_a_property_is_below_its_least_value() ->
             f"heat.thermal_conductivity {below} material m (regions a, b) at x = 0 m and "
             f"t = 5 s, {least}",
         ),
+        (
+            PropertyWarning("s", 1, "heat", "", *what, condition="convection"),
+            f"heat.thermal_conductivity {below} boundary condition convection (boundaries a, b) "
+            f"at x = 0 m, {least}",
+        ),
+        (
+            PropertyWarning(
+                "s", 1, "p", "m", "nu", ("a",), "", 0.5, 0.6, (("x", 0.0),), 5.0, 2.0, above=True
+            ),
+            "p.nu rises to 0.6 in material m (regions a) at x = 0 m and t = 5 s, above its "
+            "greatest value, 0.5; it is above since t = 2 s",
+        ),
     ):
         assert _range_lines([warning]) == [said + advice]
 
@@ -286,6 +298,12 @@ def test_boundary_lines_name_the_step_only_when_there_are_several() -> None:
     flow = BoundaryQuantity("main", 1, "heat", "heat_flow", "hot", "W", -2.5)
     assert _boundary_lines([flow]) == ["heat.heat_flow through hot: -2.5 W"]
     assert _boundary_lines([]) == []
+    level = BoundaryQuantity("main", 1, "heat", "level", "hot", "K", 300.0)
+    every = BoundaryQuantity("main", 1, "heat", "level", None, "K", 310.0)
+    assert _boundary_lines([level, every], {"level"}) == [
+        "heat.level on hot: 300 K",
+        "heat.level in total: 310 K",
+    ]
 
 
 class SeriesSolver(FakeSolver):
