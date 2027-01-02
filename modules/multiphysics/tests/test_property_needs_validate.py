@@ -379,6 +379,15 @@ def test_advection_needs_a_heat_capacity_that_does_not_follow_the_solution() -> 
     conductivity = {"thermal_conductivity": of("1[W/(m*K)]*temperature/300[K]")}
     field = "materials.m.properties.thermal_conductivity"
     refused(problems(carried, material=conductivity), field, "use a table")
+    for velocity, step, taken in (
+        ({**VELOCITY, "streamline_stabilization": 0}, STATIONARY, True),
+        ({**VELOCITY, "streamline_stabilization": 0}, TRANSIENT, True),
+        (TIMED, TRANSIENT, True),  # off by default
+        (TIMED, STATIONARY, False),
+        ({**VELOCITY, "streamline_stabilization": 0.5}, STATIONARY, False),
+    ):
+        given = {"heat": physics("heat_transfer", sources=(velocity,))}
+        assert (not problems(given, step, material=conductivity)) is taken
     tabulated = {"thermal_conductivity": table("1 W/(m*K)", "2 W/(m*K)")}
     assert not problems(carried, material=tabulated)
     assert not problems({"heat": HEAT}, material=conductivity)

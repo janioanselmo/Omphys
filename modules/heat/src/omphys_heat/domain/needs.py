@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.materials import ExpressionModel, TabulatedModel, scalar_parts
 from omphys.domain.model import SimulationModel
-from omphys.domain.physics import Finding, PhysicsSetup
+from omphys.domain.physics import Finding, PhysicsSetup, Source
 from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.property_needs import (
     follows_solution,
@@ -25,11 +25,17 @@ from omphys.domain.property_needs import (
     transport_in_modes,
 )
 from omphys.domain.shared import Identifier, Quantity
-from omphys.domain.study import EigenStep, Step, Transient
+from omphys.domain.study import EigenStep, Stationary, Step, Transient
 
 CONDUCTIVITY = "thermal_conductivity"
 CAPACITY = ("density", "heat_capacity")
 """Material properties whose product is the heat capacity per unit volume, in J/(m^3*K)."""
+
+DEFAULT_STREAMLINE_STABILIZATION = 1.0
+"""SUPG factor when the advection source gives none (ADR 0040), dimensionless.
+
+Off (0) instead in a transient step whose velocity depends on time.
+"""
 
 EIGEN_LATER = (
     "eigenvalue steps linearised around the previous step's solution come later (ADR 0028, "
@@ -71,13 +77,33 @@ def _tabulated(model: SimulationModel, setup: PhysicsSetup) -> list[tuple[Identi
     ]
 
 
+def velocity_given(source: Source) -> list[ParameterValue]:
+    """Return the velocity components that an advection source gives."""
+    p = source.parameters
+    return [p.value(name) for name in map(str, p.names) if name.startswith("velocity_")]
+
+
+def stabilisation(source: Source, step: Step) -> float:
+    """Return the SUPG factor of an advection source in a step, given or by default (ADR 0040).
+
+    Without one it is on, save where the stabilised mass would change in time.
+    """
+    if "streamline_stabilization" in source.parameters:
+        given = source.parameters.value("streamline_stabilization")
+        assert isinstance(given, Quantity)  # constants only (no varies_in)
+        return given.si_value
+    timed = reads_time(*velocity_given(source))
+    off = timed and not isinstance(step, Stationary)
+    return 0.0 if off else DEFAULT_STREAMLINE_STABILIZATION
+
+
 def advection_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:
     """Refuse an advection without a heat capacity, or whose data follow the solution.
 
     It needs ``density`` and ``heat_capacity`` in every step, independent of the temperature,
-    the time, the states and the global variables; a conductivity that follows them only as a
-    table (a reference value of it stabilises the method); and, with stabilisation asked
-    for, a velocity constant in time in a transient step.
+    the time, the states and the global variables; with stabilisation, a conductivity that
+    follows them only as a table (a reference value of it stabilises the method); and, with
+    stabilisation asked for, a velocity constant in time in a transient step.
     """
     index = next((i for i, s in enumerate(setup.sources) if str(s.type) == "advection"), None)
     if index is None:
@@ -93,7 +119,8 @@ def advection_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> 
             yield Finding(f"advection needs {name} {changing}", path)
         else:  # in the field of another physics: read, with its end values held
             yield from held_ends(model, setup, (name,))
-    if follows_solution(model, setup, CONDUCTIVITY):
+    source = setup.sources[index]
+    if stabilisation(source, step) > 0 and follows_solution(model, setup, CONDUCTIVITY):
         for region, _, conductivity in models_of(model, setup, CONDUCTIVITY):
             parts = scalar_parts(conductivity) if conductivity is not None else ()
             if any(isinstance(part, ExpressionModel) for part in parts):
@@ -101,22 +128,15 @@ def advection_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> 
                     "advection with streamline stabilisation needs a reference conductivity: a "
                     "thermal_conductivity given as an expression of the temperature, time, a "
                     "state or a global variable is not supported with it yet (ADR 0045); use a "
-                    "table",
+                    "table, or turn the stabilisation off (streamline_stabilization 0) with a "
+                    "fine mesh",
                     model.property_path(region, CONDUCTIVITY),
                 )
                 break
-    parameters = setup.sources[index].parameters
-    velocity = [parameters.value(n) for n in map(str, parameters.names) if n[:9] == "velocity_"]
-    given = (
-        parameters.value("streamline_stabilization")
-        if "streamline_stabilization" in parameters
-        else None
-    )
     if (
         isinstance(step, Transient)
-        and isinstance(given, Quantity)
-        and given.si_value > 0
-        and reads_time(*velocity)
+        and stabilisation(source, step) > 0  # only if asked for, with such a velocity
+        and reads_time(*velocity_given(source))
         and not _tabulated(model, setup)  # their storage has no stabilised term
     ):
         yield Finding(
@@ -124,6 +144,17 @@ def advection_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> 
             "depend on time",
             ("physics", str(setup.label), "sources", index, "streamline_stabilization"),
         )
+
+
+def expressed_in_field(model: SimulationModel, setup: PhysicsSetup) -> bool:
+    """Whether the conductivity of some region is an expression of the temperature."""
+    own = {str(variable.name) for variable in setup.interface.variables}
+    return any(
+        isinstance(part, ExpressionModel) and own & set(part.expression.fields)
+        for _, _, given in models_of(model, setup, CONDUCTIVITY)
+        if given is not None
+        for part in scalar_parts(given)
+    )
 
 
 def storage_needs(model: SimulationModel, setup: PhysicsSetup, step: Step) -> Iterator[Finding]:

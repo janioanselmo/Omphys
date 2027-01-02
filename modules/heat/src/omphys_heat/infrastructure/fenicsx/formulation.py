@@ -184,15 +184,18 @@ from omphys.infrastructure.fenicsx import (
     streamline_test,
 )
 from omphys.infrastructure.fenicsx.user_state import reaction_measure
-from omphys_heat.domain.heat_transfer import DEFAULT_STREAMLINE_STABILIZATION, HIGH_DEGREE
+from omphys_heat.domain.heat_transfer import HIGH_DEGREE
 from omphys_heat.domain.needs import (
     CAPACITY,
     advection_needs,
     convection_is_nonlinear,
     eigen_needs,
+    expressed_in_field,
     reads_field,
     reads_time,
+    stabilisation,
     storage_needs,
+    velocity_given,
 )
 from omphys_heat.infrastructure.fenicsx.enclosure import STEFAN_BOLTZMANN, radiation_enclosures
 
@@ -200,6 +203,8 @@ FIELD = "temperature"
 CONDUCTIVITY = "thermal_conductivity"
 TEMPERATURE_PARAMETERS = ("temperature", "external_temperature", "ambient_temperature")
 """Condition parameters that are temperatures, for Newton's starting value."""
+START = 293.15
+"""Newton's starting temperature when the model gives none, in K."""
 HEAT_FLOW_UNITS = {"m^2": "W", "m": "W/m", "1": "W/m^2"}
 """Unit of the boundary heat flow, by the unit of the boundary measure."""
 REFERENCE_TEMPERATURE = 298.15
@@ -682,7 +687,9 @@ class HeatFenicsxFormulation:
     def _reference_conductivity(context: FenicsxContext) -> Any:
         """K for SUPG: the DG0 field, or its tables at Newton's start when it depends on T.
 
-        A conductivity tabulated in another physics' field reads that field. A
+        An expression of the temperature, which SUPG does not take, is at the same temperature
+        as the tables, or at :data:`START` without any. A conductivity tabulated in another
+        physics' field reads that field. A
         tensor (ADR 0048) is returned as such; SUPG takes its value along the
         velocity (``FenicsxContext.along``).
         """
@@ -690,9 +697,10 @@ class HeatFenicsxFormulation:
             return context.material_tensor_field(CONDUCTIVITY)
         if not context.material_nonlinear(CONDUCTIVITY, FIELD):
             return context.material_tensor_expression(CONDUCTIVITY, {})
-        tables = context.material_tables(CONDUCTIVITY)
+        tables = _own(context.material_tables(CONDUCTIVITY))
         points = [p.si_value for table in tables for p in (table.points[0], table.points[-1])]
-        middle = context.constant(Quantity.of(0.5 * (min(points) + max(points)), "K"))
+        start = 0.5 * (min(points) + max(points)) if points else START
+        middle = context.constant(Quantity.of(start, "K"))
         return context.material_tensor_expression(CONDUCTIVITY, {FIELD: middle})
 
     @staticmethod
@@ -762,7 +770,7 @@ class HeatFenicsxFormulation:
         points = [p.si_value for table in tables for p in (table.points[0], table.points[-1])]
         if points:
             return 0.5 * (min(points) + max(points))
-        return 293.15
+        return START
 
     def boundary_quantities(
         self, context: FenicsxContext, setup: PhysicsSetup, u: Any
@@ -807,6 +815,8 @@ class HeatFenicsxFormulation:
     ) -> list[StateQuantity]:
         """Note the cell Péclet number of an advection that reads fields; report no quantity.
 
+        Also where the conductivity is an expression of the temperature.
+
         The backend calls it after the solve, with the fields solved. While the forms
         are built, those of the same step are still zero (ADR 0018), and so would be
         the velocity.
@@ -816,7 +826,7 @@ class HeatFenicsxFormulation:
         reads = _peclet_reads(context, setup)
         if not reads:  # noted in :meth:`stationary`
             return []
-        context.notes.append(_peclet_of_fields(context, setup, reads, solved=True))
+        context.notes.append(_peclet_of_fields(context, setup, reads, solved=u))
         return []
 
     @staticmethod
@@ -850,25 +860,17 @@ def _refuse(rule: ModelRule, context: FenicsxContext, setup: PhysicsSetup) -> No
 def _velocity_given(setup: PhysicsSetup) -> list[ParameterValue]:
     """Return the velocity components the advection source of a setup gives."""
     return [
-        source.parameters.value(name)
+        value
         for source in setup.sources
         if str(source.type) == "advection"
-        for name in map(str, source.parameters.names)
-        if name.startswith("velocity_")
+        for value in velocity_given(source)
     ]
 
 
 def _supg_factor(context: FenicsxContext, setup: PhysicsSetup) -> float:
     """Return the SUPG factor ``s`` of the advection of a setup, given or by default."""
     [source] = [s for s in setup.sources if str(s.type) == "advection"]
-    if "streamline_stabilization" in source.parameters:
-        given = source.parameters.value("streamline_stabilization")
-        assert isinstance(given, Quantity)  # constants only (no varies_in)
-        return given.si_value
-    # on by default, save where the stabilised mass would change in time
-    transient = not isinstance(context.step, Stationary)
-    timed = reads_time(*_velocity_given(setup))
-    return 0.0 if timed and transient else DEFAULT_STREAMLINE_STABILIZATION
+    return stabilisation(source, context.step)
 
 
 def _capacity(context: FenicsxContext, setup: PhysicsSetup) -> Any:
@@ -920,11 +922,11 @@ def _diffusive_residual(context: FenicsxContext, k: Any, t: Any) -> Any:
 
 
 def _peclet_reads(context: FenicsxContext, setup: PhysicsSetup) -> frozenset[str]:
-    """Names the cell Péclet number reads, besides the coordinates, the time and the temperature.
+    """Names the cell Péclet number reads, besides the coordinates and the time.
 
     Fields of other physics, state and global variables and external data, read by the
-    velocity, the heat capacity or the conductivity (a conductivity that depends on the
-    temperature counts at its reference value).
+    velocity, the heat capacity or the conductivity; the temperature too if the conductivity
+    is an expression of it (a table of it counts at its reference value).
     """
     found: set[str] = set()
     for value in _velocity_given(setup):
@@ -933,14 +935,15 @@ def _peclet_reads(context: FenicsxContext, setup: PhysicsSetup) -> frozenset[str
             found.update(datum.name for datum in value.external)
     for name in (*CAPACITY, CONDUCTIVITY):
         found.update(context.material_reads(name))
-    return frozenset(found - {FIELD, "t"})
+    own = {FIELD} if expressed_in_field(context.model, setup) else set()
+    return frozenset(found - {FIELD, "t"} | own)
 
 
 def _peclet_of_fields(
-    context: FenicsxContext, setup: PhysicsSetup, reads: frozenset[str], *, solved: bool = False
+    context: FenicsxContext, setup: PhysicsSetup, reads: frozenset[str], *, solved: Any = None
 ) -> str:
     """Return the Péclet note of an advection that reads fields, or that it is not evaluated."""
-    known = {*context.fields, *context.state_fields, *context.global_fields}
+    known = {FIELD, *context.fields, *context.state_fields, *context.global_fields}
     if missing := sorted(reads - known):  # external data (ADR 0053)
         return (
             f"physics {setup.label}: advection, largest cell Péclet number not evaluated "
@@ -953,20 +956,24 @@ def _peclet_of_fields(
 
 
 def _peclet_note(
-    context: FenicsxContext, setup: PhysicsSetup, advection: _Advection, *, solved: bool = False
+    context: FenicsxContext, setup: PhysicsSetup, advection: _Advection, *, solved: Any = None
 ) -> str:
     """Return the run's note on the largest cell Péclet number rho c_p |u| h / (2 k) (ADR 0040).
 
     Over the owned cells of the advection's regions, at the context's time,
-    with the conductivity SUPG uses; at the middle of each cell, or its mean over
+    with the conductivity SUPG uses, or that of the solved temperature where it is an
+    expression of it; at the middle of each cell, or its mean over
     the cell when the velocity is solved on another mesh (part of the regions,
-    ADR 0025), which only an integral reads. With ``solved``, after the solve: the
-    note then names the time of a transient step.
+    ADR 0025), which only an integral reads. ``solved`` is the temperature, after the
+    solve: the note then names the time of a transient step.
     """
     import ufl
 
     u = advection.velocity
-    k = context.along(HeatFenicsxFormulation._reference_conductivity(context), u)
+    if solved is not None and expressed_in_field(context.model, setup):
+        k = context.along(context.material_tensor_expression(CONDUCTIVITY, {FIELD: solved}), u)
+    else:
+        k = context.along(HeatFenicsxFormulation._reference_conductivity(context), u)
     number = advection.capacity * ufl.sqrt(ufl.dot(u, u)) * context.cell_diameter
     largest = largest_on_cells(
         context, number / (2 * k), advection.regions, mean=bool(context.entity_maps)
@@ -977,7 +984,7 @@ def _peclet_note(
     else:
         how = _supg_note(advection.factor) if advection.factor > 0 or largest > 1 else "SUPG off"
     at = f" at t = {float(context.time.value):g} s"
-    when = at if solved and not isinstance(context.step, Stationary) else ""
+    when = at if solved is not None and not isinstance(context.step, Stationary) else ""
     return (
         f"physics {setup.label}: advection, largest cell Péclet number {largest:.3g}{when} "
         f"(rho c_p |u| h / 2k); {how}"

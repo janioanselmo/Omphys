@@ -60,6 +60,7 @@ def test_a_peclet_number_that_cannot_be_evaluated_is_said_to_be_so() -> None:
     parameters = Parameters(((Identifier("velocity_x"), velocity),))
     source = SimpleNamespace(type="advection", parameters=parameters)
     context = SimpleNamespace(
+        model=SimpleNamespace(regions_of=lambda setup: ()),
         material_reads=lambda name: frozenset({"temperature", "t"}),
         fields={},
         state_fields={},
@@ -67,7 +68,8 @@ def test_a_peclet_number_that_cannot_be_evaluated_is_said_to_be_so() -> None:
         step=None,  # not stationary: SUPG is off by default with data that change in time
         notes=[],
     )
-    setup = SimpleNamespace(label="heat", sources=(source,))
+    interface = SimpleNamespace(variables=())
+    setup = SimpleNamespace(label="heat", sources=(source,), interface=interface)
     assert HEAT_FENICSX.scalar_quantities(context, setup, None) == []  # type: ignore[arg-type]
     [note] = context.notes
     assert "Péclet number not evaluated (it reads wind, not kept after the solve)" in note
