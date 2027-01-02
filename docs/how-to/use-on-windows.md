@@ -12,7 +12,7 @@ The [desktop interface](use-the-gui.md) does run natively, and installs the solv
 1. **Install the interface:** download `Omphys-GUI-<version>-Windows-x86_64.exe` from the
    [latest release](https://github.com/janioanselmo/Omphys/releases/latest) and open it
    ([more about it, and about the warning of Windows](#install-the-desktop-interface)).
-2. **Open Omphys.** It is in the language of Windows, if that is English or Portuguese; *Edit → Preferences* changes it.
+2. **Open Omphys.** It is in the language of Windows, if that is English, Spanish or Portuguese; *Edit → Preferences* changes it.
 3. **Press *Install the engine*,** in the bar at the top. You can go on building a model meanwhile.
 4. If Windows asks for permission, choose *Yes*. If Omphys asks for a restart, choose *Restart*, and not *Shut down*,
    and open Omphys again: press *Continue*, and it goes on from there, without a new download.

@@ -2,6 +2,7 @@
 
     uv run python scripts/run_messages.py              # how many of each package are translated
     uv run python scripts/run_messages.py --missing    # and those that are not, with their place
+    uv run python scripts/run_messages.py --language es
 
 A run tells the user its errors (``SimulationError`` and those that become one), its notes, its
 warnings and the warnings of Python that become notes. Each one is put together in the code from
@@ -772,16 +773,16 @@ def _folder(name: str) -> Path:
     return ROOT / ("core/src" if name == "core" else f"modules/{name}/src")
 
 
-def known(name: str) -> dict[str, str]:
+def known(name: str, language: str) -> dict[str, str]:
     """Return the translations that the interface has for the messages of a package.
 
     A module may use the core's; the core puts texts of any module in its messages.
     """
     import translations
 
-    found = translations.messages("core")
+    found = translations.messages("core", language)
     for each in packages() if name == "core" else [name]:
-        found = {**translations.messages(each), **found}
+        found = {**translations.messages(each, language), **found}
     return found
 
 
@@ -797,7 +798,7 @@ def by_package(messages: Iterable[Message]) -> dict[str, list[Message]]:
     return {n: [m for m in every if m.file.startswith(f"{start}/")] for n, start in starts.items()}
 
 
-def unseen(every: Code, messages: Iterable[Message]) -> list[str]:
+def unseen(every: Code, messages: Iterable[Message], language: str) -> list[str]:
     """Return the texts of the engine that are in no message found here and in no translation.
 
     What this does not follow, such as a text that comes back from a solver, is then not
@@ -807,7 +808,10 @@ def unseen(every: Code, messages: Iterable[Message]) -> list[str]:
 
     found = "\0".join(p for m in messages for p in m.text if isinstance(p, str))
     keys = "\0".join(
-        text for n in packages() for k in translations.messages(n) for text, *_ in _parsed(k)
+        text
+        for n in packages()
+        for k in translations.messages(n, language)
+        for text, *_ in _parsed(k)
     )
     left = []
     for module in every.modules:
@@ -853,14 +857,20 @@ def untranslated(messages: Iterable[Message], texts: Mapping[str, str]) -> list[
 
 def main() -> None:
     """Report how many are translated, or what is left."""
+    import translations
+
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])  # type: ignore[union-attr]
     parser.add_argument("--missing", action="store_true", help="list those that are not")
+    parser.add_argument("--language", choices=translations.LANGUAGES, help="only this one")
     asked = parser.parse_args()
-    for name, messages in by_package(code().messages()).items():
-        left = untranslated(messages, known(name))
-        for message in left if asked.missing else ():
-            print(f"{message.file}:{message.line}\n    {message.shape}\n    {message.example}")
-        print(f"{name:14}{len(messages) - len(left):5} of {len(messages)}")
+    found = by_package(code().messages())
+    for language in (asked.language,) if asked.language else translations.LANGUAGES:
+        print(f"{language}:")
+        for name, messages in found.items():
+            left = untranslated(messages, known(name, language))
+            for message in left if asked.missing else ():
+                print(f"{message.file}:{message.line}\n    {message.shape}\n    {message.example}")
+            print(f"{name:14}{len(messages) - len(left):5} of {len(messages)}")
 
 
 if __name__ == "__main__":

@@ -117,17 +117,19 @@ with the English text of each title and description as the key (ADR 0073):
 }
 ```
 
-Save it as `src/omphys_<name>/locales/pt_BR.json` and name the folder in the manifest:
+Save it as `src/omphys_<name>/locales/pt_BR.json` (`es.json` for Spanish) and name the folder in the manifest:
 `ModuleManifest(..., locales="omphys_<name>:locales")`. What is not in the file is shown in English,
 so it can be filled in little by little. Keep names in double backquotes as they are. For Portuguese, use
 the [terms of the project](../reference/portuguese-terms.md). In this repository,
 
 ```bash
-uv run python scripts/translations.py                 # how much of each file is translated
+uv run python scripts/translations.py                 # how much of each file is translated, by language
 uv run python scripts/translations.py --missing heat  # the texts that are left, ready to fill in
+uv run python scripts/translations.py --language es   # only one language
 ```
 
-When you change an English text, change it in the file too: the tests refuse a translation whose
+A module of this repository has a file for each language of the interface: the tests ask for all of them.
+When you change an English text, change it in the files too: the tests refuse a translation whose
 English text is gone.
 
 The messages of your checks go in a file of their own, `locales/pt_BR.messages.json`, one line for

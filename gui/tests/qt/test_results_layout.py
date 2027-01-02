@@ -195,7 +195,7 @@ def _keys(root: QWidget) -> list[str]:
     return [t[t.index("&") + 1].lower() for t in texts if "&" in t]
 
 
-@pytest.mark.parametrize("code", ["en", "pt_BR"])
+@pytest.mark.parametrize("code", ["en", "es", "pt_BR"])
 def test_no_letter_of_alt_is_of_two_controls(
     opened: Opened, qapp: Any, code: str, request: pytest.FixtureRequest
 ) -> None:

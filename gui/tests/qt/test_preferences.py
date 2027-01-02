@@ -127,8 +127,8 @@ def test_ok_without_a_change_writes_nothing(
 def test_the_language_is_said_to_need_a_restart(qtbot: QtBot, kept: QSettings) -> None:
     dialog = _window(qtbot).preferences()
     box = dialog.language_box
-    assert [box.itemData(i) for i in range(box.count())] == ["system", "en", "pt_BR"]
-    assert box.itemText(2) == "Português"
+    assert [box.itemData(i) for i in range(box.count())] == ["system", "en", "es", "pt_BR"]
+    assert [box.itemText(i) for i in (2, 3)] == ["Español", "Português"]
     assert dialog.language_note.isHidden()
     _choose(dialog, "language_box", "pt_BR")
     assert not dialog.language_note.isHidden()
