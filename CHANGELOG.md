@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [1.7.0] - 2027-01-01
+## [1.7.0] - 2027-01-02
 
 A window that is easier to start with, and results that are never wrong in silence. Model files of 1.6 open as they are.
 
@@ -185,6 +185,11 @@ A window that is easier to start with, and results that are never wrong in silen
 
 ### Fixed
 
+- The flow or the force reported on a boundary one element wide between two fixed ones, with elements of degree 1, had a part
+  of the reaction of its neighbours, without a word: 0.5 W/m where 1 W/m was prescribed. Since 0.1.0. The fields and the sum
+  over the boundaries were right and do not change (#841).
+- A physics on part of the regions, with a contact and a condition on an interface at its edge, no longer ends the run in a
+  ValueError (#841).
 - GUI: the window tells everything that a model lacks at once, also while it has no study: the values left empty in the
   conditions were not told (#836).
 - GUI: opening another model no longer shows the shape, the state of the run or the saved files of the one before (#836).
@@ -305,6 +310,8 @@ A window that is easier to start with, and results that are never wrong in silen
 
 ### Tests
 
+- `scripts/random_solutions.py` writes random valid models whose solution is known, solves them with every solver and reduces
+  each wrong one to the fewest choices that show it; a short run with fixed seeds is an integration test (#837).
 - More of the physics is verified outside 2D: manufactured solutions for `bioheat` and the coupling `reactions` in 3D and
   `2d_axisymmetric`, for heat and a species carried by a solved flow in both, and for `heat_transfer` in 3D. With adaptive
   time steps, the errors of `bioheat`, its thermal damage and `reactions` follow the tolerance as the theory says. No result
