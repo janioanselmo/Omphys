@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Sequence
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QPainter, QPaintEvent, QPalette, QPen, QResizeEvent
+from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPalette, QPen, QResizeEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
     QDialog,
@@ -15,6 +15,9 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QStyle,
+    QStyleOptionButton,
+    QStylePainter,
     QVBoxLayout,
     QWidget,
 )
@@ -43,6 +46,10 @@ LETTERS = 30
 """The most of a material's name on its card; the tip has it whole."""
 
 
+TINT = 28
+"""How strong the tint of the card that is chosen is, of 255."""
+
+
 class Answer(Card):
     """A card that stays chosen, with a tick and a line around it: never colour alone."""
 
@@ -62,14 +69,26 @@ class Answer(Card):
         self.tick.move(self.width() - self.tick.width() - 12, 10)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt's name)
-        """Draw the line around the card that is chosen."""
-        super().paintEvent(event)
-        if self.isChecked():
-            painter = QPainter(self)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            painter.setPen(QPen(self.palette().color(QPalette.ColorRole.Highlight), 2))
-            painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 3, 3)
-            painter.end()
+        """Draw the card that is chosen as the others, with a tint and a line around it.
+
+        A style may fill a button that is pressed in with the strong colour of the system, where
+        neither the text nor the icon is seen.
+        """
+        if not self.isChecked():
+            super().paintEvent(event)
+            return
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.state &= ~QStyle.StateFlag.State_On
+        option.state |= QStyle.StateFlag.State_Off
+        painter = QStylePainter(self)
+        painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        line = self.palette().color(QPalette.ColorRole.Highlight)
+        painter.setPen(QPen(line, 2))
+        painter.setBrush(QColor(line.red(), line.green(), line.blue(), TINT))
+        painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 3, 3)
+        painter.end()
 
 
 class AssistantPage(QScrollArea):

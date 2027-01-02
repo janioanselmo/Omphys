@@ -17,7 +17,7 @@ either.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -75,8 +75,11 @@ def explained(
     -------
     tuple of Finding
         Errors first, then what is missing, the warnings and the notes. Several problems with
-        the same cause (a region without a material, for each physics) are one.
+        the same cause (a region without a material, for each physics) are one. The check stops
+        at the first stage that finds a problem: the required keys that are still empty in the
+        rest of the model are told too.
     """
+    findings = tuple(findings)
     found: dict[tuple[KeyPath, str, Severity], Finding] = {}
     for item in findings:
         for new in _explain(item, index, data, line_of):
@@ -89,6 +92,14 @@ def explained(
                 found[(*new.path, len(found)), new.message, new.severity] = new
             else:
                 found[key] = new
+    if any(item.severity is Severity.ERROR and item.path for item in findings):
+        told = {item.path for item in found.values()}
+        for path in _blanks(index, data):
+            if path not in told:
+                text = _task(index, data, path)
+                found[path, text, Severity.MISSING] = Finding(
+                    Severity.MISSING, text, path, line_of(path)
+                )
     return by_rank(found.values())
 
 
@@ -206,6 +217,25 @@ def _lacking(index: SchemaIndex, data: Any, item: Finding) -> tuple[KeyPath, ...
     block = (*item.path, "parameters")
     inside = index.at(data, block).get("required", ())
     return named(inside, here.get("parameters"), block)
+
+
+def _blanks(index: SchemaIndex, data: Any, path: KeyPath = ()) -> Iterator[KeyPath]:
+    """Yield the required keys with no value, in every block that the model has."""
+    here = _value(data, path)
+    if isinstance(here, Mapping):
+        raw = index.raw_at(data, path)[0]
+        required = index.resolve(raw, here).get("required", ())
+        if not required and index.variants(raw):
+            required = ("type",)
+        blank = [key for key in required if _empty(here.get(key))]
+        yield from ((*path, key) for key in blank)
+        inside: Iterable[Any] = (key for key in here if key not in blank)
+    elif isinstance(here, Sequence) and not isinstance(here, str):
+        inside = range(len(here))
+    else:
+        return
+    for key in inside:
+        yield from _blanks(index, data, (*path, key))
 
 
 def _wanted(index: SchemaIndex, data: Any, path: KeyPath) -> bool:

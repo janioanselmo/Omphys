@@ -1063,10 +1063,30 @@ class MainWindow(QMainWindow):
         self._selected = ()
         self._step = Step.GEOMETRY
         self._seen.clear()
-        self._preview_key = None
+        self._forget_preview()
+        self._forget_run()
         self.builder.hide_shapes(())
         self._show_document()
+        if self._preview_timer.isActive() and document.value(("geometry", "source")):
+            self.view.show_state(self.tr("Building the geometry preview..."))
         self.leave_start()
+
+    def _forget_preview(self) -> None:
+        """Show no geometry: the one in the view is of another model."""
+        self._preview_timer.stop()
+        self._preview_generation += 1  # one going on is of the other model too
+        self._preview_key = None
+        self._preview_problems = None
+        self._last_preview = None
+        self._drawn_shapes = None
+        self.view.clear()
+        self.view.show_state("")
+
+    def _forget_run(self) -> None:
+        """Say nothing of a run that ended: it was of another model. One going on stays."""
+        if not self._run_active:
+            self.run_label.clear()
+            self.progress_bar.setVisible(False)
 
     # ------------------------------------------------------------------ dialogs
     def ask_open_path(self) -> Path | None:
