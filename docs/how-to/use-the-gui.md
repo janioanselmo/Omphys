@@ -397,6 +397,12 @@ region is of, and offers the others of the model, one of the library or one with
 the material it had; one that is left without any region goes away, and the foot of the window says so. One *Undo* takes
 it all back.
 
+**Reach what is inside.** In 3D the menu of a region, in the view, in the list of names or in the model tree, has
+*Hide* and *See-through*. Without a region the faces of those it touches are there to see and to click; a see-through one
+still shows its shape, and a click or a rectangle goes through it to what is inside. A line above the view says what
+is hidden or see-through, and its button *Show all* brings everything back, the shapes hidden by their ticks in the tree
+too; the right-click menu has it as well. It is only of the view: the model file and a run do not change.
+
 **Where the conditions are.** In the *Physics* and *Study* steps, each face with a condition has a line round
 it and a symbol: a support, a thermometer, a bolt for a voltage... The line above the view says what each symbol is,
 and its tip which boundaries it is on. A force, a pressure and a velocity are arrows that point the way they act:

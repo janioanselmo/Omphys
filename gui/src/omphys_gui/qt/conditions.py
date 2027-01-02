@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -75,7 +76,7 @@ class Conditions(QObject):
         menu.addSeparator()
         window, data = self._window, self._window.document.data
         if pick.region and not pick.facet:
-            self.add_material(menu, pick.region)
+            self._add_material(menu, pick.region)
         if pick.shape:
             self._say(menu, self.tr("Use the shape in a region first"))
         elif window.catalog is None:
@@ -94,21 +95,69 @@ class Conditions(QObject):
             self._say(menu, refusal)
         else:
             self._offer(menu, pick, CONDITIONS)
-        if pick.facet and pick.region and window.view.is_solid:
-            menu.addSeparator()  # a click never gives the inside of a body
-            menu.addMenu(self._inside(menu, pick))
+        menu.addSeparator()
+        if pick.facet and window.view.is_solid:  # a click never gives the inside of a body
+            for region in window.view.regions_at(pick):
+                menu.addMenu(self._inside(menu, replace(pick, region=region, between=())))
+        elif pick.region:
+            self._add_seeing(menu, pick.region)
+        self._add_all(menu)
+
+    def fill_region(self, menu: QMenu, region: str) -> None:
+        """Put in the menu of a region of the tree what it is made of and how it is seen."""
+        self._add_material(menu, region)
+        self._add_seeing(menu, region)
+        self._add_all(menu)
 
     def _inside(self, menu: QMenu, pick: Pick) -> QMenu:
         """Return the menu of the region that a face is of."""
         inside = QMenu(self.tr('In the region "{0}"').format(pick.region), menu)
         inside.setIcon(icon(BLOCK_ICONS["geometry"]))
         inside.setToolTipsVisible(True)
-        self.add_material(inside, pick.region)
+        self._add_material(inside, pick.region)
         if self._window.catalog is not None and names_in(self._window.document.data, PHYSICS):
             self._offer(inside, pick, SOURCES)
+        self._add_seeing(inside, pick.region)
         return inside
 
-    def add_material(self, menu: QMenu, region: str) -> None:
+    def _add_seeing(self, menu: QMenu, region: str) -> None:
+        """Put in a menu what opens the way to what is inside a region of a solid."""
+        view = self._window.view
+        if not view.is_solid or view.preview is None or region not in view.preview.region_tags:
+            return
+        menu.addSeparator()
+        for text, tip, names, change in (
+            (
+                self.tr("&Hide"),
+                self.tr("Leave the region out of the view, to reach the faces behind it"),
+                view.hidden_regions,
+                view.hide_region,
+            ),
+            (
+                self.tr("&See-through"),
+                self.tr("See what is inside the region; a click goes through it"),
+                view.faint_regions,
+                view.see_through,
+            ),
+        ):
+            action = QAction(text, menu)
+            action.setToolTip(tip)
+            action.setCheckable(True)
+            action.setChecked(region in names)
+            action.toggled.connect(partial(change, region))
+            menu.addAction(action)
+
+    def _add_all(self, menu: QMenu) -> None:
+        """Put in a menu the way back, while there is something that is not seen."""
+        view = self._window.view
+        if view.sees_all or view.preview is None:
+            return
+        menu.addSeparator()
+        action = QAction(self.tr("Show &all"), menu)
+        action.triggered.connect(lambda _checked=False: view.show_all())
+        menu.addAction(action)
+
+    def _add_material(self, menu: QMenu, region: str) -> None:
         """Put in a menu another one with what a region can be made of."""
         window = self._window
         data = window.document.data

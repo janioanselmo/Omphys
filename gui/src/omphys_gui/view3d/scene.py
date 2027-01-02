@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from omphys_gui.model.geometry import NO_TAG, Preview
+from omphys_gui.model.geometry import NO_TAG, Preview, Seen
 from omphys_gui.view3d.paint import LIGHT, Paint
 from omphys_gui.view3d.results import VIEW_ANGLE, outline
 
@@ -42,6 +42,10 @@ OUTLINE_ACTOR = "omphys-preview-outline"
 HIGHLIGHT_ACTOR = "omphys-highlight"
 HIGHLIGHT_LINE_ACTOR = "omphys-highlight-line"
 HINT_ACTOR = "omphys-hint"
+FAINT_ACTOR = "omphys-see-through"
+FAINT_LINES_ACTOR = "omphys-see-through-lines"
+FAINT_OPACITY = 0.18
+"""Of a see-through region: what is inside is seen, and its own shape still is."""
 NAMES_ACTOR = "omphys-material-labels"  # PyVista puts the end itself
 NAME_PX = 15
 """The height of the letters of the material written on a region."""
@@ -81,8 +85,17 @@ def material_order(materials: Mapping[str, str]) -> dict[str, int]:
     return {name: place for place, name in enumerate(dict.fromkeys(materials.values()))}
 
 
-def colours(preview: Preview, by: str, materials: Mapping[str, str] | None = None) -> Any:
-    """Return one value per cell for colouring: the name's index, NaN for a cell without one."""
+def colours(
+    preview: Preview,
+    by: str,
+    materials: Mapping[str, str] | None = None,
+    region: Sequence[int] = (),
+) -> Any:
+    """Return one value per cell for colouring: the name's index, NaN for a cell without one.
+
+    ``region`` is the tag of the region each cell is drawn as, where it is not its own
+    (:class:`~omphys_gui.model.geometry.Seen`).
+    """
     import numpy as np
 
     if by == "materials":
@@ -92,22 +105,29 @@ def colours(preview: Preview, by: str, materials: Mapping[str, str] | None = Non
             for region, name in (materials or {}).items()
             if region in preview.region_tags
         }
-        return np.array([of.get(tag, np.nan) for tag in preview.region])
+        return np.array([of.get(tag, np.nan) for tag in region or preview.region])
     order = {tag: i for i, tag in enumerate(sorted(preview.tags(by).values()))}
-    return np.array(
-        [float(order[t]) if t != NO_TAG and t in order else np.nan for t in preview.column(by)]
-    )
+    column = region if region and by == "regions" else preview.column(by)
+    return np.array([float(order[t]) if t != NO_TAG and t in order else np.nan for t in column])
 
 
-def name_spots(preview: Preview, region: str, hidden: Collection[int] = ()) -> list[int]:
+def name_spots(
+    preview: Preview, region: str, hidden: Collection[int] = (), drawn: Sequence[int] = ()
+) -> list[int]:
     """Return cells of a region where its name can be written.
 
     In a solid the one nearest to its middle as seen from each end of the axes, so that some are
     in sight from every side; one alone in the others, where nothing is behind anything.
+    ``drawn`` is the region that each cell is drawn as, where it is not its own.
     """
     import numpy as np
 
-    cells = [cell for cell in preview.cells_named("regions", region) if cell not in hidden]
+    tag, own = preview.region_tags.get(region), min(preview.dimension, 2)
+    cells = [
+        cell
+        for cell, of in enumerate(drawn or preview.region)
+        if of == tag and preview.cell_dimension[cell] == own and cell not in hidden
+    ]
     if not cells:
         return []
     corners = np.array(preview.points, dtype=float)[[preview.cells[cell] for cell in cells]]
@@ -126,18 +146,6 @@ def name_spots(preview: Preview, region: str, hidden: Collection[int] = ()) -> l
             if all(np.linalg.norm(middles[spot] - middles[other]) > apart for other in found):
                 found.append(spot)
     return [cells[spot] for spot in found]
-
-
-def between_regions(preview: Preview) -> set[int]:
-    """Return the cells of the faces between two regions: the body hides them."""
-    pairs = {face.entity for face in preview.faces if face.interface}
-    found = {cell for pair in preview.touching for cell in pair.cells}
-    facet = preview.dimension - 1
-    for cell, tag in enumerate(preview.interface):
-        inner = tag != NO_TAG or preview.entity[cell] in pairs
-        if inner and preview.cell_dimension[cell] == facet:
-            found.add(cell)
-    return found
 
 
 class Scene:
@@ -175,21 +183,22 @@ class Scene:
         """What each region is made of, by the name to show; one without a material is not in."""
         self.highlighted: tuple[int, ...] = ()
         self._actor: Any = None
+        self._faint: Any = None  # the actor of what is see-through
         self._unused: Any = None  # the actor of the shapes in no region
         self._cells: tuple[int, ...] = ()  # the preview's cell of each cell of _actor
         self._unused_cells: tuple[int, ...] = ()
-        self._hidden: frozenset[int] = frozenset()
+        self._take(Seen((), (), (), ()))
         self.hinted: tuple[int, ...] = ()
         self._sides: Any = None  # of the cells drawn: their places, and the ends of each
 
     def show(
-        self, preview: Preview, color_by: str | None = None, hidden: Sequence[int] = ()
+        self, preview: Preview, color_by: str | None = None, seen: Seen | None = None
     ) -> None:
         """Draw a preview (replacing the one shown), coloured by ``color_by``."""
         before = self.mesh.bounds if self.preview is not None else None
         flat = self.preview is not None and self.preview.dimension < 3
         self.preview = preview
-        self._hidden = frozenset(hidden)
+        self._take(seen or Seen((), (), (), ()))
         self.mesh = grid(preview)
         if color_by is not None:
             self.color_by = color_by
@@ -246,21 +255,31 @@ class Scene:
 
     def hide(self, cells: Sequence[int]) -> None:
         """Leave these cells out of the drawing, and draw again those left out before."""
-        self._hidden = frozenset(cells)
+        self.show_seen(Seen(tuple(cells), (), (), ()))
+
+    def show_seen(self, seen: Seen) -> None:
+        """Draw only what is seen, some of it see-through."""
+        self._take(seen)
         if self.preview is not None:
             self._draw()
             self.highlight(self.highlighted)
 
+    def _take(self, seen: Seen) -> None:
+        self._seen = seen
+        self._hidden = frozenset(seen.hidden)
+
     def _draw(self) -> None:
         assert self.preview is not None
-        values = colours(self.preview, self.color_by, self.materials) % len(self.paint.names)
+        seen = self._seen
+        values = colours(self.preview, self.color_by, self.materials, seen.region)
+        values %= len(self.paint.names)
         mesh = self.mesh.copy(deep=False)
         mesh.cell_data["colour"] = values
         unused = set(self.preview.cells_unused())
         self._unused_cells = tuple(sorted(unused - self._hidden))
-        apart = unused | self._hidden
+        apart = unused | self._hidden | set(seen.faint)
         self._cells = tuple(i for i in range(len(self.preview.cells)) if i not in apart)
-        self._actor = self._unused = self._sides = None
+        self._actor = self._unused = self._sides = self._faint = None
         self.hinted = ()
         self.plotter.remove_actor(HINT_ACTOR, render=False)
         self.plotter.remove_actor(MESH_ACTOR, render=False)
@@ -268,6 +287,8 @@ class Scene:
         self.plotter.remove_actor(OUTLINE_ACTOR, render=False)
         self.plotter.remove_actor(CELLS_ACTOR, render=False)
         self.plotter.remove_actor(NAMES_ACTOR, render=False)
+        self.plotter.remove_actor(FAINT_ACTOR, render=False)
+        self.plotter.remove_actor(FAINT_LINES_ACTOR, render=False)
         if self._cells:  # PyVista takes no empty mesh
             self._actor = self._draw_named(mesh, whole=not apart)
             if self.preview.dimension == 3:
@@ -276,6 +297,8 @@ class Scene:
                 self._draw_cells(mesh)
             if self.color_by == "materials":
                 self._write_materials()
+        if seen.faint:
+            self._draw_faint(mesh)
         if self._unused_cells:
             self._unused = self.plotter.add_mesh(
                 mesh.extract_cells(list(self._unused_cells)),
@@ -296,9 +319,9 @@ class Scene:
         assert self.preview is not None
         points = np.array(self.preview.points, dtype=float)
         places, names = [], []
-        out = self._hidden | between_regions(self.preview)
+        out = {*self._hidden, *self._seen.faint, *self._seen.inner}
         for region, name in self.materials.items():
-            for cell in name_spots(self.preview, region, out):
+            for cell in name_spots(self.preview, region, out, self._seen.region):
                 places.append(points[list(self.preview.cells[cell])].mean(axis=0))
                 names.append(name)
         if not places:
@@ -342,6 +365,35 @@ class Scene:
             name=MESH_ACTOR,
             reset_camera=False,
         )
+
+    def _draw_faint(self, mesh: Any) -> None:
+        """Draw what is see-through: its colour, pale, and its edges. A click goes through it."""
+        part = mesh.extract_cells(list(self._seen.faint))
+        self._faint = self.plotter.add_mesh(
+            part,
+            scalars="colour",
+            cmap=list(self.paint.names),
+            clim=(-0.5, len(self.paint.names) - 0.5),
+            nan_color=UNNAMED_COLOR,
+            opacity=FAINT_OPACITY,
+            ambient=1.0,
+            diffuse=0.0,
+            show_scalar_bar=False,
+            pickable=False,
+            name=FAINT_ACTOR,
+            reset_camera=False,
+        )
+        edges = outline(part)
+        if edges.n_points:
+            self.plotter.add_mesh(
+                edges,
+                color=self.paint.ink,
+                opacity=0.5,
+                line_width=1,
+                pickable=False,
+                name=FAINT_LINES_ACTOR,
+                reset_camera=False,
+            )
 
     def _draw_outline(self, mesh: Any) -> None:
         """Draw the edges of the shapes, which the faint lines of the mesh leave to be seen."""
@@ -513,8 +565,8 @@ class Scene:
 
         A face counts when all its points are in the rectangle and some of it is not hidden
         behind another, as a click picks only what is seen. The corners are display
-        coordinates; the answer is the entities, sorted. Shapes that no region uses and hidden
-        cells are left out and hide nothing.
+        coordinates; the answer is the entities, sorted. Shapes that no region uses, and hidden
+        or see-through cells, are left out and hide nothing.
         """
         preview = self.preview
         if preview is None or self._actor is None:
@@ -574,13 +626,14 @@ class Scene:
             min(int(max(x0, x1)), width - 1),
             min(int(max(y0, y1)), height - 1),
         )
-        if self._unused is not None:
-            self._unused.VisibilityOff()  # else it hides what is behind it
+        pale = [actor for actor in (self._unused, self._faint) if actor is not None]
+        for actor in pale:
+            actor.VisibilityOff()  # else it hides what is behind it
         try:
             selection = selector.Select()
         finally:
-            if self._unused is not None:
-                self._unused.VisibilityOn()
+            for actor in pale:
+                actor.VisibilityOn()
         cells: set[int] = set()
         for i in range(selection.GetNumberOfNodes()):
             node = selection.GetNode(i)

@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
 from omphys_gui.model import placing
 from omphys_gui.model.conditions import Shown
 from omphys_gui.model.drawing import Drawing, ground_of
-from omphys_gui.model.geometry import Pick, Preview
+from omphys_gui.model.geometry import Pick, Preview, Seen
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.language import later
 from omphys_gui.qt.drawing import DrawingPanel
@@ -118,6 +118,8 @@ class GeometryView(QWidget):
         The user left the drawing sheet without an outline.
     placed(object)
         The shape with handles was moved or turned: its new ``move`` or ``rotate``, by key.
+    all_wanted()
+        The user asked to see all again: who hid shapes here is to show them.
     """
 
     picked = Signal(object)
@@ -128,6 +130,7 @@ class GeometryView(QWidget):
     drawn = Signal(object)
     drawing_given_up = Signal()
     placed = Signal(object)
+    all_wanted = Signal()
 
     def __init__(
         self,
@@ -142,6 +145,7 @@ class GeometryView(QWidget):
         self.scene: Any = None
         self.highlighted: tuple[int, ...] = ()
         self.hidden_shapes: tuple[str, ...] = ()
+        self._unseen: dict[str, bool] = {}  # the regions hidden, and those see-through: False
         self._press: tuple[int, int] | None = None
         self._right_press: tuple[int, int] | None = None
         self._mesh_lines = False
@@ -164,6 +168,8 @@ class GeometryView(QWidget):
 
         self.axis_names: Callable[[], Sequence[str]] = lambda: ("x", "y", "z")
         """The names of the coordinates of the model."""
+        self.pairs: Callable[[], Mapping[str, Sequence[str]]] = dict
+        """The two regions of each interface of the model."""
 
         self.color_box = CompactBox(self)
         self.color_box.setAccessibleName(self.tr("Colour the geometry by"))
@@ -274,6 +280,22 @@ class GeometryView(QWidget):
         layout.addWidget(self.legend)
         self.materials_legend = MaterialsLegend(self)
         layout.addWidget(self.materials_legend)
+        self.unseen_row = QWidget(self)
+        """What of the geometry is not seen now, and the button that brings it all back."""
+        unseen = QHBoxLayout(self.unseen_row)
+        unseen.setContentsMargins(0, 0, 0, 0)
+        self.unseen_label = QLabel(self.unseen_row)
+        self.unseen_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.unseen_label.setWordWrap(True)
+        self.all_button = QPushButton(self.tr("Show &all"), self.unseen_row)
+        self.all_button.setToolTip(
+            self.tr("See every region and every shape of the geometry again")
+        )
+        self.all_button.clicked.connect(lambda _checked=False: self.show_all())
+        unseen.addWidget(self.unseen_label, 1)
+        unseen.addWidget(self.all_button)
+        self.unseen_row.setVisible(False)
+        layout.addWidget(self.unseen_row)
         self.row = PlacingRow(self)
         self.row.typed.connect(self._typed)
         layout.addWidget(self.row)
@@ -342,6 +364,9 @@ class GeometryView(QWidget):
         self.canvas.say()
         self.place(None)
         self.preview = preview
+        regions = preview.region_tags if self.is_solid else {}
+        self._unseen = {name: on for name, on in self._unseen.items() if name in regions}
+        self._say_unseen()
         self._keep_unnamed(())
         self._fill_names()
         self._say_materials()
@@ -351,8 +376,7 @@ class GeometryView(QWidget):
             self.names_button.setChecked(True)  # nothing else picks; the choice stays as it was
         if self.scene is not None:
             self.canvas.cover(on=False)
-            hidden = preview.cells_only_of(self.hidden_shapes)
-            self.scene.show(preview, self.color_by, hidden)
+            self.scene.show(preview, self.color_by, self._seen(preview))
             self._draw_axes()
         self._places = None
         self._draw_conditions()
@@ -376,9 +400,83 @@ class GeometryView(QWidget):
     def hide_shapes(self, names: Sequence[str]) -> None:
         """Draw the geometry without what these shapes alone make, now and in later previews."""
         self.hidden_shapes = tuple(names)
+        self._see()
+
+    @property
+    def hidden_regions(self) -> tuple[str, ...]:
+        """The regions of a solid that are not drawn: their faces against others still are."""
+        return tuple(name for name, hidden in self._unseen.items() if hidden)
+
+    @property
+    def faint_regions(self) -> tuple[str, ...]:
+        """The regions of a solid that let what is behind them be seen, and be clicked."""
+        return tuple(name for name, hidden in self._unseen.items() if not hidden)
+
+    @property
+    def sees_all(self) -> bool:
+        """Whether nothing is hidden nor see-through."""
+        return not self._unseen and not self.hidden_shapes
+
+    def hide_region(self, region: str, on: bool = True) -> None:
+        """Hide a region of a solid, now and in later previews, or show it again."""
+        self._change_unseen(region, hidden=True, on=on)
+
+    def see_through(self, region: str, on: bool = True) -> None:
+        """Make a region of a solid see-through, now and in later previews, or whole again."""
+        self._change_unseen(region, hidden=False, on=on)
+
+    def _change_unseen(self, region: str, *, hidden: bool, on: bool) -> None:
+        self._unseen.pop(region, None)
+        if on:
+            self._unseen[region] = hidden
+            self.highlight(())  # the colour of what was clicked would hide what is inside
+        self._see()
+
+    def rename_region(self, old: str, new: str) -> None:
+        """Keep a region as it is seen under its new name."""
+        self._unseen = {new if name == old else name: on for name, on in self._unseen.items()}
+        self._say_unseen()
+
+    def show_all(self) -> None:
+        """See all of the geometry again."""
+        inside = self.all_button.hasFocus()
+        self._unseen = {}
+        self._see()
+        if self.hidden_shapes:
+            self.all_wanted.emit()
+        if inside:  # the button goes away
+            self.color_box.setFocus()
+
+    def regions_at(self, pick: Pick) -> tuple[str, ...]:
+        """Return the regions of a place: the two that a face lies between, or its own."""
+        if self.preview is None or not pick.facet:
+            return (pick.region,) if pick.region else ()
+        return self.preview.around(self.pairs())[pick.cell]
+
+    def _seen(self, preview: Preview) -> Seen:
+        return preview.seen(
+            self.hidden_shapes, self.hidden_regions, self.faint_regions, self.pairs()
+        )
+
+    def _see(self) -> None:
+        """Draw what is seen now, and say what is not."""
+        self._say_unseen()
         if self.scene is not None and self.preview is not None:
-            self.scene.hide(self.preview.cells_only_of(self.hidden_shapes))
+            self.scene.show_seen(self._seen(self.preview))
             self._draw_conditions()
+
+    def _say_unseen(self) -> None:
+        said = [
+            text.format(", ".join(names))
+            for text, names in (
+                (self.tr("Hidden: {0}"), (*self.hidden_regions, *self.hidden_shapes)),
+                (self.tr("See-through: {0}"), self.faint_regions),
+            )
+            if names
+        ]
+        self.unseen_label.setText(" \N{MIDDLE DOT} ".join(said))
+        on = bool(said) and self.preview is not None and self.sheet.isHidden()
+        self.unseen_row.setVisible(on)
 
     def show_conditions(self, conditions: Sequence[Shown]) -> None:
         """Show on the geometry where some conditions are, with a line that says what each is."""
@@ -420,7 +518,7 @@ class GeometryView(QWidget):
 
             if self._places is None:
                 self._places = Places(self.preview)
-            self._places.hidden = frozenset(self.preview.cells_only_of(self.hidden_shapes))
+            self._places.hidden = frozenset(self._seen(self.preview).hidden)
             self.symbols.scale = self.devicePixelRatioF()
             self.symbols.show(self.scene, self._places, self._conditions, self.scene.paint)
         else:
@@ -433,6 +531,8 @@ class GeometryView(QWidget):
             self.stop_drawing()  # what it has is not in the model any more
         self.place(None)
         self.preview = None
+        self._unseen = {}
+        self._say_unseen()
         self._keep_unnamed(())
         self.names.clear()
         self._show_names()
@@ -703,6 +803,7 @@ class GeometryView(QWidget):
             widget.setVisible(not on)
         self.names.setVisible(not on and self.names_button.isChecked())
         self._say_materials()
+        self._say_unseen()
 
     def _give_up_drawing(self) -> None:
         self.stop_drawing()

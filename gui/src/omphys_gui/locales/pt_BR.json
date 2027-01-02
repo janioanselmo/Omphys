@@ -2092,5 +2092,13 @@
   "It writes the names there are now: {0}": "Escreve os nomes que existem agora: {0}",
   "Each one is already in another like this": "Cada um já está em outro item como este",
   "no material": "sem material",
-  ". {0} was of no other region and was taken out: Undo has it": ". {0} não era de nenhuma outra região e foi retirado: Desfazer o traz de volta"
+  ". {0} was of no other region and was taken out: Undo has it": ". {0} não era de nenhuma outra região e foi retirado: Desfazer o traz de volta",
+  "Show &all": "Mostrar &tudo",
+  "See every region and every shape of the geometry again": "Ver de novo todas as regiões e todas as formas da geometria",
+  "Hidden: {0}": "Ocultas: {0}",
+  "See-through: {0}": "Transparentes: {0}",
+  "&Hide": "&Ocultar",
+  "Leave the region out of the view, to reach the faces behind it": "Tirar a região da vista, para alcançar as faces atrás dela",
+  "&See-through": "&Transparente",
+  "See what is inside the region; a click goes through it": "Ver o que está dentro da região; o clique passa por ela"
 }
