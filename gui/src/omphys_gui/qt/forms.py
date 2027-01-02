@@ -387,7 +387,7 @@ class NamesEditor(FieldEditor):
 
     def choices(self) -> tuple[str, ...]:
         """Return the names this field may pick, as the model declares them."""
-        return self._names(self.spec.picks) if self.spec.picks else ()
+        return tuple(dict.fromkeys(n for kind in self.spec.kinds for n in self._names(kind)))
 
     def toggle(self, name: str, on: bool) -> None:
         """Add or take out one name (what the menu and, later, the 3D view do)."""

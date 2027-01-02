@@ -887,3 +887,9 @@ def test_a_block_taken_out_and_put_back_is_the_same_to_the_check(
             key: old[key] for key in old.keys() - maps.keys()
         }
     assert _messages(document) == before
+
+
+def test_the_values_of_a_material_have_the_signs_of_the_units(tmp_path: Path) -> None:
+    lines = [line for each in library_materials(tmp_path) for line in each.details().splitlines()]
+    said = "\n".join(line for line in lines if "  [" in line)  # the values, not the references
+    assert "\N{DEGREE SIGN}C" in said and "degC" not in said

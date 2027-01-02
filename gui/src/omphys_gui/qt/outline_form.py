@@ -239,6 +239,9 @@ class OutlineEditor(FieldEditor):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.horizontalHeader().setMinimumSectionSize(40)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(  # its title is the longest
+            len(COLUMNS) - 1, QHeaderView.ResizeMode.ResizeToContents
+        )
         line = self.table.verticalHeader().defaultSectionSize()
         self.table.setFixedHeight(line * (_ROWS_SHOWN + 1) + 8)
         self._cells = _Cells(self.table)

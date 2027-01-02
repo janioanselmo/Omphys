@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from pytestqt.qtbot import QtBot
 
+from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.run import EngineSettings
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.run import EnginePanel
@@ -83,6 +84,18 @@ def test_run_with_progress_and_log(window: MainWindow, qtbot: QtBot, tmp_path: P
     assert "Finished" in log
     assert window.run_progress.done is not None
     assert window.run_action.isEnabled() and not window.abort_action.isEnabled()
+
+
+def test_a_run_that_ended_is_not_told_over_another_model(
+    window: MainWindow, qtbot: QtBot, tmp_path: Path
+) -> None:
+    window.run_popen = fake_engine(tmp_path)
+    assert window.run_model()
+    window.set_document(ModelDocument())
+    assert not window.progress_bar.isHidden(), "it still runs, and can be stopped"
+    qtbot.waitUntil(lambda: window.last_outcome is not None, timeout=30_000)
+    window.new_model()
+    assert window.run_label.text() == "" and window.progress_bar.isHidden()
 
 
 def test_abort_stops_the_engine(window: MainWindow, qtbot: QtBot, tmp_path: Path) -> None:

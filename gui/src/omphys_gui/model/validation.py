@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from omphys_gui.model import messages
-from omphys_gui.model.document import KeyPath
+from omphys_gui.model.document import KeyPath, ModelDocument
 from omphys_gui.model.geometry import PreviewOutcome
 from omphys_gui.model.language import later, tr
 from omphys_gui.model.outline import OutlineNode, find
@@ -176,6 +176,7 @@ def validate(
         )
     findings = (
         *findings_of(report.problems, Severity.ERROR),
+        *_behind_the_studies(text, report, base_folder),
         *findings_of(report.warnings, Severity.WARNING),
         *findings_of(report.notes, Severity.NOTE),
     )
@@ -188,6 +189,53 @@ def validate(
         sweep=sweep.describe() if sweep else "",
         axes=axes,
         points=sweep.size if sweep else 0,
+    )
+
+
+STAND_INS: tuple[Mapping[str, Any], ...] = (
+    {"type": "stationary"},
+    {"type": "transient", "span": {"start": "0 s", "end": "1 s", "step": "1 s"}},
+    {"type": "eigenfrequency", "modes": 1},
+)
+"""The steps a model without a study is checked with: what is wrong with each of them is wrong."""
+
+_STUDY_BLOCKS = ("studies", "co_simulation", "sweep", "verification")
+"""The blocks that depend on the studies, by their names or by what they solve."""
+
+
+def _behind_the_studies(
+    text: str, report: Any, base_folder: str | Path | None
+) -> tuple[Finding, ...]:
+    """Return what else is wrong in a model whose studies are not written yet.
+
+    The check looks into the physics and the materials only once every section has its shape, so
+    a model without a study would seem to lack nothing else. Here it is checked with each of
+    :data:`STAND_INS` in their place.
+    """
+    from omphys.interfaces.api import validate_text
+
+    hidden = bool(report.problems) and report.document is None
+    if not hidden or any(tuple(p.location)[:1] != ("studies",) for p in report.problems):
+        return ()
+    written = ModelDocument(text)
+    checks = []
+    try:
+        for step in STAND_INS:
+            model = ModelDocument(text)
+            model.set_value(("studies",), {"study": {"steps": [dict(step)]}})
+            checks.append(
+                findings_of(validate_text(model.text, base_folder).problems, Severity.ERROR)
+            )
+    except Exception:  # noqa: BLE001 (what the check of the model itself said stands)
+        return ()
+    first, *others = checks
+    same = [{(item.path, item.message) for item in found} for found in others]
+    return tuple(
+        replace(item, line=written.line_of(item.path), column=None)
+        for item in first
+        if item.path
+        and item.path[0] not in _STUDY_BLOCKS
+        and all((item.path, item.message) in found for found in same)
     )
 
 
@@ -237,14 +285,16 @@ def with_preview(
     findings : sequence of Finding
         The check's findings. A problem it tells already is not repeated.
     outcome : PreviewOutcome or None
-        The preview. Its problems are errors when it could not be built, else warnings.
+        The preview. Its problems are errors when it could not be built, else warnings; one that
+        was given up for taking too long is a warning too.
     line_of : callable
         Gives the line of a key path in the text of now, which may have changed since.
     """
     if outcome is None:
         return tuple(findings)
     known = {item.message for item in findings}
-    severity = Severity.ERROR if outcome.preview is None else Severity.WARNING
+    failed = outcome.preview is None and not outcome.late
+    severity = Severity.ERROR if failed else Severity.WARNING
     more = []
     for problem in outcome.problems:
         message = with_carets(problem.message)
