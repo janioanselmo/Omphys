@@ -309,7 +309,8 @@ at work, so that the solve after that one stops at either, with 101 or 56.
   same options, and the residual vector. The problem, its matrix, its forms and its callbacks stay. This is so for
   a physics on its own, a group of any kind and the continuation.
 
-With only the second, the 5 runs end in the same messages, after 2 to 9 replacements; with the first, there is none.
+With only the second, the 4 runs tried (3 of the 5 and an adaptive one) end in clear messages, after 2 to 9
+replacements; with the first, there is none.
 
 **Whose contrast it is.** When Newton's method failed in a coupled group, the message also named the regions
 that only far weaker surroundings hold (ADR 0089) in every physics of the group. Where the temperature failed, it blamed
