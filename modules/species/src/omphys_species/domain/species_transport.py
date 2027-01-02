@@ -350,6 +350,31 @@ def _fixed_by_others(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
             )
 
 
+def fixed_by_one_value(
+    model: SimulationModel, setup: PhysicsSetup, step: Step
+) -> Iterable[Finding]:
+    """Refuse a fixed concentration that reads a global or a state variable.
+
+    The solver gives the value of an essential condition the fields of the other physics
+    only (ADR 0018). The model calls it (``model_rules``).
+    """
+    kinds = {str(s.name): "a state variable" for s in model.state_variables}
+    kinds |= {str(g.name): "a global variable" for g in model.global_variables}
+    for index, condition in enumerate(setup.boundary_conditions):
+        if str(condition.type) != "concentration":
+            continue
+        value = condition.parameters.value("concentration")
+        if not isinstance(value, Expression):
+            continue
+        for name in sorted(kinds.keys() & set(value.fields)):
+            yield Finding(
+                f"boundary condition concentration: the value may not read {name}, "
+                f"{kinds[name]}; it may vary in space and time and read the fields of other "
+                "physics",
+                ("physics", str(setup.label), "boundary_conditions", index, "concentration"),
+            )
+
+
 def _partition_without_exchange(setup: PhysicsSetup, space: Space) -> Iterable[Finding]:
     """Refuse an immobile form with a broken concentration (state variables, ADR 0042)."""
     if not setup.source_states():
@@ -655,7 +680,7 @@ SPECIES_TRANSPORT = PhysicsInterface(
         immobile_exchange_rules,
     ),
     step_rules=(stabilised_storage,),
-    model_rules=(eigen_needs, advected_modes),
+    model_rules=(eigen_needs, advected_modes, fixed_by_one_value),
     area="chemistry",
     synonyms=("concentration", "diffusion", "solute"),
 )

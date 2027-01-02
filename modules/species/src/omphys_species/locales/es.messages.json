@@ -17,5 +17,7 @@
   "SUPG on (streamline_stabilization {0})": "SUPG activado (streamline_stabilization {0})",
   "SUPG off": "SUPG desactivado",
   "SUPG off: {0:said}": "SUPG desactivado: {0}",
-  "SUPG on (streamline_stabilization {0}): {1:said}": "SUPG activado (streamline_stabilization {0}): {1}"
+  "SUPG on (streamline_stabilization {0}): {1:said}": "SUPG activado (streamline_stabilization {0}): {1}",
+  "boundary condition concentration: the value may not read {0}, a global variable": "condición de contorno concentration: el valor no puede leer {0}, una variable global",
+  "boundary condition concentration: the value may not read {0}, a state variable": "condición de contorno concentration: el valor no puede leer {0}, una variable de estado"
 }
