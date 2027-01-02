@@ -5,7 +5,8 @@
 - One power over two faces of different areas: the same run, to round-off, as the flux
   P / (A1 + A2) written by hand, and each face takes its share.
 - A tube (2d_axisymmetric) heated over the whole circle: P ln(r2/r1) / (2 pi k H).
-- Curved cells: what enters is P, although their area is not integrated exactly.
+- Curved cells: what enters is P to round-off, although their area is not integrated exactly (with
+  a convection on the same face, to the quadrature: 1e-6 on a very coarse mesh).
 - A face that a contact resistance splits between two bodies counts once, whole.
 - A face between two regions, outer for a physics solved on one of them.
 - A power that varies in time; a face on the axis, which has no area.
@@ -76,7 +77,7 @@ def _solve(
     assert report.result is not None
     flows = {q.boundary: q.value for q in report.result.boundary_quantities}
     [field] = [f for f in report.result.fields if f.name == "temperature"]
-    return flows, field.maximum, list(report.result.notes)
+    return flows, field.maximum, report.manifest["engine"].get("notes", [])
 
 
 COLD = "type: temperature, boundaries: cold, temperature: 300 K"
@@ -156,26 +157,46 @@ def test_tube_heated_over_the_whole_circle(write_model: Write, shared_dir: Path)
     assert any("0.00314 m^2" in note for note in notes), notes  # 2 pi r1 H
 
 
+SHELLS = {
+    "2d": "  source: {primitive: annulus, inner_radius: 0.5 m, outer_radius: 1 m, "
+    "sides: {hot: outer, cold: inner}}",
+    "3d": """\
+  source:
+    shapes:
+      ball: {primitive: sphere, radius: 1 m}
+      hole: {primitive: sphere, radius: 0.5 m}
+    regions: {bar: {difference: [ball, hole]}}
+    boundaries: {hot: ball.outer, cold: hole.outer}""",
+}
+
+
 @pytest.mark.parametrize("space", ["2d", "3d"])
-def test_curved_cells_take_all_of_it(space: str, write_model: Write, shared_dir: Path) -> None:
-    primitive = "disk" if space == "2d" else "sphere"
+@pytest.mark.parametrize("cooled", [False, True])
+def test_curved_cells_take_all_of_it(
+    space: str, cooled: bool, write_model: Write, shared_dir: Path
+) -> None:
+    conditions = [COLD, f"type: total_power, boundaries: hot, power: {P} W"]
+    if cooled:
+        conditions.append(
+            "type: convection, boundaries: hot, heat_transfer_coefficient: 10 W/(m^2*K), "
+            "external_temperature: 300 K"
+        )
     flows, _, _ = _solve(
         write_model,
         shared_dir,
-        f"curved_{space}",
-        [
-            f"type: total_power, boundaries: skin, power: {P} W",
-            "type: convection, boundaries: skin, heat_transfer_coefficient: 10 W/(m^2*K), "
-            "external_temperature: 300 K",
-        ],
+        f"curved_{space}_{cooled}",
+        conditions,
         space=space,
-        boundaries="skin",
-        geometry=f"  source: {{primitive: {primitive}, radius: 1 m, sides: {{skin: outer}}}}",
+        boundaries="hot, cold",
+        geometry=SHELLS[space],
         mesh="max_size: 0.5 m, geometric_order: 2",
         extra="    discretization: {degree: 2}\n",
     )
-    # all that enters leaves by convection: the net flow through the skin is zero
-    assert flows["skin"] == pytest.approx(0.0, abs=1e-9 * P)
+    if cooled:  # with the convection, the flow is reported at the points of a higher quadrature
+        assert -flows["hot"] == pytest.approx(flows["cold"], abs=1e-5 * P)
+    else:
+        assert flows["hot"] == pytest.approx(-P, rel=1e-12)
+        assert flows["cold"] == pytest.approx(P, rel=1e-9)
 
 
 HALVES = """\

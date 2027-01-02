@@ -72,7 +72,7 @@ def _solve(
     extra: str = "",
     e: float = E,
     nu: float = 0.3,
-) -> tuple[dict[tuple[str, str], float], dict[str, float]]:
+) -> tuple[dict[tuple[str, str], float], list[float]]:
     """Run a model; return the forces on each face and the displacement of the tip."""
     listed = "\n".join(f"      - {{{c}}}" for c in conditions)
     text = MODEL.format(name=name, conditions=listed, extra=extra, e=e, nu=nu, **shape)
@@ -81,8 +81,7 @@ def _solve(
     assert report.result is not None
     forces = {(q.name, q.boundary): q.value for q in report.result.boundary_quantities}
     [row] = rows(out / name / "main_solid_probes.csv")
-    found = {k.split(" ")[0]: float(v) for k, v in row.items() if k.startswith("displacement")}
-    return forces, found
+    return forces, [float(row[f"displacement[{i}] [m]"]) for i in range(int(shape["space"][0]))]
 
 
 def test_bar_pulled_by_a_force(
@@ -92,7 +91,7 @@ def test_bar_pulled_by_a_force(
     forces, tip = _solve(write_model, probe_rows, shared_dir, "bar", [*HELD, pull], BOX)
     assert forces["reaction_force_x", "right"] == pytest.approx(FORCE, rel=1e-12)
     assert forces["reaction_force_x", "left"] == pytest.approx(-FORCE, rel=1e-8)
-    assert tip["displacement_x"] == pytest.approx(FORCE * 1.0 / (E * 0.02), rel=1e-8)
+    assert tip[0] == pytest.approx(FORCE * 1.0 / (E * 0.02), rel=1e-8)
 
 
 def test_plane_model_takes_it_per_metre_of_depth(
@@ -110,7 +109,7 @@ def test_plane_model_takes_it_per_metre_of_depth(
     pull = f"type: total_force, boundaries: right, force_x: {FORCE} N"
     forces, tip = _solve(write_model, probe_rows, shared_dir, "plate", [*HELD[:2], pull], plate)
     assert forces["reaction_force_x", "left"] == pytest.approx(-FORCE, rel=1e-8)
-    assert tip["displacement_x"] == pytest.approx(FORCE * 1.0 / (E * 0.2), rel=1e-8)
+    assert tip[0] == pytest.approx(FORCE * 1.0 / (E * 0.2), rel=1e-8)
 
 
 @pytest.mark.parametrize("mixed", [False, True])
@@ -166,7 +165,7 @@ def test_tube_pushed_over_the_whole_ring(
     area = math.pi * (0.03**2 - 0.02**2)
     assert forces["reaction_force_z", "top"] == pytest.approx(-1e4, rel=1e-12)
     assert forces["reaction_force_z", "foot"] == pytest.approx(1e4, rel=1e-8)
-    assert tip["displacement_z"] == pytest.approx(-1e4 * 0.1 / (E * area), rel=1e-7)
+    assert tip[1] == pytest.approx(-1e4 * 0.1 / (E * area), rel=1e-7)
 
 
 def test_large_displacements_keep_the_first_area(
@@ -186,5 +185,5 @@ def test_large_displacements_keep_the_first_area(
         e=e,
         nu=0.0,
     )
-    assert tip["displacement_x"] == pytest.approx(stretch - 1, rel=1e-6)
+    assert tip[0] == pytest.approx(stretch - 1, rel=1e-6)
     assert forces["reaction_force_x", "left"] == pytest.approx(-force, rel=1e-6)

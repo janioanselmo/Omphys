@@ -25,7 +25,8 @@ by it as the traction, the heat flux or the current density that it already had.
   potential: that is another problem, with another unknown.
 - **The area is that of the integral of the load**: on the mesh, with the revolution, over every process and, where a
   contact breaks the field, over both sides. On curved cells it is integrated at the points of the load's own form,
-  so that the total is kept although the area itself is not exact.
+  so that the total is kept although the area itself is not exact. With a convection on the same face the reported
+  flow is integrated at more points, and the two agree to about 1e-6 on a very coarse mesh.
 - **In plane 2D the value is per metre of depth, in 1D per square metre**, as the totals of the results and the `charge`
   of a floating conductor are. A note of the run says the area and this.
 - **The total may vary in time only.** In space it has no meaning; with a field it would be a feedback on an average.

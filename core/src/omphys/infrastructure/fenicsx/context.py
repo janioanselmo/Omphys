@@ -1483,13 +1483,13 @@ class FenicsxContext:
             )
             raise SimulationError(msg)
         unit = self.boundary_measure_unit
-        note = f"physics {self.setup.label}: {what} on {names}: "
+        where = f"physics {self.setup.label}: {what} on {names}"
         if unit == "m^2":
-            note += f"spread evenly over {area:.3g} m^2"
+            note = f"{where}: spread evenly over {area:.3g} m^2"
         elif unit == "m":
-            note += f"spread evenly over {area:.3g} m; it is per metre of depth"
+            note = f"{where}: spread evenly over {area:.3g} m; it is per metre of depth"
         else:
-            note += f"spread evenly over {round(area)} point(s); it is per square metre"
+            note = f"{where}: spread evenly over {round(area)} point(s); it is per square metre"
         if note not in self.notes:
             self.notes.append(note)
         return [self.value(total) / area for total in totals]
