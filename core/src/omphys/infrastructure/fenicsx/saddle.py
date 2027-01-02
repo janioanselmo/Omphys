@@ -249,6 +249,21 @@ class SaddleSolver:
         solver.setPythonContext(self)
         solver.getPC().setType("none")
 
+    def destroy(self, _: Any = None) -> None:
+        """Free everything this holds of PETSc; called by PETSc when it frees the solver.
+
+        Collective. Left to Python, under MPI these objects would stay in PETSc's list of garbage
+        for good, and keep MPI communicators, of which MPICH has 2048: a process was ended, without
+        a word, after some 90 flows. Another solver with this (that of the continuation, or a new
+        one in the place of one that broke) makes them again.
+        """
+        if self._outer is not None:
+            self._outer.destroy()
+        if self._rows is not None:
+            self._rows.forget()
+        self._outer = self._rows = None
+        self._parts.forget()
+
     @property
     def scale(self) -> float:
         """The factor :math:`s` of the continuity rows, once a system was solved."""
@@ -283,9 +298,7 @@ class SaddleSolver:
         try:
             self._outer.solve(right, x)
         except PETSc.Error:  # halfway through, they cannot be used again
-            self._outer.destroy()
-            self._outer = self._rows = None
-            self._parts.forget()
+            self.destroy()
             raise
         if kernel := matrix.getNullSpace():
             kernel.remove(x)
@@ -314,6 +327,7 @@ class SaddleSolver:
         operator.setUp()
         self._outer = PETSc.KSP().create(matrix.comm)
         self._outer.setOperators(operator)
+        operator.destroy()  # the solver keeps it
         self._outer.setType("fgmres")
         self._outer.setGMRESRestart(RESTART if self._parts.alone else GROUP_RESTART)
         self._outer.getPC().setType("python")
@@ -342,6 +356,11 @@ class _ScaledRows:
         self.factors.set(1.0)
         with parts.block(self.factors, parts.pressure) as rows:
             rows.set(parts.scale)
+
+    def forget(self) -> None:
+        """Free the factors and let go of the matrix."""
+        self.factors.destroy()
+        self._matrix = None
 
     def mult(self, _: Any, x: Any, y: Any) -> None:
         """Multiply; called by PETSc."""
@@ -396,6 +415,8 @@ class _Preconditioner:
         """Free the blocks and their solvers; the next matrix makes them again."""
         for item in (*self._solvers.values(), *self._blocks.values(), *self._sets):
             item.destroy()
+        if self._kernel is not None:
+            self._kernel.destroy()
         self._sets, self._blocks, self._solvers = [], {}, {}
         self._state, self._kernel = -1, None
 
@@ -453,7 +474,10 @@ class _Preconditioner:
                 database.setValue(f"{prefix}{option}", value)
             if name not in self._solvers:
                 if rigid:
-                    matrix.setNearNullSpace(rigid_body_modes(self._spaces[self.velocity])[0])
+                    modes, vectors = rigid_body_modes(self._spaces[self.velocity])
+                    matrix.setNearNullSpace(modes)
+                    for item in (modes, *vectors):  # the matrix keeps them
+                        item.destroy()
                 solver = self._solvers[name] = PETSc.KSP().create(matrix.comm)
                 solver.setOptionsPrefix(prefix)
                 solver.setOperators(matrix)
@@ -470,7 +494,9 @@ class _Preconditioner:
             if form is None or (name == "mass" and self._transport is None):
                 continue
             solver = self._solvers[name] = PETSc.KSP().create(comm)
-            solver.setOperators(self._assembled(form))
+            matrix = self._assembled(form)
+            solver.setOperators(matrix)
+            matrix.destroy()  # the solver keeps it
             solver.setType("cg")
             solver.getPC().setType("jacobi")
             solver.setNormType(PETSc.KSP.NormType.NONE)
@@ -483,6 +509,7 @@ class _Preconditioner:
             laplacian.setNullSpace(self._kernel)
         solver = self._solvers["laplacian"] = PETSc.KSP().create(comm)
         solver.setOperators(laplacian)
+        laplacian.destroy()
         solver.setType("preonly")
         solver.getPC().setType("hypre")
         solver.getPC().setHYPREType("boomeramg")

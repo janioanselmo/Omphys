@@ -125,19 +125,19 @@ class NearNullspace:
     """
 
     def __init__(self, space: Any, modes: Sequence[Mode]) -> None:
-        """Keep the space and the modes; the vectors are built with the first matrix."""
+        """Keep the space and the modes; the vectors are built for each matrix."""
         self.space = space
         self.modes = list(modes)
-        self._built: Any = None
 
     def attach(self, matrix: Any) -> None:
         """Attach the near-null space to ``matrix``, which keeps its own reference. Collective."""
         from petsc4py import PETSc
 
-        if self._built is None:
-            vectors = orthonormal_vectors(matrix, self.space, self.modes)
-            self._built = PETSc.NullSpace().create(vectors=vectors, comm=matrix.comm)
-        matrix.setNearNullSpace(self._built)
+        vectors = orthonormal_vectors(matrix, self.space, self.modes)
+        built = PETSc.NullSpace().create(vectors=vectors, comm=matrix.comm)
+        matrix.setNearNullSpace(built)
+        for item in (built, *vectors):  # left to Python, MPI would never free them
+            item.destroy()
 
     def configure(self, problem: Any) -> None:
         """Attach it to the matrix of a dolfinx (or ``dolfinx_mpc``) problem."""
