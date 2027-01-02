@@ -657,6 +657,7 @@ def test_the_output_is_added_key_by_key(catalog: Catalog) -> None:
         "acceleration",
         "region_aggregates",
         "region_integrals",
+        "boundary_integrals",
         "boundary_series",
     ]
     assert "minimum, maximum and mean" in offers["region_aggregates"].description
@@ -677,7 +678,18 @@ def test_the_output_is_added_key_by_key(catalog: Catalog) -> None:
         "acceleration",
         "region_aggregates",
         "region_integrals",
+        "boundary_integrals",
     ]
+
+
+def test_an_integral_on_a_boundary(catalog: Catalog) -> None:
+    document = _with_physics(heat="heat_transfer")
+    offer = _parts(catalog, document, OUTPUT)["boundary_integrals"]
+    path = add_part(document, catalog, OUTPUT, offer)
+    assert path == (OUTPUT, "boundary_integrals", "integral")
+    found = _found(document, OUTPUT)
+    assert "output.boundary_integrals.integral.expression" in found
+    assert can_rename(path) and can_remove(path)
 
 
 def test_an_empty_output_takes_an_integral(catalog: Catalog) -> None:

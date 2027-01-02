@@ -2629,6 +2629,7 @@ def solve_cluster(
                     kept = accumulated.setdefault(label, DerivedOutput())
                     kept.files.extend(found.files)
                     kept.quantities.extend(found.keep(instants[label]))
+                    kept.faces.extend(found.faces.keep(instants[label]))
         except SimulationError as error:
             said = with_state_faults(error, [m.context for m in members.values()])
             if newton_failed(error):  # on every process

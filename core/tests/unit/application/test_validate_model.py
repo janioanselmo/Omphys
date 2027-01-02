@@ -1344,6 +1344,87 @@ def test_output_region_integral_problems(integral: dict[str, Any], message: str)
     assert message in messages(run(data))
 
 
+def test_output_boundary_integrals() -> None:
+    data = base()
+    boundary = data["geometry"]["boundaries"][0]
+    data["output"] = {
+        "boundary_integrals": {
+            "level": {"expression": "temperature", "boundaries": boundary, "operation": "mean"},
+            "total": {"expression": "temperature", "boundaries": [boundary]},
+            "area": {"expression": "1", "boundaries": boundary, "physics": "heat"},
+            "peak": {
+                "expression": "temperature",
+                "boundaries": boundary,
+                "side": "slab",
+                "operation": "max",
+                "points_degree": 1,
+            },
+        }
+    }
+    report = run(data)
+    assert report.ok, messages(report)
+    model = report.model
+    assert model is not None
+    level, total, area, peak = model.output.boundary_integrals
+    assert level.boundaries == (Identifier(boundary),)
+    assert level.operation is IntegralOperation.MEAN
+    assert model.integral_unit(level) == "K"
+    assert model.integral_unit(total) == "K*m**2"
+    assert model.integral_unit(area) == "m^2"
+    assert peak.side == Identifier("slab")
+    assert peak.points_degree == 1
+    assert model.boundary_integrals_of(model.physics_setup("heat")) == (level, total, area, peak)
+
+
+@pytest.mark.parametrize(
+    ("integral", "message"),
+    [
+        ({"expression": "temperature"}, "output.boundary_integrals.q.boundaries"),
+        (
+            {"expression": "temperature", "boundaries": []},
+            "output.boundary_integrals.q.boundaries",
+        ),
+        ({"expression": "temperature", "boundaries": "nowhere"}, "unknown boundary nowhere"),
+        (
+            {"expression": "1", "boundaries": "FACE"},
+            "boundary integral q: the expression reads",
+        ),
+        ({"expression": "temperature +", "boundaries": "FACE"}, "boundary_integrals.q.expression"),
+        ({"expression": "grad(temperature)", "boundaries": "FACE"}, "the value is a vector"),
+        (
+            {"expression": "temperature", "boundaries": "FACE", "side": "core"},
+            "side core is not a region of physics heat",
+        ),
+        (
+            {"expression": "temperature", "boundaries": "FACE", "points_degree": 1},
+            "points_degree applies only to operation max or min",
+        ),
+        ({"expression": "temperature", "boundaries": ["FACE", "FACE"]}, "a boundary repeats"),
+    ],
+)
+def test_output_boundary_integral_problems(integral: dict[str, Any], message: str) -> None:
+    data = base()
+    face = data["geometry"]["boundaries"][0]
+    given = integral.get("boundaries")
+    if given is not None:
+        named = [
+            face if b == "FACE" else b for b in ([given] if isinstance(given, str) else given)
+        ]
+        integral = {**integral, "boundaries": named}
+    data["output"] = {"boundary_integrals": {"q": integral}}
+    assert message in messages(run(data))
+
+
+def test_two_integrals_of_one_name() -> None:
+    data = base()
+    face = data["geometry"]["boundaries"][0]
+    data["output"] = {
+        "region_integrals": {"q": {"expression": "temperature"}},
+        "boundary_integrals": {"q": {"expression": "temperature", "boundaries": face}},
+    }
+    assert "two integrals have the name q" in messages(run(data))
+
+
 def test_output_problems_point_to_the_formats() -> None:
     data = base()
     data["output"] = {"formats": ["vtk", "vtk"]}

@@ -325,6 +325,10 @@ Heat reports `heat_flow`, the heat crossing the boundary,
 ]
 ```
 
+The means, extremes and integrals that you ask for on a boundary
+([`output.boundary_integrals`](../reference/model-results.md#output)) are in the same list, with `boundary: null`
+for all the boundaries of one together.
+
 A physics may also report quantities integrated over its regions, under
 `region_quantities` (study, step, physics, name, region, unit, value, and the
 `time` in s at the end of the transient step); `region` is `null` for the total.

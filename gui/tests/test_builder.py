@@ -444,3 +444,18 @@ def test_a_shape_in_no_region_has_no_face_to_name() -> None:
     assert (pick.shape, pick.facet, pick.region) == ("pin", False, "")
     assert pick.text == "shape pin, in no region"
     assert preview.pick(0).facet and not preview.pick(0).shape
+
+
+def test_a_renamed_name_is_followed_in_an_integral_on_a_boundary(index: SchemaIndex) -> None:
+    document = ModelDocument(
+        "geometry:\n  regions: [a, b]\n  boundaries: [rim]\n"
+        "  interfaces: {joint: {between: [a, b]}}\n  source:\n    shapes: {}\n"
+        "    regions: {a: p, b: q}\n"
+        "output:\n  boundary_integrals:\n"
+        "    level: {expression: c, boundaries: [joint], side: a}\n"
+    )
+    rename(document, index, (*REGIONS, "a"), "core")
+    rename(document, index, ("geometry", "interfaces", "joint"), "skin")
+    level = document.value(("output", "boundary_integrals", "level"))
+    assert level["side"] == "core"
+    assert list(level["boundaries"]) == ["skin"]

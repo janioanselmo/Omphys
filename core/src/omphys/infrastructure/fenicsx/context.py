@@ -1410,6 +1410,59 @@ class FenicsxContext:
             return restricted
         return WeightedMeasure(restricted, 2 * math.pi * self.radius("+"))
 
+    def faces(self, boundary: Identifier, side: Identifier | None = None) -> Any:
+        """Return the faces of a boundary as ``(cell, local facet)``, one row each.
+
+        Each face has the cell that its values are taken from: the only one of an outer face,
+        or that of the region ``side`` on an interface between two regions of the physics
+        (ADR 0093). With ``side``, only the faces of the cells of that region. Each face is on
+        one process.
+        """
+        import numpy as np
+        from dolfinx import fem
+
+        topology = self.mesh.topology
+        tdim = topology.dim
+        topology.create_connectivity(tdim - 1, tdim)
+        topology.create_connectivity(tdim, tdim - 1)
+        tagged = self.facet_tags.find(self.facet_tag(boundary))
+        sides = self.model.geometry.boundary(boundary).sides
+        if sides is not None and set(sides) <= set(self.regions()):
+            kind = fem.IntegralType.interior_facet
+        else:
+            kind = fem.IntegralType.exterior_facet
+        found = np.array(
+            fem.compute_integration_domains(kind, topology, tagged), dtype=np.int32
+        ).reshape(-1, 2)
+        if side is None:
+            return found
+        return found[np.isin(found[:, 0], self.cell_tags.find(self.region_tag(side)))]
+
+    def ds_of(self, faces: Any) -> Any:
+        """Surface measure over some :meth:`faces`, read from the cell of each one.
+
+        Weighted by ``2 pi r`` on axisymmetric models.
+        """
+        import ufl
+
+        measure = ufl.Measure(
+            "ds",
+            domain=self.mesh,
+            subdomain_data=[(1, faces.reshape(-1))],
+            metadata=self.quadrature,
+        )
+        return self._weighted(measure(1))
+
+    def no_area(self) -> float:
+        """Area up to which faces have none: the round-off of those on the axis. Collective."""
+        import numpy as np
+        from mpi4py import MPI
+
+        if not self.axisymmetric:
+            return 0.0
+        size = float(np.abs(self.mesh.geometry.x).max(initial=0.0))
+        return 1e-12 * float(self.mesh.comm.allreduce(size, op=MPI.MAX)) ** 2
+
     def area(self, boundaries: Iterable[Identifier], degree: int = 1) -> float:
         """Area of some outer faces together, as the measure :meth:`ds` has it.
 
@@ -1467,16 +1520,9 @@ class FenicsxContext:
         SimulationError
             If the faces have no area, as those on the axis of revolution.
         """
-        import numpy as np
-        from mpi4py import MPI
-
         area = self.area(boundaries, degree)
         names = ", ".join(map(str, boundaries))
-        least = 0.0
-        if self.axisymmetric:  # round-off leaves some area to a face on the axis
-            size = float(np.abs(self.mesh.geometry.x).max(initial=0.0))
-            least = 1e-12 * self.mesh.comm.allreduce(size, op=MPI.MAX) ** 2
-        if area <= least:
+        if area <= self.no_area():
             msg = (
                 f"physics {self.setup.label}: {what} on {names}: no area to spread it over; "
                 "a boundary on the axis of revolution has none"

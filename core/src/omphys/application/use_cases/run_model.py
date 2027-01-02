@@ -180,7 +180,8 @@ def _field_entry(summary: FieldSummary) -> dict[str, Any]:
 def _boundary_entry(quantity: BoundaryQuantity) -> dict[str, Any]:
     """Manifest entry of a boundary quantity.
 
-    ``time`` (s) only for transient steps; ``from`` and ``to`` only on interfaces.
+    ``time`` (s) only for transient steps; ``from`` and ``to`` only on interfaces;
+    ``boundary`` is ``None`` for the boundaries of a user's integral together (ADR 0093).
     """
     entry: dict[str, Any] = {
         "study": quantity.study,

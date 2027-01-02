@@ -420,7 +420,7 @@ def test_what_is_read_and_written_is_told_and_restricts_nothing() -> None:
 
 
 def test_a_flow_is_declared_once() -> None:
-    with pytest.raises(InvariantViolationError, match="repeats boundary flows: light"):
+    with pytest.raises(InvariantViolationError, match="repeats boundary quantities: light"):
         replace(GLOW, boundary_flows=(Identifier("light"), Identifier("light")))
 
 
