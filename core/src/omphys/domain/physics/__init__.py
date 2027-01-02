@@ -93,7 +93,7 @@ from omphys.domain.physics.result_checks import (
     outside_the_data,
     temperatures_above_zero,
 )
-from omphys.domain.physics.solved import FieldMeasures, SolvedField
+from omphys.domain.physics.solved import CoarseCells, FieldMeasures, SolvedField
 from omphys.domain.physics.state import (
     DEFAULT_COUPLING_TOLERANCE,
     SourceState,
@@ -126,6 +126,7 @@ __all__ = [
     "BoundaryConditionKind",
     "BoundaryConditionType",
     "CarryingVelocity",
+    "CoarseCells",
     "ConfigurablePhysics",
     "Configure",
     "ConfiguredPhysics",

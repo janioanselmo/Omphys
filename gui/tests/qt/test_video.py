@@ -400,3 +400,29 @@ def test_what_the_window_asks_of_a_presentation(
     scene.plotter.camera.azimuth = 40.0
     assert save("presentation").camera is not None
     scene.plotter.close()
+
+
+def test_the_look_and_the_format_of_the_last_time(qtbot: QtBot, tmp_path: Path) -> None:
+    dialog = _dialog(qtbot, "cantilever_modes", tmp_path / "0")
+    assert (dialog.look, dialog.format) == ("plain", "gif")
+    dialog.look_box.setCurrentIndex(dialog.look_box.findData("presentation"))
+    dialog.format_box.setCurrentIndex(dialog.format_box.findData("picture"))
+    dialog.reject()
+    again = _dialog(qtbot, "cantilever_modes", tmp_path / "1")
+    assert (again.look, again.format) == ("plain", "gif"), "nothing was saved"
+    again.look_box.setCurrentIndex(again.look_box.findData("presentation"))
+    again.format_box.setCurrentIndex(again.format_box.findData("picture"))
+    again.accept()
+    last = _dialog(qtbot, "cantilever_modes", tmp_path / "2")
+    assert (last.look, last.format) == ("presentation", "picture")
+    assert last.path_edit.text().endswith(".png")
+
+
+def test_what_was_saved_is_not_told_over_another_model(qtbot: QtBot) -> None:
+    view = ResultsView(render=False)
+    qtbot.addWidget(view)
+    for row in (view.video_row, view.report_row):
+        row.label.setText("Saved a.png.")
+        row.show()
+    view.clear()
+    assert view.video_row.isHidden() and view.report_row.isHidden()

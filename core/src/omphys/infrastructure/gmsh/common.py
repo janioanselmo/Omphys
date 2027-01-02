@@ -117,6 +117,11 @@ def build_mesh(gmsh: Any, plan: GmshPlan, model: SimulationModel) -> dict[str, A
         If the plan cannot be built or the curved cells are folded over.
     """
     report = plan.build(gmsh, plan.dimension)
+    entities = [] if plan.ready_made else gmsh.model.getEntities(plan.dimension)
+    if empty := [tag for _, tag in entities if not _has_cells(gmsh, plan.dimension, tag)]:
+        # Seen in a sphere of 1000 km, with a warning of Gmsh only.
+        msg = f"Gmsh made no cells in {len(empty)} of the {len(entities)} parts of the geometry"
+        raise SimulationError(msg, SOURCE)
     if optimizable(plan) and model.mesh.optimize:
         optimize_cells(gmsh)
     if model.mesh.adaptive is not None and (curved := curved_sides(gmsh, plan.dimension)):
@@ -128,6 +133,10 @@ def build_mesh(gmsh: Any, plan: GmshPlan, model: SimulationModel) -> dict[str, A
     region_tags, _, _ = model_tags(model)
     repaired = raise_order(gmsh, plan.dimension, region_tags.values(), GEOMETRIC_ORDER)
     return {**report, "geometric_order": 2, "repaired_cells": repaired}
+
+
+def _has_cells(gmsh: Any, dimension: int, tag: int) -> bool:
+    return len(gmsh.model.mesh.getElementTypes(dimension, tag)) > 0
 
 
 def optimizable(plan: GmshPlan) -> bool:
@@ -355,6 +364,40 @@ def cell_partitioner() -> Any:
     if scotch is None:
         return create_cell_partitioner(GhostMode.shared_facet, 2)
     return create_cell_partitioner(scotch(), GhostMode.shared_facet, 2)
+
+
+SMALL_SHAPE = 1e-5
+"""Length of a shape, in m, below which OpenCASCADE may fail or lose it: it works to 1e-7 m."""
+
+
+@contextmanager
+def small_shapes_told(smallest: float) -> Iterator[None]:
+    """Say that a shape is too small for OpenCASCADE, when the geometry cannot be built.
+
+    Parameters
+    ----------
+    smallest : float
+        The smallest length of the shapes, in m.
+
+    Raises
+    ------
+    SimulationError
+        In place of the error, if ``smallest`` is below :data:`SMALL_SHAPE`.
+    """
+    try:
+        yield
+    except Exception as error:
+        if smallest >= SMALL_SHAPE:
+            raise
+        what, where = f"Gmsh failed: {error}", SOURCE
+        if isinstance(error, SimulationError):
+            what, where = str(error), error.location
+        msg = (
+            f"{what}; the smallest length of the shapes is {smallest:.3g} m, and shapes below "
+            "about 1e-5 m may fail, because the CAD kernel takes points 1e-7 m apart as one: "
+            "mesh the geometry elsewhere, in a larger unit, and give the file with its unit"
+        )
+        raise SimulationError(msg, where) from error
 
 
 @contextmanager

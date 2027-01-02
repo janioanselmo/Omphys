@@ -290,7 +290,9 @@ messages of `wsl.exe` where WSL never was. The procedure is in [how to maintain]
 `releases/latest` never leads to it. It does have a signed list, at its own address, because its interface installs the engine from
 there. So the field `version` of format 1 also takes `X.Y.ZrcN`, and only there. The format keeps its number: a version up to 1.6.3 refuses
 such a list, which is what is wanted if one came to the latest address by mistake, and the later ones read it and offer nothing. Who has the candidate gets
-2.0.0 as any other update, which removes the candidate. A candidate does not offer at the start to remove older versions, interface
+2.0.0 as any other update, which removes the candidate; but the engine of a final version that the candidate was using stays, because
+the interface beside it is still installed. In the same way, removing by hand the engine in use (`-Uninstall -Version`) gives its place to the newest final
+one that stays. A candidate does not offer at the start to remove older versions, interface
 or engine, because who tries it goes on needing the final one; the menu still does, and 2.0.0 offers it again. *Not done:* a channel of candidates in the interface. It would need a second address and a setting, for some weeks a year.
 
 **The next major version.** The CI goes from a published version to the next major one, and not any more to the next correction: it is the

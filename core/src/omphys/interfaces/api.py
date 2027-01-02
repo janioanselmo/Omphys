@@ -7,6 +7,7 @@ scripts, the CLI and future GUIs rely on.
 from __future__ import annotations
 
 import math
+import re
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -16,7 +17,7 @@ from typing import Any, TextIO
 
 from omphys import __version__
 from omphys.application.dto.convert import Problem, quantity
-from omphys.application.dto.migration import is_material
+from omphys.application.dto.migration import CORE_SCHEMA_VERSION, is_material
 from omphys.application.dto.parameters import PARAMETERS_KEY, resolve_parameters
 from omphys.application.ports.benchmarks import (
     BenchmarkDeclaration,
@@ -89,6 +90,7 @@ from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary, 
 from omphys.infrastructure.plugins.benchmarks import ModuleBenchmarkSource, file_declaration
 from omphys.infrastructure.plugins.coupling_catalog import EntryPointCouplingCatalog
 from omphys.infrastructure.plugins.entry_points import EntryPointModuleSource
+from omphys.infrastructure.plugins.migrations import installed_types
 from omphys.infrastructure.plugins.physics_catalog import EntryPointPhysicsCatalog
 from omphys.infrastructure.plugins.provenance import PackageProvenance
 from omphys.interfaces.documents import document_reader, module_schemas, schema_migrations
@@ -390,7 +392,9 @@ def migrate_text(text: str, origin: str = "<text>") -> MigrationReport:
     """Bring the text of a model or material to the current schema version, writing no file.
 
     As :func:`migrate`, but what the model says is not checked, so one still being written is
-    brought too.
+    brought too. One of an earlier version with a physics, a coupling or a co-simulation of a
+    module that is not installed is refused and keeps its version: what that module would change
+    in it is not known.
 
     Parameters
     ----------
@@ -411,7 +415,17 @@ def migrate_text(text: str, origin: str = "<text>") -> MigrationReport:
         parser=YamlDocumentReader(),
         rewriter=RuamelRewriter(),
         migrations=schema_migrations(),
+        types=installed_types(),
     )
+
+
+def earlier_version(text: str) -> bool:
+    """Whether a model or material is of an earlier schema version, even if it is broken."""
+    report = migrate_text(text)
+    if report.ok or report.needed:
+        return report.needed
+    found = re.search(r"^[\s{]*[\"']?schema_version[\"']?\s*:\s*(\d+)", text, re.MULTILINE)
+    return found is not None and int(found[1]) < CORE_SCHEMA_VERSION
 
 
 def parameter_overrides(parameters: ParameterValues | None) -> dict[str, Quantity]:

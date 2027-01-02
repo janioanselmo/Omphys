@@ -285,3 +285,42 @@ def test_what_cannot_or_need_not_be_brought_stays(text: str) -> None:
     document = ModelDocument(text)
     assert document.update() is None
     assert document.text == text
+
+
+def test_a_model_recovered_after_a_crash_has_the_copy_of_its_file(tmp_path: Path) -> None:
+    file = tmp_path / "slab.yaml"
+    file.write_text(OLD, encoding="utf-8", newline="")
+    left = ModelDocument.open(file)
+    left.update()
+    document = ModelDocument.recovered(left.text, file, left.saved_text)
+    assert document.update() is None  # it came in the present format
+    assert document.backup == tmp_path / "slab.yaml.bak"
+    document.save()
+    assert (tmp_path / "slab.yaml.bak").read_text(encoding="utf-8") == OLD
+    assert document.backup is None
+
+
+def test_the_same_file_by_another_path_has_its_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = tmp_path / "slab.yaml"
+    file.write_text(OLD, encoding="utf-8", newline="")
+    monkeypatch.chdir(tmp_path)
+    document = ModelDocument.open("slab.yaml")
+    document.update()
+    document.save(file)
+    assert (tmp_path / "slab.yaml.bak").read_text(encoding="utf-8") == OLD
+
+
+def test_a_model_of_a_module_that_is_not_installed_stays(tmp_path: Path) -> None:
+    file = tmp_path / "slab.yaml"
+    old = OLD.replace("type: solid_mechanics", "type: of_another_module")
+    file.write_text(old, encoding="utf-8", newline="")
+    document = ModelDocument.open(file)
+    assert document.update() is None
+    assert "the type of_another_module (physics.heat)" in document.held
+    assert document.text == old and not document.modified
+    document.set_value(("name",), "other")
+    document.save()
+    assert document.value(("schema_version",)) == 1
+    assert not (tmp_path / "slab.yaml.bak").exists()  # nothing was updated

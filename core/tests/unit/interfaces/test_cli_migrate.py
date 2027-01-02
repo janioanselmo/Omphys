@@ -394,7 +394,7 @@ def test_a_rewrite_with_other_values_is_not_written(
     old: Path, next_version: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     class Wrong:
-        def rewrite(self, text: str, change: object) -> str:
+        def rewrite(self, text: str, change: object, *, apart: bool = False) -> str:
             return NEW.replace("2 cm", "3 cm")
 
     monkeypatch.setattr(api, "RuamelRewriter", Wrong)

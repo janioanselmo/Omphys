@@ -12,11 +12,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from omphys.application.dto.angle_units import write_angle_units
 from omphys.application.dto.convert import constant_angle
 from omphys.application.dto.migration import (
     MigrationChain,
+    MigrationError,
     Migrator,
     ModuleSchema,
     SchemaMigrations,
@@ -25,10 +27,14 @@ from omphys.application.dto.migration import (
 )
 from omphys.application.dto.parameters import resolve_parameters
 from omphys.application.dto.schema import ExpressionDoc
+from omphys.application.ports.module_source import DiscoveredModule
 from omphys.domain.materials import Angle2D, PrincipalModel
 from omphys.domain.physics import Rotation
 from omphys.infrastructure.io.yaml_rewriter import RuamelRewriter
-from omphys.interfaces.api import migrate, migrate_text, validate_text
+from omphys.infrastructure.plugins import entry_points as entry_points_module
+from omphys.infrastructure.plugins import migrations as plugins
+from omphys.infrastructure.plugins import physics_catalog
+from omphys.interfaces.api import earlier_version, migrate, migrate_text, validate_text
 from omphys.interfaces.documents import schema_migrations
 
 MODEL = """\
@@ -355,3 +361,89 @@ def test_the_feature_angle_is_the_same_to_the_last_bit() -> None:
             read = resolve_parameters(document).data["geometry"]["source"]["feature_angle"]
             read = ExpressionDoc.model_validate(read) if isinstance(read, dict) else read
             assert constant_angle(read).si_value == math.radians(number), (number, given)
+
+
+# --------------------------------------------------------------------------- what is not installed
+
+
+def _without_solid(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Take out the module of the solid: its types and its migrators."""
+    real = plugins.entry_points
+    for module in (plugins, entry_points_module, physics_catalog):
+        monkeypatch.setattr(
+            module,
+            "entry_points",
+            lambda group: [e for e in real(group=group) if not e.value.startswith("omphys_solid")],
+        )
+
+
+def test_a_model_of_a_module_that_is_not_installed_keeps_its_version(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _without_solid(monkeypatch)
+    old = SOLID.format(version=1)
+    report = migrate_text(old)
+    assert report.after == old and report.needed
+    [problem] = report.problems
+    assert "the type solid_mechanics (physics.beam)" in problem.message
+    assert problem.location == ("physics", "beam", "type") or problem.line
+    file = tmp_path / "beam.yaml"
+    file.write_text(old, encoding="utf-8", newline="")
+    whole = migrate(file)  # it checks the model, which needs the module
+    assert not whole.ok and whole.written is None
+    assert file.read_text(encoding="utf-8") == old
+
+
+def test_a_module_that_does_not_load_keeps_the_version_of_its_models() -> None:
+    class Broken:
+        def discover(self) -> list[DiscoveredModule]:
+            return [DiscoveredModule("solid = omphys_solid.manifest:MANIFEST", None, ("no",))]
+
+    migrations = SchemaMigrations(modules=plugins.EntryPointModuleSchemas(Broken()))
+    document = {"schema_version": 1, "physics": {"a": {"type": "solid_mechanics"}}}
+    with pytest.raises(MigrationError, match="module solid cannot be used: no"):
+        migrations.upgrade(document)
+    migrations.upgrade({"schema_version": 1, "physics": {"a": {"type": "heat_transfer"}}})
+
+
+@pytest.mark.parametrize(
+    ("text", "earlier"),
+    [
+        (SOLID.format(version=1), True),
+        (SOLID.format(version=2), False),
+        (SOLID.format(version=1) + "broken: [\n", True),
+        (SOLID.format(version=2) + "broken: [\n", False),
+        ("schema_version: 2\nschemas: {solid: 1}\n", True),
+        ("schema_version: 9\n", False),
+        ("uq_version: 1\n", False),
+    ],
+)
+def test_the_version_of_a_text_is_told_even_of_a_broken_one(text: str, earlier: bool) -> None:
+    assert earlier_version(text) is earlier
+
+
+def test_a_map_merged_into_another_physics_keeps_that_as_it_was() -> None:
+    old = (
+        "schema_version: 1\nphysics:\n  beam:  # the beam\n    type: solid_mechanics\n"
+        "    discretization: &d {quadrature_degree: 4}\n  flow:\n    type: laminar_flow\n"
+        "    discretization: {<<: *d}  # its own\n"
+    )
+    report = migrate_text(old)
+    assert report.ok, report.problems
+    data = yaml.safe_load(report.after)["physics"]
+    assert data["beam"]["discretization"] == {"quadrature_degree": 4, "degree": 1}
+    assert data["flow"]["discretization"] == {"quadrature_degree": 4}
+    assert "# the beam" in report.after and "# its own" in report.after
+
+
+def test_a_solid_merged_into_another_physics_keeps_that_as_it_was() -> None:
+    old = (
+        "schema_version: 1\nphysics:\n  beam: &b\n    type: solid_mechanics\n    regions: [a]\n"
+        "  flow:\n    <<: *b\n    type: laminar_flow\n"
+    )
+    report = migrate_text(old)
+    assert report.ok, report.problems
+    assert yaml.safe_load(report.after)["physics"] == {
+        "beam": {"type": "solid_mechanics", "regions": ["a"], "discretization": {"degree": 1}},
+        "flow": {"type": "laminar_flow", "regions": ["a"]},
+    }

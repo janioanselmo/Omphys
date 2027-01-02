@@ -86,6 +86,7 @@ from omphys.infrastructure.fenicsx.saddle import (
     without_linear_options,
 )
 from omphys.infrastructure.fenicsx.state_elimination import StateElimination
+from omphys.infrastructure.fenicsx.state_failure import PhysicsFailedError
 
 STATIONARY_ADVICE = (
     "a finer mesh, more iterations (solver.max_iterations), or an earlier transient step that "
@@ -185,7 +186,8 @@ class FieldsBlock(_Block):
         except SimulationError as error:
             _accept(self.members)  # values that admit no solution are the reason, if they are
             msg = f"physics {self.labels} (monolithic): {error}"
-            raise SimulationError(msg, error.location) from error
+            labels = [m.label for m in self.members]
+            raise PhysicsFailedError(msg, labels, error.location) from error
         for member in self.members:
             member.settle()
         _accept(self.members)

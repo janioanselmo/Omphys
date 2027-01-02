@@ -708,6 +708,40 @@ try {
         Assert-Equal 11 (Invoke-Uninstall -Yes $true) 'in use'
         Assert-EngineWorks 'when kept'
     }
+    Test-Case '-Uninstall -Version of the engine in use: the newest final version that stays is used' {
+        $env:LOCALAPPDATA = $script:Temp
+        foreach ($version in '1.9.0', '1.10.0', '2.0.0rc1', '2.0.0rc2') {
+            $script:FakeDistributions["Omphys-$version"] = New-FakeDistribution $version $true
+            Write-EngineRecord -Name "Omphys-$version" -EngineVersion $version -State 'ready'
+        }
+        Set-FakeEngineFile 'Omphys-2.0.0rc2'
+        Assert-Equal 0 (Invoke-Uninstall -Yes $true -Only '2.0.0rc2') 'the candidate'
+        Assert-EngineWorks 'after the candidate'
+        Assert-Equal 'Omphys-1.10.0' (Get-CurrentDistribution) 'in use'
+        Assert-Equal 0 (Invoke-Uninstall -Yes $true -Only '1.9.0') 'one that is not in use'
+        Assert-Equal 'Omphys-1.10.0' (Get-CurrentDistribution) 'the same in use'
+        # One that somebody made by hand, and chose, stays in use.
+        $script:FakeDistributions['Omphys-teses'] = New-FakeDistribution '1.0'
+        $script:FakeDistributions['Omphys-1.8.0'] = New-FakeDistribution '1.8.0' $true
+        Write-EngineRecord -Name 'Omphys-1.8.0' -EngineVersion '1.8.0' -State 'ready'
+        Set-FakeEngineFile 'Omphys-teses'
+        Assert-Equal 0 (Invoke-Uninstall -Yes $true -Only '1.8.0') 'beside one made by hand'
+        Assert-Equal 'Omphys-teses' (Get-CurrentDistribution) 'the one made by hand, in use'
+        # One that cannot write its engine file is not used, and the file of nothing goes.
+        Set-FakeEngineFile 'Omphys-2.0.0rc1'
+        $script:FakeFailing['*engine-file write*'] = 1
+        Assert-Equal 0 (Invoke-Uninstall -Yes $true -Only '2.0.0rc1') 'when it does not write'
+        Assert-True (-not (Test-Path -LiteralPath $script:EngineTarget)) 'engine file removed'
+    }
+    Test-Case '-Uninstall -Version of the engine in use, with only a candidate left: none is chosen' {
+        $env:LOCALAPPDATA = $script:Temp
+        Set-OldPc
+        $script:FakeDistributions['Omphys-2.0.0rc1'] = New-FakeDistribution '2.0.0rc1' $true
+        Write-EngineRecord -Name 'Omphys-2.0.0rc1' -EngineVersion '2.0.0rc1' -State 'ready'
+        Assert-Equal 0 (Invoke-Uninstall -Yes $true -Only '1.4.0') 'exit code'
+        Assert-Equal 'Omphys-2.0.0rc1,Ubuntu-24.04' (Get-FakeNames)
+        Assert-True (-not (Test-Path -LiteralPath $script:EngineTarget)) 'engine file removed'
+    }
     Test-Case 'WSL cannot list: nothing is taken for gone, neither engine, record nor engine file' {
         Set-OldPc
         Assert-Equal 0 (Install-Default -KeepOldOnes $true) 'a second engine'

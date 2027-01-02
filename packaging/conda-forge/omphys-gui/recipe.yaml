@@ -7,7 +7,7 @@ schema_version: 1
 
 context:
   name: omphys-gui
-  version: "1.6.3"
+  version: "1.7.0"
   python_min: "3.12"
 
 package:
@@ -37,8 +37,8 @@ requirements:
     - cryptography >=46
     - matplotlib >=3.9
     - python-gmsh >=4.13,<5
-    - omphys >=1.6.3,<2
-    - omphys-runner >=1.6.3,<2
+    - omphys >=1.7,<2
+    - omphys-runner >=1.7,<2
     - pint >=0.24
     - pyside6 >=6.8
     - pyvista >=0.44

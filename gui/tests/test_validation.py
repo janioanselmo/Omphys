@@ -126,3 +126,62 @@ def test_a_message_writes_units_as_the_fields_do() -> None:
     outcome = PreviewOutcome(None, (problem,))
     assert with_preview((found,), outcome, {}.get) == (found,)  # the same problem, told once
     assert [f.message for f in with_preview((), outcome, {}.get)] == [expected]
+
+
+PLATE = """schema_version: 2
+name: plate
+geometry:
+  space: 3d
+  regions: [box]
+  boundaries: [hot, cold]
+  source:
+    shapes: {{box: {{primitive: box, size: [10 cm, 10 cm, 1 cm]}}}}
+    regions: {{box: box}}
+    boundaries: {{hot: box.xmax, cold: box.ymax}}
+mesh: {{level: normal}}
+materials: {materials}
+studies: {studies}
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {{type: temperature, boundaries: [hot]}}
+      - {{type: convection, boundaries: [cold], heat_transfer_coefficient: {value}}}
+"""
+
+
+@pytest.mark.parametrize("studies", ["{}", "{s: {steps: [{}]}}"])
+def test_without_a_study_the_rest_of_the_model_is_checked_too(
+    studies: str, tmp_path: Path
+) -> None:
+    text = PLATE.format(materials="{}", studies=studies, value="10 K")
+    found = validate(text, tmp_path).findings
+    assert found[0].path[0] == "studies"
+    about = {item.path: item for item in found[1:]}
+    conditions = ("physics", "heat", "boundary_conditions")
+    assert "temperature" in about[*conditions, 0].message
+    assert about[*conditions, 0].line == 18, "the line of the text that the user wrote"
+    assert "10 K" in "".join(item.message for item in found), "a wrong value as well"
+    filled = PLATE.format(
+        materials="{}", studies=studies, value="10 W/(m^2*K), external_temperature: 20 degC"
+    ).replace("[hot]", "[hot], temperature: 80 degC")
+    lacking = validate(filled, tmp_path).findings[1:]
+    assert lacking and all("no material" in item.message for item in lacking)
+
+
+def test_a_study_that_is_not_there_makes_nothing_else_wrong(examples: Path) -> None:
+    """What only some studies calculate (a value in time, a free body) is no mistake yet."""
+    for file in sorted(examples.glob("*/*/model.yaml")):
+        document = ModelDocument.open(file)
+        document.set_value(("studies",), {})
+        found = validate(document.text, file.parent).findings
+        errors = [item.path for item in found if item.severity is Severity.ERROR]
+        assert errors == [("studies",)], file
+
+
+def test_a_preview_that_took_too_long_is_no_mistake_of_the_model() -> None:
+    slow = PreviewProblem("the preview took longer than 300 s")
+    (found,) = with_preview((), PreviewOutcome(None, (slow,), late=True), {}.get)
+    assert found.severity is Severity.WARNING and validation.ValidationResult((found,)).ok
+    (found,) = with_preview((), PreviewOutcome(None, (slow,)), {}.get)
+    assert found.severity is Severity.ERROR

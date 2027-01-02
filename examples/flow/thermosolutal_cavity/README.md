@@ -49,7 +49,7 @@ Nusselt number is the `heat_flow` of the warm side divided by `k delta_T`, the S
 | Mean Nusselt number | 2.243 | 2.246 |
 | Mean Sherwood number | 2.243 | 2.246 |
 
-Newton's method takes 7 iterations; in turn, with `coupling: {acceleration: aitken}`, 16 sweeps.
+Newton's method takes 6 iterations; in turn, with `coupling: {acceleration: aitken}`, 16 sweeps.
 
 The test `modules/flow/tests/integration/test_flow_solutal.py` runs it, with other values too:
 

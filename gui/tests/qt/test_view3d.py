@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from PySide6.QtCore import QSettings, Qt
+from PySide6.QtWidgets import QWidget
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
@@ -188,6 +189,45 @@ def test_the_empty_view_says_what_it_waits_for(window: MainWindow, examples: Pat
     problem = PreviewProblem("no such side", ("geometry",))
     window._previewed(window._preview_generation, PreviewOutcome(None, (problem,), 0.1))
     assert "no such side" in text() and text() == window.view.status.text()
+
+
+def test_another_model_shows_nothing_of_the_one_before(
+    window: MainWindow, examples: Path, qtbot: QtBot
+) -> None:
+    asked: list[object] = []
+    window._previewer.request = lambda *args, **more: asked.append(args)  # type: ignore[method-assign]
+    assert window.open_file(examples / "bio" / "muscle_slab" / "model.yaml")
+    window.update_preview()
+    late = window._preview_generation
+    window._previewed(late, PreviewOutcome(_square(), (), 0.1))
+    assert window.view.preview is not None
+
+    window.document.set_value(("geometry", "source", "size"), ["4 cm"])  # the same model
+    window._document_changed()
+    window.update_preview()
+    assert window.view.preview is not None, "the shape stays while its new preview is made"
+
+    late = window._preview_generation
+    window.auto_preview = True
+    assert window.open_file(examples / "thermal" / "steel_wall" / "model.yaml")
+    assert window.view.preview is None and window.last_preview is None
+    assert window.view.names.topLevelItemCount() == 0
+    assert window.view.placeholder.text() == "Building the geometry preview..."
+    window._previewed(late, PreviewOutcome(_square(), (), 0.1))  # that of the other, late
+    assert window.view.preview is None
+
+
+def test_a_cleared_canvas_has_its_text_in_place_of_the_drawing(qtbot: QtBot) -> None:
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    canvas = Canvas(parent, name="view", hint="nothing yet", without="", render=False)
+    canvas.plotter = QWidget(canvas)  # the window of VTK
+    canvas.placeholder.hide()
+    canvas.cover(on=True)
+    assert not canvas.placeholder.isHidden() and canvas.plotter.isHidden()
+    canvas.cover(on=False)
+    assert canvas.placeholder.isHidden() and not canvas.plotter.isHidden()
+    canvas.plotter = None
 
 
 def test_a_view_that_cannot_draw_keeps_saying_why(qtbot: QtBot) -> None:
