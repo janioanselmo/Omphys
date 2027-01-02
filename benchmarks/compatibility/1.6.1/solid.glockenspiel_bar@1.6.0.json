@@ -27,7 +27,13 @@
   "dolfinx": "0.11.0",
   "petsc": "3.25.6",
   "seconds": [
-   12.6
+   50.0
+  ]
+ },
+ "scales": {
+  "notes.1.solid.effective_mass": [
+   0.168284375,
+   "kg"
   ]
  },
  "numbers": {

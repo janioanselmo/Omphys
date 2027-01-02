@@ -30,6 +30,7 @@ from omphys_gui.model.run import EngineSettings
 from omphys_gui.qt.workers import LatestTask
 from omphys_gui.update import old_versions as old
 from omphys_gui.update.old_versions import Engine, Interface, Kept, Removal
+from omphys_gui.update.versions import is_before_release
 from omphys_runner import engine_file
 
 AVAILABLE = sys.platform == "win32"
@@ -120,7 +121,13 @@ def offer_at_start(
 
     ``then`` is called once: when there is nothing to offer, or when the dialog closes. What else
     has something to say at the start waits for it, so that two messages never come together.
+
+    A candidate offers nothing: who tries it goes on needing the final version that is beside
+    it. The menu *Help* still looks for all.
     """
+    if is_before_release(__version__):
+        then()
+        return
     if found_by is None:
         if not AVAILABLE or not (Path(sys.prefix) / old.UNINSTALLER).is_file():
             then()
@@ -295,6 +302,7 @@ def outcome_text(result: Removal) -> str:
         Kept.CANNOT_LOOK: tr("kept, because it was not possible to look for your files"),
         Kept.COPY_FAILED: tr("kept, because your files could not be copied"),
         Kept.NOT_REMOVED: tr("kept, because Windows did not remove it"),
+        Kept.STALLED: tr("not removed yet, because its uninstaller stopped"),
     }[result.kept]
     text = f"{name_text(result.part)}: {said}"
     if result.kept is not None and result.detail:

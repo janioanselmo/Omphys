@@ -245,6 +245,66 @@ def test_not_solved_is_a_solve_without_the_step_it_still_had_to_make(
     assert not_solved(iterations, step, size) is expected
 
 
+@pytest.mark.parametrize(
+    ("zero", "start", "final", "worse"),
+    [
+        (4.7e5, 1e25, 2.5e12, True),  # a field thrown to -2.5e9 K
+        (4.7e5, 1e25, 5e-11, False),
+        (4.7e5, 1.0, 4e5, False),  # a zero field is the measure, not the start
+        (0.0, 1e-3, 1e-9, False),  # without one, the start is
+        (float("nan"), 1e-3, 1.0, True),
+        (float("inf"), 1e-3, 1e-3, False),
+        (4.7e5, 1.0, float("nan"), True),
+    ],
+)
+def test_a_residual_is_worse_than_that_of_the_zero_field(
+    zero: float, start: float, final: float, worse: bool
+) -> None:
+    from omphys.infrastructure.fenicsx.nonlinear import data_of, worse_than_zero
+
+    assert worse_than_zero(final, data_of(zero, start)) is worse
+
+
+class _Unmeasured:
+    """A member of a segregated group that tells how often its round-off was asked for."""
+
+    label = "heat"
+
+    def __init__(self, round_off: bool) -> None:
+        self.round_off, self.asked = round_off, 0
+
+    def judged(self, scale: float, floor: float) -> tuple[float, float]:
+        return scale, floor
+
+    def is_round_off(self, norm: float) -> bool:
+        self.asked += 1
+        return self.round_off
+
+
+@pytest.mark.parametrize(
+    ("left", "floor", "round_off", "asked", "refused"),
+    [
+        (1e-6, 0.0, False, 0, False),  # an ordinary solve costs nothing
+        (2.5e12, 0.0, False, 1, True),
+        (2.5e12, 0.0, True, 1, False),  # large terms that cancel
+        (2.5e12, 1e13, False, 0, False),  # the absolute tolerance of the user
+    ],
+)
+def test_a_segregated_group_refuses_what_is_worse_than_zero_and_no_round_off(
+    left: float, floor: float, round_off: bool, asked: int, refused: bool
+) -> None:
+    from omphys.infrastructure.fenicsx.coupled import _refuse_unsolved
+    from omphys.infrastructure.fenicsx.nonlinear import NewtonFailedError
+
+    member: Any = _Unmeasured(round_off)
+    if refused:
+        with pytest.raises(NewtonFailedError, match=r"^physics heat: .* 2\.5e\+12 and 4\.7e\+05"):
+            _refuse_unsolved([member], {"heat": left}, [4.7e5], floor)
+    else:
+        _refuse_unsolved([member], {"heat": left}, [4.7e5], floor)
+    assert member.asked == asked
+
+
 def test_warnings_of_two_kinds_are_both_given_once_in_a_step() -> None:
     from omphys.infrastructure.fenicsx import progress
 

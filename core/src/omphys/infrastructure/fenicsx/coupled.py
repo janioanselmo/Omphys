@@ -63,7 +63,8 @@ the tolerance (a row whose :math:`\|R_i(0)\|` is zero or not finite, such as
 that of a rate that divides by the temperature, is measured against its residual at the
 start or, if larger, that of its linearisation at the zero field:
 :func:`_data_scales`); a residual at the round-off of its own terms is accepted too
-(:func:`round_off_norms`). With an iterative linear solver
+(:func:`round_off_norms`), unless it is above :math:`\|R_i(0)\|` and the residual itself has no
+such round-off (:func:`_refuse_unsolved`). With an iterative linear solver
 each member's Krylov solve stops by the true residual, the norm the loop
 measures (:func:`_member_options`). The zero-field residual carries the data of
 the problem (sources, Dirichlet values, the previous time level) in the residual's own
@@ -235,6 +236,8 @@ from omphys.infrastructure.fenicsx.mixed import FieldView, MixedSteps, carry
 from omphys.infrastructure.fenicsx.near_nullspace import near_nullspace
 from omphys.infrastructure.fenicsx.nonlinear import (
     JITTER,
+    NO_ROUND_OFF,
+    NO_SOLUTION,
     ROUND_OFF,
     STEP_TOLERANCE,
     NewtonFailedError,
@@ -242,6 +245,7 @@ from omphys.infrastructure.fenicsx.nonlinear import (
     NewtonStatistics,
     newton_options,
     round_off_of,
+    worse_than_zero,
 )
 from omphys.infrastructure.fenicsx.nonlocal_terms import refuse_nonlocal
 from omphys.infrastructure.fenicsx.output import BrokenFieldOutput, FieldOutput, value_range
@@ -305,6 +309,13 @@ member's matrix is unchanged (as :class:`~.transient.ThetaStepper` does)."""
 ANDERSON_RCOND = 1e-10
 """Relative cut-off of the singular values in Anderson's least-squares problem (on its
 Gram matrix): columns that are nearly dependent do not blow the coefficients up."""
+
+
+ADVICE_UNSOLVED = (
+    "make that change more gradual, or try a smaller time step, a finer mesh or "
+    "discretization.degree: 1"
+)
+"""What to try when the fields of a group settle far from a solution."""
 
 
 @dataclass(slots=True)
@@ -956,6 +967,25 @@ class _Member:
         finally:
             self.u.x.array[:] = saved
 
+    def is_round_off(self, norm: float) -> bool:
+        """Whether a residual ``norm`` at the present fields may be round-off of the residual.
+
+        Not of the terms of the Jacobian, as in :meth:`round_off`: those may be huge where the
+        residual is not evaluated (:meth:`~.nonlinear.NewtonSolver.left_unsolved`).
+        """
+        from dolfinx.fem.petsc import assign
+
+        assert self.newton is not None
+        saved = self.u.x.array.copy()
+        if self.periodic is not None:
+            self.periodic.refresh()
+            copy_owned(self.unknown, self.u)
+        try:
+            assign(self.unknown, self.newton.problem.x)
+            return not norm > NO_ROUND_OFF * self.newton.change_of_free_values()[0]
+        finally:
+            self.u.x.array[:] = saved
+
     def residual_norm(self, at_zero: bool = False, linearised: bool = False) -> float:
         """Norm of the residual (Dirichlet rows ``u - g``) at the current fields, or at u = 0.
 
@@ -1598,7 +1628,7 @@ class _Block:
             :data:`ROW_RETRIES` more runs.
         """
         zero = self.row_norms(at_zero=True)
-        scales = _row_scales(zero, self.row_norms)
+        data = scales = _row_scales(zero, self.row_norms)
 
         def converged() -> bool:
             return all(
@@ -1639,7 +1669,9 @@ class _Block:
                 self._not_converged(relative, rtol)
             if more := self._finish(rtol, atol):
                 iterations += more
-                relative = [n / s for n, s in zip(self.row_norms(), scales, strict=True)]
+                norms = self.row_norms()
+                relative = [n / s for n, s in zip(norms, scales, strict=True)]
+            self._refuse_unsolved(norms, data, atol)
         finally:
             self.newton.continuation = continuation
             self.newton.full_steps = False
@@ -1648,6 +1680,27 @@ class _Block:
         statistics.residuals.update(
             {m.label: r for m, r in zip(self.members, relative, strict=True)}
         )
+
+    def _refuse_unsolved(self, norms: Sequence[float], data: Sequence[float], atol: float) -> None:
+        """Refuse fields that only a huge Jacobian makes pass (see :func:`_refuse_unsolved`)."""
+        doubtful = [n > atol and worse_than_zero(n, d) for n, d in zip(norms, data, strict=True)]
+        if not any(doubtful):
+            return
+        from dolfinx.fem.petsc import assign
+
+        unknowns = [m.u for m in self.members]
+        saved = [u.x.array.copy() for u in unknowns]
+        try:
+            assign(unknowns, self.newton.problem.x)
+            changes = self.newton.change_of_free_values([_owned(u) for u in unknowns])
+        finally:
+            for u, values in zip(unknowns, saved, strict=True):
+                u.x.array[:] = values
+        for m, doubt, norm, size, change in zip(
+            self.members, doubtful, norms, data, changes, strict=True
+        ):
+            if doubt and norm > NO_ROUND_OFF * change:
+                raise _unsolved(m.label, norm, size)
 
     def _not_converged(self, relative: Sequence[float], rtol: float) -> None:
         """Raise the error of rows that do not converge on their own scale."""
@@ -2829,6 +2882,42 @@ def _accept(group: Sequence[_Member]) -> None:
             raise SimulationError(f"physics {member.label}: {error}", error.location) from error
 
 
+def _unsolved(label: str, left: float, data: float) -> NewtonFailedError:
+    """Return the error of a field that passed the tests of its group and is no solution."""
+    msg = (
+        f"physics {label}: {NO_SOLUTION}; {ADVICE_UNSOLVED}; the two residuals are "
+        f"{left:.3g} and {data:.3g}"
+    )
+    return NewtonFailedError(msg)
+
+
+def _refuse_unsolved(
+    group: Sequence[_Member],
+    norms: Mapping[str, float],
+    data: Sequence[float],
+    floor: float,
+) -> None:
+    """Refuse fields that stopped changing far from a solution of their equations (ADR 0029).
+
+    A huge Jacobian makes every step tiny, and the round-off of its terms larger than any residual.
+    What is left is then compared with the ``data``, the residuals at zero fields (or at the start
+    of the instant), and, only if it is larger, with its own round-off.
+
+    Raises
+    ------
+    NewtonFailedError
+        If a residual is larger than its data, and not round-off.
+    """
+    for member, size in zip(group, data, strict=True):
+        left = norms[member.label]
+        if (
+            left > member.judged(size, floor)[1]
+            and worse_than_zero(left, size)
+            and not member.is_round_off(left)
+        ):
+            raise _unsolved(member.label, left, size)
+
+
 def _iterate(
     group: list[_Member],
     settings: CouplingSettings,
@@ -2840,10 +2929,11 @@ def _iterate(
     Raises
     ------
     SimulationError
-        If it does not converge within ``settings.max_iterations`` sweeps.
+        If it does not converge within ``settings.max_iterations`` sweeps, or where it does is no
+        solution (:func:`_refuse_unsolved`).
     """
     zero = [m.residual_norm(at_zero=True) for m in group]
-    start = _row_scales(zero, lambda: [m.residual_norm() for m in group])
+    data = start = _row_scales(zero, lambda: [m.residual_norm() for m in group])
     scales = {m.label: scale for m, scale in zip(group, start, strict=True)}
     settled = False
     norms: dict[str, float] = {}
@@ -2896,6 +2986,7 @@ def _iterate(
         )
         if agree and converged():
             statistics.largest = max(statistics.largest, sweep)
+            _refuse_unsolved(group, norms, data, floor)
             _accept(group)
             return
         if accelerator is not None:

@@ -132,7 +132,8 @@ validated by a unit test, which does not solve them. Some of their physics is te
 2. **A result may be wrong without a word.** Newton's method may accept a solution because its step became small, with the residual still
    high; an electric current that nothing fixes passes in a transient step. Both were found by trying, not by a test, so there
    may be others: no test looks for them at random.
-3. **The update from 1.x to 2.0 cannot work as the packages are.** All ask for `omphys<2`, and no test crosses a major version.
+3. **The update from 1.x to 2.0 was never done with the real 2.0.** Since 1 January 2027 the CI takes the published 1.6.3, with its own button, to a build
+   of the repository numbered 2.0.0, whose packages accept each other. Its engine is still a published one under another number.
 4. **A third of the comparisons is by hand.** 22 of 68 rows would not notice a change of the program. The weekly job runs the *other*
    program again and compares it with stored results of Omphys.
 5. **Tissue has the least proof and the most delicate use.** `bioheat` had one axisymmetric test, three in 3D and none with an adaptive time step:
@@ -236,9 +237,9 @@ The front passes when 4 of 5 people finish each task without help, and no one le
 | Id | What it proves | Runs | Passes when | Missing today |
 | --- | --- | --- | --- | --- |
 | I1 | Clean Windows 11 and Windows 10 | **person**, on a PC or a virtual machine with a snapshot | From the download to T1, with no terminal; one with WSL absent, one without administrator rights, one with virtualization off (a clear message) | Windows 10 was tried once by the author, with 1.6; Windows 11 clean is not recorded |
-| I2 | Update from 1.x to 2.0 | CI and a **person** once | From 1.6.0 and from the last 1.x, by the button: models, preferences and shortcut kept, old engine removed, T1 works | Packages ask for `omphys<2`; the test updates within 1.x |
-| I3 | An update that fails | CI | Network cut, power cut, disk full, at each stage: the old version still opens | Part of the stages; one removal stalled for about 10 min |
-| I4 | A candidate is not offered to those who did not ask | CI | An installed 1.x does not offer `2.0.0-rc1` | The versions are compared in tests, a release candidate among them; not tried with a published one |
+| I2 | Update from 1.x to 2.0 | CI and a **person** once | From 1.6.0 and from the last 1.x, by the button: models, preferences and shortcut kept, old engine removed, T1 works | The CI does it from 1.6.3 with the interface of the repository as 2.0.0 (since 1 January 2027); the new engine is a published one, and the **person** is missing |
+| I3 | An update that fails | CI | Network cut, power cut, disk full, at each stage: the old version still opens | Part of the stages. A removal that stands still is given up after 1 min and tried at the next start |
+| I4 | A candidate is not offered to those who did not ask | CI | An installed 1.x does not offer `2.0.0rc1` | The CI publishes one by mistake as the latest, to 1.6.3 and to the repository (since 1 January 2027); not tried with the real one |
 | I5 | Removal | CI | Nothing left but the user's files; what is left is listed | Exists on Windows; the engine in WSL and Linux |
 | I6 | Linux and macOS | CI | Batch installation and T1's model on Ubuntu, Debian, Fedora and macOS (arm64) | Only Ubuntu and macOS |
 | I7 | `pip`, conda-forge and the image | CI | Installed from the index in a new environment, the smoke tests pass | From the index, and not from the built files |

@@ -47,8 +47,9 @@ know of the difference:
 
 - It is not the mesh (below), nor the quadrature.
 - The current depends much on the needles: with a radius of 0.7 mm, twice the stated one, it is 0.137, 0.398
-  and 0.971 A, closer at 500 V and still low at 350 V. Their tip, the gel and the contact are assumptions
-  here (table above). The cause is open.
+  and 0.971 A (on the 0.10 / 1.4 mm mesh below; on that of the example, 0.397 A at 350 V), closer at 500 V
+  and still low at 350 V. Their tip, the gel and the contact are assumptions here (table above). The cause is
+  open.
 
 **Mesh.**
 

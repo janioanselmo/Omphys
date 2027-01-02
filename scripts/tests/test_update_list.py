@@ -170,10 +170,13 @@ def _wsl(path: Path) -> None:
 @pytest.fixture
 def built(tmp_path: Path) -> Path:
     """The run artifacts of a release, small and invented, in one folder."""
-    folder = tmp_path / "release"
+    return _build(tmp_path / "release", VERSION)
+
+
+def _build(folder: Path, version: str) -> Path:
     folder.mkdir()
-    programs = update_list.installers(VERSION)
-    for names in update_list.distributions(VERSION).values():
+    programs = update_list.installers(version)
+    for names in update_list.distributions(version).values():
         for name in names:
             (folder / name).write_bytes(name.encode())
     for program in programs:
@@ -230,6 +233,18 @@ def test_assemble_refuses_a_damaged_or_unknown_file(built: Path, tmp_path: Path)
         update_list.assemble(built, tmp_path / "lists", VERSION)
 
 
+@pytest.mark.parametrize("version", ["2.0.0rc1", "2.0.0rc12"])
+def test_a_candidate_has_a_list_too(version: str) -> None:
+    """Its own interface reads it, to install the engine of the same version."""
+    assert update_list.read_list(_changed(version=version))["version"] == version
+
+
+@pytest.mark.parametrize("version", ["2.0.0-rc1", "2.0.0rc0", "2.0.0rc", "2.0.0b1", "2.0.0.dev1"])
+def test_another_kind_of_version_has_none(version: str) -> None:
+    with pytest.raises(ListError, match="is not X"):
+        update_list.read_list(_changed(version=version))
+
+
 # -------------------------------------------------------------------------------- the workflow
 def _jobs() -> dict[str, Any]:
     text = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
@@ -276,9 +291,14 @@ def test_the_workflow_makes_drafts_and_never_publishes_one() -> None:
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="runs the script of a job of Ubuntu")
-@pytest.mark.parametrize("state", ["", "true", "false"])
-def test_the_script_of_the_draft(built: Path, tmp_path: Path, state: str) -> None:
-    update_list.assemble(built, tmp_path / "lists", VERSION)
+@pytest.mark.parametrize(
+    ("state", "version"),
+    [("", VERSION), ("true", VERSION), ("false", VERSION), ("", "2.0.0rc1")],
+)
+def test_the_script_of_the_draft(tmp_path: Path, state: str, version: str) -> None:
+    tag = f"v{version}"
+    built = _build(tmp_path / "release", version)
+    update_list.assemble(built, tmp_path / "lists", version)
     for name in (update_list.LIST_NAME, update_list.WINDOWS_SCRIPT):
         (built / name).unlink()  # they come in the artifact release-lists
     stub = tmp_path / "bin" / "gh"
@@ -294,7 +314,7 @@ def test_the_script_of_the_draft(built: Path, tmp_path: Path, state: str) -> Non
         "PATH": f"{stub.parent}:/usr/bin:/bin",
         "LOG": str(tmp_path / "log"),
         "STATE": state,
-        "TAG": f"v{VERSION}",
+        "TAG": tag,
         "REPOSITORY": "owner/name",
         "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
     }
@@ -307,6 +327,7 @@ def test_the_script_of_the_draft(built: Path, tmp_path: Path, state: str) -> Non
         text=True,
         check=False,
     )
+    assert (tmp_path / "log").exists(), done.stderr
     calls = (tmp_path / "log").read_text(encoding="utf-8").splitlines()
     if state == "false":
         assert done.returncode == 1
@@ -315,8 +336,9 @@ def test_the_script_of_the_draft(built: Path, tmp_path: Path, state: str) -> Non
     assert done.returncode == 0, done.stderr
     assert any(call.startswith("release delete") for call in calls) == (state == "true")
     created = calls[-1].split()
-    assert created[:3] == ["release", "create", f"v{VERSION}"]
-    files = {*update_list.release_files(VERSION), update_list.LIST_NAME}
+    assert created[:3] == ["release", "create", tag]
+    assert ("--prerelease" in created) == ("rc" in tag)
+    files = {*update_list.release_files(version), update_list.LIST_NAME}
     assert set(created[3 : 3 + len(files)]) == files
     assert "--draft" in created
     notes = (tmp_path / "notes.md").read_text(encoding="utf-8")

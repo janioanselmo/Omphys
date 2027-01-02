@@ -40,7 +40,8 @@ program, natively, in WSL2 or in Docker.
 ## 2. Install the add-on
 
 Until it is listed in the Addon Manager, copy or link
-`integrations/freecad_workbench/` into FreeCAD's `Mod` folder (for example
+`integrations/freecad_workbench/`, from the branch `stable` of the repository (the last
+final version), into FreeCAD's `Mod` folder (for example
 `%APPDATA%\FreeCAD\Mod\OmphysFem` on Windows, `~/.local/share/FreeCAD/Mod/OmphysFem`
 on Linux) and restart FreeCAD. *Solver Omphys* appears in the FEM workbench's
 Solve toolbar and menu.

@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- A flow with inertia whose mesh is too coarse for it gets a note, with the share of the volume, the region, a place and what
+  to do; and one when fluid comes back in through an outlet, where the equations may have more than one solution
+  (ADR 0086, addendum, #826).
+- Every example is solved weekly and the numbers of its README are checked (`scripts/example_numbers.py`,
+  `benchmarks/example_numbers.yaml`, #817).
+- Release candidates (`2.0.0rc1`): built, signed and published as pre-releases, and offered to nobody; who has one is offered
+  the final version (#825). When it opens, it does not offer to remove the final version installed beside it; *Help → Remove
+  older versions...* still does.
 - A run warns when a property given by an expression falls below the least value it may have, such as a conductivity
   that becomes negative in the solution, where the equations may have another solution. The warning gives the
   property, the regions, the lowest value, where it is and, in a transient step, when. It is in the terminal, in
@@ -97,6 +105,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The READMEs of nine examples give the number of the run, beside the closed form or the published value where there is one.
+- The two solutions behind a step at Re 400 come from an outlet that cuts the eddies, not from the mesh: the page of the
+  theory of the flow said otherwise (#826).
+- The FreeCAD add-on follows the branch `stable`, the last final version, instead of `main` (#828).
+- A material value given at one temperature warns only when the field goes more than 10 K from it (#829).
+- Docs: the reference of the model file, one page of 35 000 words, is now an entry page with a table of every key and seven
+  pages by subject: geometry, mesh, materials and values, physics and conditions, studies and solvers, couplings and
+  co-simulation, results and checks. The old addresses lead to the new places (#819).
 - `omphys run` renames the `manifest.json` of the run before to `manifest_old.json` when the solution begins, and removes it
   at the end. A run that fails or is stopped no longer leaves the old manifest beside new, incomplete fields, and a point of a
   sweep left like that is solved again (ADR 0088).
@@ -153,6 +169,23 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- An eigenvalue, buckling or damped step whose solver fails always gives the error of that failure. Now and then, mostly under
+  MPI, a body without supports gave instead a raw PETSc error 58, from freeing the solver (ADR 0051, #830).
+- Updating: an uninstaller of the old version that stands still is given up after 1 minute instead of 10, and tried again at
+  the next start; one that never ran no longer holds the folder until Windows restarts (#825).
+- `formulation: mixed` with `dynamics: dynamic`: a stiff part held by a soft compressible one started the motion from a wrong
+  shape, with no message. Off by 1.6 % of the motion where the stiff part had 10⁴ times the modulus, and by far more above
+  that. It now starts as the displacement form does (ADR 0037, note of 2027-01-01, #824).
+- A run no longer ends "ok" with a field that is no solution. With a source or a rate so steep that it is huge between the
+  nodes of an element, every step of Newton's method could become tiny far from the solution: a segregated group, or one
+  physics on its own, ended without a warning at temperatures such as -2.5e9 K. Such a solve now fails, with the instant,
+  the physics and what to do, and an adaptive step is retried smaller (ADR 0029, #821).
+- A stiff block at the end of a slender soft arm is right with `formulation: mixed` and with `dynamics: dynamic` too, solved
+  on its own: the mixed form was off by 0.1 % at a contrast of stiffness of 1e7 and 16 % at 1e9, and 100 steps of 0.1 s by
+  4.3 % and 34 %, with no sign of it. A linear problem is corrected and a note says so; with Newton's method there is a note,
+  and from 1 % the run stops. Steps with inertia take about twice as long where stiffnesses differ by more than 1e3, and more
+  where they are corrected (ADR 0089, second addendum, #818).
+- The notes of a run with inertia reach its manifest (#818).
 - A solve in which Newton's method made no step is no longer accepted. After one that ended by its step, as at a
   steady state, PETSc could accept the next one without an iteration, and the run went on with the field of the
   previous instant, with a warning at most. An adaptive step is now retried smaller; otherwise the run tries the

@@ -171,10 +171,8 @@ with its files, up to twice. Where they are corrected, 4 to 7 times, and the run
 **Left.**
 
 - A solid in a **coupled group** with the mixed form or inertia is not measured.
-- **The mixed form with inertia, a stiff compressible part and steps much longer than its waves** starts wrong, for a
-  reason that is not round-off: the start (ADR 0037) moves the body to fit its first pressures, by an amount that grows with the
-  stiffness. With steps of 0.05 s and Poisson's ratio 0.3, the arm starts off by 2e-4 % of its largest displacement at a
-  contrast of 100 and by 1.6 % at 1e4. With an incompressible arm it does not happen, and the correction holds (1e-5 at 1e9).
+- The mixed form with inertia, a compressible arm and steps much longer than the waves of the block started wrong, for a reason that
+  was not round-off. Corrected on the same day (ADR 0037, note of 2027-01-01).
 - Newton's method with a tolerance much looser than the default: the measure uses the Jacobian of the last iteration, and says less
   than the error there is. With the default tolerance a Saint Venant-Kirchhoff block with inertia was right to 1e-6 up to 1e7
   and did not converge at 1e9.

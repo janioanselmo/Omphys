@@ -34,15 +34,16 @@ u(r) = (1 + ν)/(1 − ν) · α/r ∫ₐʳ ΔT r dr + C₁ r + C₂/r
 
 with C₁, C₂ from σ_r(a) = σ_r(b) = 0. With the data above:
 
-| r | u_r | σ_r | σ_θ | σ_z | von Mises |
-| --- | --- | --- | --- | --- | --- |
-| 100 mm (bore) | 60.53 µm | 0 | −209.8 MPa | −302.9 MPa | 268.8 MPa |
-| 150 mm | 116.83 µm | −26.7 MPa | 17.4 MPa | −102.4 MPa | 105.0 MPa |
-| 200 mm (outside) | 121.06 µm | 0 | 133.0 MPa | 39.9 MPa | 118.2 MPa |
+| r | u_r | σ_r | σ_θ | σ_z | von Mises | von Mises, Omphys |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100 mm (bore) | 60.53 µm | 0 | −209.8 MPa | −302.9 MPa | 268.8 MPa | 268.7 MPa |
+| 150 mm | 116.83 µm | −26.7 MPa | 17.4 MPa | −102.4 MPa | 105.0 MPa | 105.0 MPa |
+| 200 mm (outside) | 121.06 µm | 0 | 133.0 MPa | 39.9 MPa | 118.2 MPa | 118.2 MPa |
 
 The bore, hotter than the rest, is held back by the cooler outside and is in
 compression; the outside is pulled into hoop tension. The probes
 (`results/thermal_stress_pipe/steady_solid_probes.csv`) give u_r within 1.3e-6
 of these values (the same model is a test,
 `modules/multiphysics/tests/integration/test_thermal_expansion.py`); the von
-Mises stress is the derived field `steady_solid_von_mises_stress`.
+Mises stress is the derived field `steady_solid_von_mises_stress`, within 0.02 %: the last column
+is that of the run, the others are of the closed form.
