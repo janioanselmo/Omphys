@@ -356,8 +356,11 @@ class MainWindow(QMainWindow):
         self._checked: tuple[Finding, ...] = ()
         self._graphics_logged = False
         self._ready = ""
-        self._format = ""
         """What to say of a model that came complete, until it runs."""
+        self._format = ""
+        """What was done to a model of an earlier version, or why it stays as it is."""
+        self._format_version: object = None
+        """The version of the text that this is true of: Undo may bring the other back."""
         self._holding = False
         self._held: list[QWidget | QAction] = []
         self._leaving = False
@@ -713,6 +716,8 @@ class MainWindow(QMainWindow):
             self._say_check(self.tr("Results without their model"))
         else:
             self._say_check(replace(result, findings=self._findings).summary())
+        if result.earlier and result.ok and not self._text_timer.isActive():
+            self._update_typed()
 
     def _show_findings(self, findings: tuple[Finding, ...]) -> None:
         """Show the check's findings, with what the geometry preview found besides."""
@@ -903,7 +908,8 @@ class MainWindow(QMainWindow):
             item.severity not in (Severity.ERROR, Severity.MISSING) for item in self._findings
         )
         self.ready_bar.say(self._ready if ready else "")
-        self.format_bar.say("" if self.at_start else self._format)
+        told = not self.at_start and self._document.value(VERSION) == self._format_version
+        self.format_bar.say(self._format if told else "")
         results, text = self.results_view.results, ""
         if self._its_model is not None and results is not None:
             text = self.tr("These are the results of {0}, and its model is not open.")
@@ -1093,11 +1099,24 @@ class MainWindow(QMainWindow):
         self.leave_start()
 
     def _update_format(self, document: ModelDocument) -> None:
-        """Bring a model of an earlier version to the present format, and say so."""
+        """Bring a model of an earlier version to the present format, and say so.
+
+        One recovered after a crash came in the present format, and its file did not.
+        """
         notes = document.update()
-        if notes is None:
+        if document.held:
+            self._format_version = document.value(VERSION)
+            self._format = self.tr(
+                "This model is of an earlier version of Omphys, and stays in the format of that "
+                "version: {0}."
+            ).format(in_language(document.held))
+            self.log.write(self._format)
+        elif notes is None and document.backup is None:
             self._format = ""
-            return
+        else:
+            self._tell_format(document, notes or ())
+
+    def _tell_format(self, document: ModelDocument, notes: Sequence[str]) -> None:
         said = self.tr(
             "This model is of an earlier version of Omphys. It is now in the present format, "
             "with the same results, and is not saved yet."
@@ -1106,9 +1125,25 @@ class MainWindow(QMainWindow):
             said += " " + self.tr("Saving keeps the file as it was in {0}.").format(backup.name)
         said += " " + self.tr("Omphys 1.x does not open the saved file.")
         self._format = said
+        self._format_version = document.value(VERSION)
         self.log.write(said)
         for note in notes:
             self.log.write(f"  {in_language(note)}")
+
+    def _update_typed(self) -> None:
+        """Bring to the present format a text that was pasted or put right in the YAML tab.
+
+        It is one step with the edit before it: Undo takes back both, and not the update alone,
+        which would only be made again.
+        """
+        notes = self._document.update()
+        if notes is None:
+            return
+        self._sync_text(with_last=True)
+        self._tell_format(self._document, notes)
+        self.refresh()
+        self._show_ready()
+        self.validate_now()
 
     def _say_format(self, text: str) -> None:
         """Say over the model that it was updated, or no longer."""
@@ -1673,10 +1708,11 @@ class MainWindow(QMainWindow):
         self._show_run_state()
         self.validate_now()
 
-    def _sync_text(self) -> None:
+    def _sync_text(self, *, with_last: bool = False) -> None:
         """Show the document's text in the YAML tab, as one change that can be undone.
 
-        Only the part that differs is replaced, so the scroll and the cursor stay.
+        Only the part that differs is replaced, so the scroll and the cursor stay. With
+        ``with_last`` it is one change with the last one.
         """
         if self._holding:
             return
@@ -1700,7 +1736,10 @@ class MainWindow(QMainWindow):
         position = bar.value()
         cursor = QTextCursor(self.yaml_editor.document())
         with QSignalBlocker(self.yaml_editor):
-            cursor.beginEditBlock()
+            if with_last:
+                cursor.joinPreviousEditBlock()
+            else:
+                cursor.beginEditBlock()
             cursor.setPosition(_units(old[:start]))
             cursor.setPosition(_units(old[: len(old) - end]), QTextCursor.MoveMode.KeepAnchor)
             cursor.insertText(new[start : len(new) - end])
@@ -3850,6 +3889,9 @@ def _item(node: OutlineNode, icon_of: Callable[[KeyPath], str]) -> QStandardItem
         item.appendRow(_item(child, icon_of))
     return item
 
+
+VERSION: KeyPath = ("schema_version",)
+"""Where a model has the version of its format."""
 
 SETTINGS_KEY = "engine"
 """Key of the engine settings in the GUI's settings store (QSettings)."""

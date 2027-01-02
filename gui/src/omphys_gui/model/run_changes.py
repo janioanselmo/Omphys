@@ -248,6 +248,8 @@ def _same(one: Any, other: Any) -> bool:
         return len(one) == len(other) and all(map(_same, one, other))
     if one == other and isinstance(one, bool) == isinstance(other, bool):
         return True
+    if isinstance(one, Mapping) != isinstance(other, Mapping):
+        return _same_angle(one, other) or _same_angle(other, one)
     first, second = split_quantity(one), split_quantity(other)
     if first is None or second is None:
         return False
@@ -260,6 +262,21 @@ def _same(one: Any, other: Any) -> bool:
             return False
         number = converted
     return math.isclose(float(first.number), float(number), rel_tol=1e-9)
+
+
+def _same_angle(calculated: Any, written: Any) -> bool:
+    """Whether an expression, a number of radians, is the angle that the other has with its unit.
+
+    What ``$name`` gave is the second in the manifest of an earlier version, and the first now.
+    """
+    from omphys.interfaces.api import constant_in
+
+    quantity = split_quantity(written)
+    if quantity is None or not quantity.unit or list(_map(calculated)) != ["expression"]:
+        return False
+    angle = constant_in(written, "rad")
+    number = constant_in(f"$({calculated['expression']})", "rad")
+    return angle is not None and number is not None and math.isclose(angle, number, rel_tol=1e-9)
 
 
 # --------------------------------------------------------------------------- in words

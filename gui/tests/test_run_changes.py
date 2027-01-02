@@ -206,3 +206,18 @@ def test_a_run_of_an_earlier_version_is_read_as_the_present_one(
     runs = [write(tmp_path / "old", old), write(tmp_path / "new", new.replace("1 kN", "2 kN"))]
     [change] = changes_between(*runs, index).all
     assert "load" in change.text
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "same"),
+    [("0.5", "0.5", True), ("'30 deg'", "pi/6", True), ("0.5", "0.6", False)],
+)
+def test_an_angle_of_an_earlier_version_is_the_expression_of_now(
+    tmp_path: Path, index: SchemaIndex, old: str, new: str, same: bool
+) -> None:
+    text = "schema_version: {0}\nname: ply\nmaterials: {{a: {{orientation: {{angle: {1}}}}}}}\n"
+    runs = [
+        write(tmp_path / "old", text.format(1, old)),
+        write(tmp_path / "new", text.format(2, f"{{expression: {new}}}")),
+    ]
+    assert (changes_between(*runs, index).all == ()) is same

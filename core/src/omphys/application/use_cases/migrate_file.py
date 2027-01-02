@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 from omphys.application.dto.convert import Problem
 from omphys.application.dto.migration import (
@@ -21,6 +22,7 @@ from omphys.application.ports.documents import (
     DocumentParser,
     DocumentRewriter,
     TextStore,
+    dotted,
 )
 from omphys.application.use_cases.migrating_reader import migration_problem
 
@@ -78,6 +80,7 @@ def migrate_text(
     parser: DocumentParser,
     rewriter: DocumentRewriter,
     migrations: SchemaMigrations,
+    types: Collection[str] | None = None,
 ) -> MigrationReport:
     """Migrate the text of a file, keeping its comments; the model in it is not checked.
 
@@ -93,6 +96,11 @@ def migrate_text(
         Changes a text, keeping its comments.
     migrations : SchemaMigrations
         The chains.
+    types : collection of str, optional
+        The types of physics, couplings and co-simulation that are installed. A model of an
+        earlier version with another is refused: the module of that type may have steps of its
+        own, and without them the new version would change the meaning of the model in silence.
+        Without it nothing is refused, for a caller that checks the result.
     """
     report = MigrationReport(origin, before=before, after=before)
     try:
@@ -105,12 +113,16 @@ def migrate_text(
             report = replace(report, results=migrations.upgrade(data))
             if not report.needed:
                 return report
+            if types is not None:
+                _check_types(data, types, report.results[0])
             after = rewriter.rewrite(before, migrations.upgrade)
+            if not _equal(parser.parse(after, origin).data, data):
+                # A step changed a map that another one takes with <<, and so that one too.
+                after = rewriter.rewrite(before, migrations.upgrade, apart=True)
         except MigrationError as error:
             raise migration_problem(error, document) from error
         report = replace(report, after=after, lost_comments=_lost_comments(before, after))
-        rewritten = parser.parse(after, origin).data
-        if rewritten != data and repr(rewritten) != repr(data):  # .nan differs from itself
+        if not _equal(parser.parse(after, origin).data, data):
             message = (
                 "the rewritten file would not have the values of the migrated one, so it was "
                 "not written; please report it"
@@ -181,6 +193,44 @@ def migrate_file(
     except DocumentError as error:
         return _refused(report, error)
     return replace(report, written=target, backup=backup)
+
+
+def _equal(one: object, other: object) -> bool:
+    return one == other or repr(one) == repr(other)  # .nan differs from itself
+
+
+def _check_types(
+    document: Mapping[str, Any], types: Collection[str], result: MigrationResult
+) -> None:
+    """Refuse a model with a type whose module is not installed.
+
+    Raises
+    ------
+    MigrationError
+        Naming each of those types, and where it is.
+    """
+    blocks: list[tuple[tuple[str, ...], Any]] = [
+        (("co_simulation",), document.get("co_simulation"))
+    ]
+    for key in ("physics", "couplings"):
+        section = document.get(key)
+        if isinstance(section, Mapping):
+            blocks.extend(((key, str(name)), block) for name, block in section.items())
+    missing = [
+        (where, block["type"])
+        for where, block in blocks
+        if isinstance(block, Mapping)
+        and isinstance(block.get("type"), str)
+        and block["type"] not in types
+    ]
+    if missing:
+        named = ", ".join(f"{kind} ({dotted(where)})" for where, kind in missing)
+        msg = (
+            f"no installed module has the type {named}: without it, what version "
+            f"{result.current} changes in the model is not known, so it stays in version "
+            f"{result.read}"
+        )
+        raise MigrationError(msg, (*missing[0][0], "type"))
 
 
 def _refused(report: MigrationReport, error: DocumentError) -> MigrationReport:

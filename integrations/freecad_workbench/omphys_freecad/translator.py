@@ -434,6 +434,7 @@ class _Translator:
         model["studies"] = {STUDY_NAME: study}
         model["output"] = {"formats": list(OUTPUT_FORMATS)}
         extra = self.merge_extra(model)
+        self.check_extra_degree(model)
         self.check_solid_formulation(model)
         groups = tuple(
             PhysicalGroup(r.name, 3, tuple(sorted(r.solids)), r.remaining) for r in self.regions
@@ -1466,6 +1467,29 @@ class _Translator:
             self.errors.append(f"Solver ExtraYaml: {error}.")
             return []
         return extra_yaml.merge(model, extra)
+
+    def check_extra_degree(self, model: dict[str, Any]) -> None:
+        """Warn of a solid of ``ExtraYaml`` without an element degree (ADR 0091).
+
+        The add-on writes that of its own; one added in a document of Omphys 1.x had 1 there.
+        """
+        physics = model.get("physics")
+        if model.get("schema_version") != MODEL_SCHEMA_VERSION or not isinstance(physics, dict):
+            return  # a version of its own, which the engine reads with its own default
+        for label, document in physics.items():
+            if not isinstance(document, dict):
+                continue
+            if not str(document.get("type", "")).startswith("solid_mechanics"):
+                continue
+            discretization = document.get("discretization")
+            if discretization is None or (
+                isinstance(discretization, dict) and "degree" not in discretization
+            ):
+                self.warnings.append(
+                    f"ExtraYaml: the solid {label} gives no element degree and has 2; in Omphys "
+                    "1.x it had 1. Write discretization: {degree: 2}, or 1 for the results of "
+                    "before."
+                )
 
     # ------------------------------------------------------------------ couplings
 

@@ -32,6 +32,18 @@ The window brings an older model to the present version when it opens it, and a 
 says so; what was written is in the log. The file changes only when you save, or run, and is then kept as it was
 in `model.yaml.bak` (`model.yaml.2.bak` if that one holds another text).
 
+If the model has a physics or a coupling of a module that is not installed beside the window, the
+window leaves it in version 1 and says which module type is missing: what version 2 changes there is
+known only by that module. Install it and open the model again.
+
+A text of version 1 that you paste in the YAML tab, or put right there, is brought to version 2 as soon as it
+has no errors. Undo takes back the edit and the update together.
+
+The `ExtraYaml` of the solver object of a FreeCAD document is not migrated: the add-on writes version 2,
+and the text goes into it as it is. A solid that `ExtraYaml` adds without `discretization.degree`
+had degree 1 in Omphys 1.x and has degree 2 now, so its results change. *Prepare* warns of it: write
+`discretization: {degree: 1}` in that solid for the results of before. An angle there without a unit is refused.
+
 ## Update the files
 
 To see what would change, and then to change it:
