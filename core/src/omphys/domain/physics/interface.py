@@ -300,12 +300,6 @@ class PhysicsInterface:
         Rules of a physics that some step solves without its inertia or storage, where
         nothing but its own conditions holds the field: no periodic constraint on it and
         no coupling that writes into it (e.g. a solid that no condition supports).
-    may_read : PropertyRule, optional
-        Tells the material properties that a step does not read. ``None`` (the default): it may
-        read them all, and a table in a field that no physics solves is refused.
-    result_rules : tuple of ResultRule, optional
-        Rules about the fields once they are solved, for notes of the run (ADR 0086): e.g. a
-        temperature below absolute zero, or a displacement too large for a linear solid.
     parameters : tuple of ParameterSpec, optional
         Parameters of the physics as a whole (ADR 0027 section 2), given once
         under the physics' ``parameters`` block of the model file (e.g. the
@@ -335,11 +329,6 @@ class PhysicsInterface:
         Whether the equation itself fixes the level of the field, by a term in its value
         (the ``absorption`` of a ``pde`` physics). A cell with periodic sides then needs
         no boundary condition (ADR 0052). ``False`` (the default): only a condition fixes it.
-    level_advice : str, optional
-        For a scalar field whose equation has only its derivatives: what a person may give so
-        that its value is fixed (``"a temperature, convection or radiation"``). The solver then
-        refuses a stationary step where fluxes alone act on a part of the domain, since any
-        constant may be added there (ADR 0086). Empty (the default): it does not look.
     buckling : bool, optional
         Whether a ``buckling`` step solves the physics (ADR 0051): its formulation has a
         geometric stiffness, or a tangent that changes with the load. ``False`` (the
@@ -357,10 +346,6 @@ class PhysicsInterface:
         For a physics with several fields: whether ``linear_solver: iterative`` solves it, on
         its own (ADR 0077); its formulation says how. ``False`` (the default): only the direct
         solver does.
-    picard : bool, optional
-        For a physics with several fields: whether its formulation says how to take Picard
-        iterations before Newton's method (``solver.picard_iterations``, ADR 0033). ``False``
-        (the default): a step that asks for them is refused.
     title : str, optional
         What a person reads for ``name``; made from it when empty.
     area : str, optional
@@ -368,6 +353,21 @@ class PhysicsInterface:
         which an interface groups the physics. Nothing is checked against it.
     synonyms : tuple of str, optional
         Other words that find it in a search, in lowercase (``voltage`` for a potential).
+    result_rules : tuple of ResultRule, optional
+        Rules about the fields once they are solved, for notes of the run (ADR 0086): e.g. a
+        temperature below absolute zero, or a displacement too large for a linear solid.
+    level_advice : str, optional
+        For a scalar field whose equation has only its derivatives: what a person may give so
+        that its value is fixed (``"a temperature, convection or radiation"``). The solver then
+        refuses a stationary step where fluxes alone act on a part of the domain, since any
+        constant may be added there (ADR 0086). Empty (the default): it does not look.
+    picard : bool, optional
+        For a physics with several fields: whether its formulation says how to take Picard
+        iterations before Newton's method (``solver.picard_iterations``, ADR 0033). ``False``
+        (the default): a step that asks for them is refused.
+    may_read : PropertyRule, optional
+        Tells the material properties that a step does not read. ``None`` (the default): it may
+        read them all, and a table in a field that no physics solves is refused.
 
     Raises
     ------
@@ -393,22 +393,22 @@ class PhysicsInterface:
     step_rules: tuple[StepRule, ...] = ()
     model_rules: tuple[ModelRule, ...] = ()
     static_rules: tuple[SetupRule, ...] = ()
-    result_rules: tuple[ResultRule, ...] = ()
     parameters: tuple[ParameterSpec, ...] = ()
     residual_unit: str | None = None
     adaptive_mesh: bool = False
     adaptive_transient: bool = False
     bodies: str = ""
     holds_level: bool = False
-    level_advice: str = ""
     buckling: bool = False
     preferred_degree: int | None = None
     boundary_flows: tuple[Identifier, ...] = ()
     iterative_fields: bool = False
-    picard: bool = False
     title: str = ""
     area: str = ""
     synonyms: tuple[str, ...] = ()
+    result_rules: tuple[ResultRule, ...] = ()
+    level_advice: str = ""
+    picard: bool = False
     may_read: PropertyRule | None = None
     boundary_integrals: tuple[Identifier, ...] = ()
 

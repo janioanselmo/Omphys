@@ -4,6 +4,15 @@ Run it where the FEM engine is: ``python gui/tests/data/make_results.py [model .
 them by default). It writes one folder per model here, with the manifest, the VTK files and
 the probe tables and the nodes of the names only. The reference image of the heated
 plate is written by ``gui/tests/qt/test_results_scene.py`` (see its docstring).
+
+``from_1_x/<version>`` has what the packages of a 1.x wrote, for the test that a later window opens
+it: run by a Python with that version, and with the examples of its tag::
+
+    git archive v1.3.0 -- examples | tar x -C OLD
+    python gui/tests/data/make_results.py --of-1-x OLD/examples
+
+These are never made again with other code: they are what users have.
+Only the name of the temporary folder was shortened in them, to ``/tmp``.
 """
 
 from __future__ import annotations
@@ -13,6 +22,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from omphys import __version__
 from omphys.interfaces.api import progress_stream, run, sweep
 
 HERE = Path(__file__).resolve().parent
@@ -149,8 +159,16 @@ def solve_study(name: str, text: str) -> None:
         shutil.copyfile(events, target / "progress.jsonl")
 
 
+OF_1_X = ["heated_plate", "ramped_wall", "cantilever", "cantilever_modes", "wall_sweep_failed"]
+
+
 def main(wanted: list[str]) -> None:
     """Solve the models (all of them if none is named) and keep what the GUI reads."""
+    if wanted[:1] == ["--of-1-x"]:
+        global EXAMPLES, HERE
+        EXAMPLES, HERE = Path(wanted[1]), HERE / "from_1_x" / __version__
+        HERE.mkdir(parents=True)  # stops if it is there
+        wanted = OF_1_X
     for example, changes in MODELS.items():
         name = example.rsplit("/", 1)[-1].replace(":", "_")
         if wanted and name not in wanted:

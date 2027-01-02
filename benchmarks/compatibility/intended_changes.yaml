@@ -217,6 +217,19 @@ changes:
       Adaptive time steps end where the data bend or jump in time, and grow again after a step cut
       short late in the span.
     source: "changelog of 1.6.1, ADR 0023"
+  # ---------------------------------------------------------------------------------- 1.6.3
+  - id: level_held_by_far_weaker_surroundings
+    version: 1.6.3
+    change: >-
+      The level of a field that only something far weaker holds is corrected in a linear problem,
+      where the rounding of the matrix moved it by more than 1e-6 of the range of the field. In the
+      microstructure model, which only a weak absorption holds, each field moves by one constant,
+      1.6e-10 and 4e-10 K of some 1e-4 K, and its mean comes nearer to the exact zero. What the
+      model is for, the integrals of the gradients, stays.
+    source: "changelog of 1.6.3, ADR 0089"
+    affects:
+      models: ["microstructure_conductivity@*"]
+      numbers: ["field.main.1.along_x.wx *", "field.main.1.along_y.wy *"]
   # --------------------------------------------------------------------------- not released
   - id: von_mises_of_the_components
     version: next
