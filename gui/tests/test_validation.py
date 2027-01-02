@@ -128,7 +128,7 @@ def test_a_message_writes_units_as_the_fields_do() -> None:
     assert [f.message for f in with_preview((), outcome, {}.get)] == [expected]
 
 
-PLATE = """schema_version: 1
+PLATE = """schema_version: 2
 name: plate
 geometry:
   space: 3d
