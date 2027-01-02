@@ -31,6 +31,12 @@
    6.3
   ]
  },
+ "scales": {
+  "steady.1.heat.heat_flow": [
+   250.0,
+   "W/m"
+  ]
+ },
  "numbers": {
   "field.steady.1.heat.temperature [min]": [393.15, "K"],
   "field.steady.1.heat.temperature [max]": [393.15, "K"],

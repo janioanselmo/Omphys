@@ -38,7 +38,7 @@ axis without asking: every regular flow satisfies it.
 **Limits.** The flow is laminar: no turbulence model exists, and a stationary solution of the equations may be
 unstable in reality (a cylinder sheds vortices above $\mathrm{Re} \approx 47$). The
 Galerkin method has no stabilisation of the convection, so a mesh too coarse for its
-Reynolds number oscillates or does not converge.
+Reynolds number oscillates or does not converge ([what the run says of it](#is-the-mesh-fine-enough)).
 
 ## Boundary conditions
 
@@ -135,18 +135,97 @@ their result, a note says so and the solve starts again without them. Iterations
 
 A solution found at a high Reynolds number may be unstable, and then no real flow stays in it. Nor
 does finding it show that the mesh resolves it: at Re 5000 with 20 cells per side the velocity is up
-to 23 % of that of the lid away from the tables of Ghia, Ghia and Shin, without a message. Halve the cells and compare.
+to 23 % of that of the lid away from the tables of Ghia, Ghia and Shin. The run
+[says so](#is-the-mesh-fine-enough); still, halve the cells and compare.
 
-On a coarse mesh the discrete equations may have more than one solution, and the way to it decides
-which one is found. Behind a step that doubles the height of a channel, at Re 400 on the mean speed
-of the inlet and its height and with cells of a quarter of that height, Newton's method from the Stokes flow
-ended in one whose force on the walls was 1.5 times that of the finer meshes, without a message;
-with the Picard iterations it found the other. With cells of half that size both gave the same.
+The equations may have more than one solution, and the way to it decides which one is found: see
+[an eddy at the outlet](#an-eddy-at-the-outlet).
 
 An expression of the model that leaves the range where it or its derivative is defined gives a value
 that is not a number: $\sqrt{T}$ at 0 K, $1/T$, the exponential of a large number. No mesh and
 no number of iterations helps there. The run stops with the name of the equation that has it; keep
 the argument in range, as in `sqrt(max(temperature, 1[K])/1[K])`, or give initial values inside it.
+
+### Is the mesh fine enough?
+
+After each step of a flow with inertia the run looks at what is left of the divergence in each cell
+(`coarse_mesh_note`, ADR 0086). The elements make it zero against the pressures only, so what remains is what
+the cell misses. A cell counts as too large if
+
+$$
+h \, \lVert \nabla \cdot \mathbf{u}_h \rVert_K \sqrt{\mathrm{Re}_K} > 1.25 \, U,
+\qquad \mathrm{Re}_K = \frac{\rho \, \lVert \mathbf{u}_h \rVert_K \, h}{\mu} ,
+$$
+
+with $h$ the edge of a regular cell of the same volume, the norms the root mean squares over the cell and
+$U$ that over the fluid. If they take more than 10 % of the volume, a note gives their share, the
+region, their size and a place among them. Halve the cells there, with `mesh.refinements` or a smaller `mesh.max_size`, and
+compare. Less than 10 % is the corner of a moving lid, where the velocity jumps and no cell is small enough.
+
+Measured in 132 runs, each against a fine mesh of the same model (01/01/2027). The error is that of the
+velocity, over its root mean square, that 90 % of the volume stays below:
+
+| Flow | Cells | Largest Reynolds number of a cell | Error | Share of too large cells | Note |
+| --- | --- | --- | --- | --- | --- |
+| Straight channel, Re 1000, parabola at the inlet | 1 across | 976 | 0 | 0 | |
+| Kovasznay, Re 400 | 4 in a metre | 205 | 1.4 % | 0 | |
+| | 2 | 315 | 13 % | 60 % | yes |
+| Cavity, Re 400 | 10 per side | 32 | 3.5 % | 5.2 % | |
+| | 5 | 55 | 26 % | 47 % | yes |
+| Cavity, Re 5000 | 40 per side | 107 | 2.0 % | 0.9 % | |
+| | 20 | 196 | 40 % | 13 % | yes |
+| Cylinder in a channel, Re 100, steady | 12 mm beside it, 36 mm behind | 119 | 1.7 % | 0 | |
+| | 24 and 72 mm | 225 | 28 % | 32 % | yes |
+| Uniform inlet of a channel, Re 1000 | 4 across | 301 | 16 % | 0 | |
+| | 2 | 574 | 35 % | 65 % | yes |
+| Heated cavity, Ra 10⁶ | 40 per side | 8 | 2.4 % | 0 | |
+| | 20 | 15 | 13 % | 0 | |
+| | 10 | 31 | 44 % | 13 % | yes |
+| Square duct in 3D, Re 200, parabolas at the inlet | 3 across | 179 | 2.8 % | 2.6 % | |
+| | 2 | 267 | 7.6 % | 49 % | yes |
+| Cube with a moving lid, Re 400 | 8 per side | 44 | 28 % | 17 % | yes |
+| Heated cube, Ra 10⁴ | 6 per side, 8 at the walls | 5 | 5.5 % | 0 | |
+| | 3 and 4 | 8 | 21 % | 15 % | yes |
+
+- Of the flows right to 5.5 % none had more than 7.9 % of too large cells; those with a note were off by 7.1 % or more.
+- Of those off by 20 % or more all had the note, but for three whose data the mesh changed (below) and the two of the
+  [eddy at the outlet](#an-eddy-at-the-outlet).
+- The Reynolds number of the cell says nothing by itself: 976 in an exact flow, 8 in one 21 % wrong.
+- These are second-order velocities on triangles and tetrahedra. Of the third order only four cavities were run, and they
+  agree; quadrilaterals and hexahedra have the same limit, which was not studied.
+
+**No note does not prove that a flow is right.** Not seen:
+
+- errors of 10 % or so, and larger ones in natural convection, where the Reynolds number of a cell is small: at
+  a Rayleigh number of 10⁶, 13 % with 20 equal cells per side;
+- what a coarse mesh takes off the data: a uniform inlet between walls lets in less fluid (an error of 24
+  to 27 % with two cells across, up to Re 500);
+- a small part of a large domain;
+- a viscosity or a density given by an expression, and every instant of a transient step but its last;
+- another solution of the same equations, as below.
+
+### An eddy at the outlet
+
+Behind a step that doubles the height of a channel, at Re 400 on the mean speed of the inlet and its
+height, a channel of 12 inlet heights ends inside the eddies. There are then two steady
+solutions, both confirmed by refining the mesh:
+
+| Cells, over the height of the inlet | Newton's method: force on the walls | With Picard iterations |
+| --- | --- | --- |
+| 1/4 | 0.0661 N/m | 0.0435 N/m |
+| 1/5.6 | 0.0668, started from the one above | 0.0436 |
+| 1/8 | 0.0670, started from the one above | 0.0436 |
+| 1/12 | 0.0670, started from the one above | 0.0434 |
+
+So this is not an error of the mesh, and no measure of the mesh can tell one from the other: in both, the
+divergence and the residual of the cells are the same within 10 %. In both, fluid comes back in through the `outlet` (4.7 % and 1.7 % of
+what the inlet gives), and no condition gives the speed of that fluid. In a channel of 20 heights
+nothing comes back, and both ways end in one solution.
+
+The run says when more than 1 % of what leaves through an `outlet` or a `pressure` boundary comes back in through it
+(`backflow_note`). Put the boundary further downstream. Above 50 % nothing is said, for the boundary is then an inlet given by its
+pressure, or both open ends of a channel; nor is it of a flow with a body force, where the weight may well drive the fluid in and out
+through one opening.
 
 ### Iterative solver
 

@@ -171,6 +171,11 @@ engine; *Help → Remove older versions...* still does, and 2.0.0 offers it agai
 candidate by hand adds `-KeepOld`: without it, the script asks, and then removes the older engines. The shortcut
 *Omphys* opens the version installed last, and goes back to the final version when the candidate is removed.
 
+Who installs only the interface of the candidate goes on with the engine of the final version, and that engine stays when the
+button brings 2.0.0: only the engine of a candidate goes. All the versions installed share `engine.json`, so the 1.x
+beside it uses the engine of 2.0.0 from then on. `Install-Omphys.ps1 -Uninstall -Version 2.0.0rc1` removes the engine of the
+candidate, and if it was in use, goes back to the newest final one.
+
 ### What a new major version must still do
 
 In an update the **old** version runs the new one, and what it runs was already published:

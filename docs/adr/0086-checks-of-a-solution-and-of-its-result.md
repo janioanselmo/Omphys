@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (by the author, 2026-12-31)
 - **Date:** 2026-12-31
-- **Tickets:** `RESULT_SANITY_CHECKS`, `SOLID_DEGREE_IN_FILES`, `ANGLE_BARE_NUMBER`
+- **Tickets:** `RESULT_SANITY_CHECKS`, `SOLID_DEGREE_IN_FILES`, `ANGLE_BARE_NUMBER`, `FLOW_COARSE_MESH_WARNING` (addendum)
 - **Relates to:** ADR 0020 (contacts), ADR 0052 (periodic sides), ADR 0027 (what a module declares),
   ADR 0048 (orientation)
 
@@ -121,3 +121,40 @@ A number alone is reported if it is more than a turn (2π) or a whole number oth
 - A new physics with a scalar field should give `level_advice`, and each physics the limits of its model in
   `result_rules`.
 - The result of `electrostatics` is not checked: with `floating` conductors its own rules decide.
+
+## Addendum (2027-01-01): a mesh too coarse for a flow, and an eddy at the outlet
+
+- **Status:** Accepted (pre-approved, 2027-01-01)
+- **Ticket:** `FLOW_COARSE_MESH_WARNING`
+
+**Context.** Two flows were wrong without a message: the lid-driven cavity at Re 5000 with 20 cells per side, and a channel
+behind a step at Re 400 with cells of a quarter of the inlet, whose force on the walls was 1.5 times that of finer meshes.
+
+**Measured.** 132 runs, each against a fine mesh: cavities, steps, entrances, straight channels and pipes, Kovasznay flow, cylinders,
+natural convection, in 2D, 3D and axisymmetric. A flow counts as right up to 5.5 % of the mean speed in 90 % of the volume.
+
+| Number, per cell | Separates? |
+| --- | --- |
+| Reynolds number | No: 976 in a straight channel that is exact, 8 in a convection that is 21 % wrong |
+| Residual of the momentum equations | No: 12 in a convection that is right, 6.5 in a Kovasznay flow that is 18 % wrong |
+| Jump of the velocity gradient | Nearly: up to 1.4 in right flows, from 1.2 in wrong ones; needs the neighbours of each cell |
+| Divergence times the size of the cell, over the speed | Nearly: up to 0.20, from 0.15; also high in flows with hardly any inertia, which are right |
+| The same times the square root of the Reynolds number of the cell | Yes: the share of the volume above 1.25 is up to 7.9 % in right flows, from 11.7 % in wrong ones |
+
+The values of the lines above it are those that 90 % of the volume stays below. Left out of "wrong": errors under 12 %, and the cases under **Left**.
+
+**Decision.**
+
+1. `coarse_mesh_note`: a note when the last number is above 1.25 in more than 10 % of the volume. Of those that are told, the
+   least wrong is off by 7.1 %. It costs no form and no neighbour: numpy, a few products per cell.
+   The share, and not the largest value, because the corner of a lid is always above.
+2. `backflow_note`: a note when more than 1 % of what leaves through an `outlet` or a `pressure` boundary comes back in through it, and less than 50 %, in a
+   flow without body forces (two open ends of a tall gap in one boundary let in all that leaves, and are right). The step turned out not to be an error of the mesh: with the channel cut inside the eddies the equations have two solutions, and
+   three finer meshes confirm the one that looked wrong. Nothing measured in the cells tells them apart. In a longer
+   channel there is one solution.
+
+`FieldMeasures` gets `coarse_cells` and `crossing`, which know a velocity and a diffusivity, and no fluid.
+
+**Left.** An error of about 10 % is often not told. Two flows with 7.5 and 9.4 % of too large cells were 15 % and 18 % wrong, and natural convection with none was
+13 % wrong. What a mesh takes off the data of an inlet is not seen, up to 27 % with two cells across. Nor is a small part of a large domain. Only
+the last instant of a transient step is looked at. A flow without inertia is not: it has one solution, and was right to 1 % on the coarsest mesh tried.

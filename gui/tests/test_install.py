@@ -96,6 +96,38 @@ def test_from_a_candidate_to_its_release(tmp_path: Path, monkeypatch: pytest.Mon
     assert engines == (old.Engine("Omphys-1.7.0", "1.7.0"),)
 
 
+@pytest.mark.parametrize(
+    ("old_version", "engine", "stays"),
+    [("2.0.0rc1", "1.7.0", True), ("2.0.0rc1", "2.0.0rc1", False), ("1.7.0", "1.7.0", False)],
+)
+def test_the_engine_of_a_final_version_that_a_candidate_used_stays(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    old_version: str,
+    engine: str,
+    stays: bool,
+) -> None:
+    """Who installed only the interface of a candidate used the engine of the version beside it."""
+    monkeypatch.setattr(update_world, "OLD", old_version)
+    monkeypatch.setattr(update_world, "NEW", "2.0.0")
+    world = World(tmp_path / "pc").make()
+    monkeypatch.setattr(install_files, "_bring", world.bring)
+    (world.wsl_folder / "Omphys" / "version").write_text(engine, encoding="utf-8")
+    world.place.engine_file.write_text(world.engine_text("Omphys"), encoding="utf-8")
+
+    world.install()
+    assert world.start("2.0.0").result is Result.DONE
+    assert world.state() == (
+        ["omphys-gui-2.0.0"],
+        [*(["Omphys"] if stays else []), "Omphys-2.0.0", "Ubuntu-24.04"],
+        "Omphys-2.0.0",  # one engine file for all: the version beside it uses this one too
+    )
+    world.check("at the end")
+    assert world.start("2.0.0") == Outcome(Result.NOTHING)
+    offered = old.old_engines(world.wsl, world.place.engines, "Omphys-2.0.0", "2.0.0")
+    assert offered == ((old.Engine("Omphys", engine),) if stays else ())
+
+
 def test_the_steps_and_the_bytes_are_told(world: World) -> None:
     told: list[updating.Progress] = []
     offer = world.offer()

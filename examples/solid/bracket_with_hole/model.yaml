@@ -1,6 +1,7 @@
 # A flat steel bracket with a bolt hole, held at one end and pulled at the other.
 # Run it with:  omphys run examples/solid/bracket_with_hole/model.yaml
-# README.md: beside the hole the stress is 3.35 times that of the plain bar (83.7 MPa for 25 MPa).
+# README.md: beside the hole the stress is 3.35 times that of the plain bar by Heywood's fit (83.7 MPa for
+# 25 MPa), and 3.36 times in the model.
 schema_version: 1
 name: bracket_with_hole
 description: Steel bracket 120 x 40 x 5 mm with a hole of 12 mm, pulled with 5 kN.

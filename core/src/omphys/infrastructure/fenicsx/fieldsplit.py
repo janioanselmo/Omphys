@@ -162,7 +162,8 @@ class FieldSplit:
             for label, space in zip(self.labels, self.spaces, strict=True)
         ]
         self._prefixes: list[str] = []
-        self._kept: list[Any] = []  # index sets, null spaces and their vectors
+        self._sets: list[Any] = []  # index sets
+        self._kept: list[Any] = []  # null spaces and their vectors
         self._written: list[str] | None = None  # option keys put in the database by scope()
 
     def options(self, base: dict[str, Any]) -> dict[str, Any]:
@@ -211,15 +212,19 @@ class FieldSplit:
         snes = problem.solver
         pc = snes.getKSP().getPC()
         start = problem.A.getOwnershipRange()[0]
-        sets = split_index_sets(self.spaces, start)
-        for index_set, space, solver in zip(sets, self.spaces, self.solvers, strict=True):
-            if solver == "gamg" and space.dofmap.index_map_bs > 1:
-                nullspace, vectors = rigid_body_modes(space)
-                index_set.compose("nearnullspace", nullspace)
-                self._kept.extend([nullspace, *vectors])
-        pc.setFieldSplitIS(*zip(self.labels, sets, strict=True))
-        self._kept.extend(sets)
+        if not self._sets:  # the same rows in every problem of the group
+            self._sets = split_index_sets(self.spaces, start)
+            for index_set, space, solver in zip(
+                self._sets, self.spaces, self.solvers, strict=True
+            ):
+                if solver == "gamg" and space.dofmap.index_map_bs > 1:
+                    nullspace, vectors = rigid_body_modes(space)
+                    index_set.compose("nearnullspace", nullspace)
+                    self._kept.extend([nullspace, *vectors])
+        pc.setFieldSplitIS(*zip(self.labels, self._sets, strict=True))
         prefix = snes.getOptionsPrefix() or ""
+        if prefix in self._prefixes:  # a new solver in the place of one that broke
+            return
         self._prefixes.append(prefix)
         if self._written is not None:  # built inside a solve (the continuation's problem)
             self._write(prefix)

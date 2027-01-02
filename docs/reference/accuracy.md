@@ -116,7 +116,7 @@ These numbers are of these cases, not of yours, and certify no design or treatme
 - *Weak:* a nearly incompressible solid in motion (`formulation: mixed` with inertia): when a support moves or the body heats, the
   pressure of the first steps is off by up to 19 % and the reaction force by up to 4 %. The validation and the run warn.
 - *Weak:* `pressure_direction: fixed` under a fluid, in a `buckling` step or in frequencies with `prestress: previous`, which was the
-  only one up to version 1.6.2: a thin pipe pressed from outside buckles, and its first frequency reaches zero, at three
+  only one up to version 1.6.3: a thin pipe pressed from outside buckles, and its first frequency reaches zero, at three
   quarters of the load found. The validation and the run warn. The default is now `follows_surface`, which gives the right one.
 - *Refused:* `follows_surface`, also as the default, with a pressure that varies, or on a surface with a free edge.
 - *Weak:* thin 3D parts: the critical load and the frequencies converge slowly with cells larger than the thickness (above).
@@ -189,7 +189,8 @@ At Ra 10³ the 0.09 % of the cube does not fall with the mesh: NGSolve gives the
 - *Refused or absent:* turbulence, gases that compress, free surfaces, moving walls that change the shape, swirl in axisymmetric models.
 - **The program does not know that a flow is turbulent.** It may return a steady solution that does not exist in reality. Compute the
   Reynolds number first.
-- *Weak:* a coarse mesh oscillates, or the run stops, at high Reynolds numbers; there is no stabilisation. Curved walls that let the fluid slip need
+- *Weak:* a coarse mesh oscillates, or the run stops, at high Reynolds numbers; there is no stabilisation. A note tells of a
+  velocity that is far off, [not of every one](../theory/laminar-flow.md#is-the-mesh-fine-enough). Curved walls that let the fluid slip need
   `mesh.geometric_order: 2`: with straight cells the velocity there was 4 to 12 % low.
 - *Weak:* large 3D models. The default solver is direct: the cube with 82 392 unknowns took 1.5 GB and 6 minutes. The
   [iterative solver](model-studies.md#iterative-solver-of-a-flow) takes less memory (273 666 unknowns in 1.7 GB and 45 minutes), for low and

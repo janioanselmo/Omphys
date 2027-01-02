@@ -30,7 +30,7 @@ Bending stress at the clamp: σ = 6 P L / h² = 1.2 MPa (top and bottom fibres)
 ## What to look at
 
 - `steady_solid_probes.csv`: `displacement[1]` along the neutral axis, 0 at the
-  clamp to −0.1602 mm at the tip (Euler-Bernoulli plus a little shear). The probe
+  clamp to −0.1601 mm at the tip (Euler-Bernoulli plus a little shear). The probe
   summary printed by `omphys run` gives the first component (`displacement[0]`).
 - `manifest.json`, `boundary_quantities`: `reaction_force_y` is +1000 N/m on
   `clamped` (the support holds the load up) and −1000 N/m on `tip` (the load);

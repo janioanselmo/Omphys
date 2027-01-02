@@ -412,7 +412,7 @@ physics:
 - `follows_surface` (the default): it turns with the surface, as the pressure of a fluid.
 - `fixed`: it keeps its direction, as a dead load. The factor and the frequencies may be too high for a wall under a
   fluid: a long thin pipe pressed from outside buckles, and its first frequency reaches zero, at `3 E' I / R³`, and
-  `fixed` gives `4 E' I / R³`. `omphys validate` and the run warn of it. Versions up to 1.6.2 had only this one.
+  `fixed` gives `4 E' I / R³`. `omphys validate` and the run warn of it. Versions up to 1.6.3 had only this one.
 
 Without the option (`automatic`) the pressure follows the surface, and the validation and the run say so in a note.
 
