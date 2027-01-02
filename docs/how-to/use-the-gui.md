@@ -376,6 +376,12 @@ keyboard focus is filled first. The names a form holds are outlined in the view.
 In a flat geometry a click near a side is enough, and a wide pale line shows, under the mouse, the side it would
 take. With a field of regions alone, the click gives the region and no side shows.
 
+**All of them, or those left.** The *…* menu beside a field of names starts with *All boundaries* (or regions,
+or interfaces) and *Boundaries left*: those that no other condition of the same physics has. For a material they are the
+regions without one, and for a source, those that no other source of the physics has. A physics that is solved in some
+regions is offered only what is of them. What goes into the field is the list of the names there are at that moment: a face without a name is not in
+it, nor is one named later.
+
 **Right-click on the geometry.** On a face, the right button offers the conditions that the physics of the
 model have for it (a temperature, a fixed support, a voltage); on a region of a flat geometry, the
 sources. In 3D the sources are under *In the region*. What is there already is offered to be
@@ -1022,7 +1028,7 @@ background; the log says *Forms ready.*). Until then the node's YAML is shown.
 | a value that may vary in space, time or a field | also *expression* (`20[degC] + 5[K/min]*t`) or *YAML* (a table) |
 | an axis or a normal of a shape | a list of the axes, where a vector can be typed (`1, 1, 0`) |
 | a transformation of a shape | a group with a box to turn it on and off |
-| names of regions, boundaries, interfaces, physics | typed with commas, or ticked in the *…* menu from those the geometry declares (for a FreeCAD document, from its labels) |
+| names of regions, boundaries, interfaces, physics | typed with commas, or ticked in the *…* menu from those the geometry declares (for a FreeCAD document, from its labels), or [all of them, or those left](#the-geometry-and-the-3d-view) |
 | the sides of a simple shape (`sides`), the interfaces | a table with lists: see [Name the sides and the interfaces](#name-the-sides-and-the-interfaces) |
 | a choice (`options`, degree, scheme) | a list; *default (x)* leaves the key out |
 | coordinates, instants | typed with commas: `10 mm, 0 mm, $h` |

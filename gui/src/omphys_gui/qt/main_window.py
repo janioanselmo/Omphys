@@ -134,6 +134,7 @@ from omphys_gui.model.search import Entry, everything
 from omphys_gui.model.steps import Step, first_node, states, step_of
 from omphys_gui.model.sweep import FAILED
 from omphys_gui.model.titles import choice_text, field_title, in_words, plain
+from omphys_gui.model.together import Together, together
 from omphys_gui.model.transforms import axes as axes_of
 from omphys_gui.model.unit_table import System
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
@@ -1415,6 +1416,7 @@ class MainWindow(QMainWindow):
                 spec,
                 lambda path: self._document.value(path),
                 self._names_to_pick,
+                together=self._names_together,
             )
             if head is not None:
                 form.put_head(head)
@@ -1489,6 +1491,12 @@ class MainWindow(QMainWindow):
             return known_names(self._document.data, picks)
         preview = self._last_preview.preview if self._last_preview is not None else None
         return preview.side_choices() if preview is not None else ()
+
+    def _names_together(self, path: KeyPath, kind: str) -> Together:
+        """Return the names that a field may take at once, by the geometry shown."""
+        preview = self.view.preview
+        beside = preview.regions_beside("boundaries") if preview is not None else None
+        return together(self._document.data, path, kind, beside)
 
     def _hide_shapes(self, names: Sequence[str]) -> None:
         """Hide shapes in the view (nothing of it goes to the model file)."""

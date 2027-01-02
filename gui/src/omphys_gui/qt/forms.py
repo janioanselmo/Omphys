@@ -38,9 +38,10 @@ from omphys_gui.model.forms import (
     names_of,
     names_value,
 )
-from omphys_gui.model.language import tr
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.messages import in_language
 from omphys_gui.model.titles import plain
+from omphys_gui.model.together import Together
 from omphys_gui.model.units import (
     convert,
     fits,
@@ -67,9 +68,19 @@ from omphys_gui.qt.plot import soft_colour
 NamesProvider = Callable[[str], tuple[str, ...]]
 """Give the names a ``NAMES`` field may pick (``regions``, ``boundaries``...)."""
 
+TogetherProvider = Callable[[KeyPath, str], Together]
+"""Give the names that the field at a key path may take at once, of a kind."""
+
 PROBLEM_MARK = "✖ "
 
 _WRONG = (Severity.ERROR, Severity.WARNING)
+
+_TOGETHER = {
+    "regions": (later("All regions"), later("Regions left")),
+    "boundaries": (later("All boundaries"), later("Boundaries left")),
+    "interfaces": (later("All interfaces"), later("Interfaces left")),
+}
+"""What the menu of names calls all of a kind, and those that nothing else has."""
 
 _TABLES = (
     FieldKind.SWEEP,
@@ -355,10 +366,16 @@ class NamesEditor(FieldEditor):
     """Names of regions, boundaries, interfaces or physics: typed, or picked from a menu."""
 
     def __init__(
-        self, spec: FieldSpec, names: NamesProvider, parent: QWidget | None = None
+        self,
+        spec: FieldSpec,
+        names: NamesProvider,
+        parent: QWidget | None = None,
+        *,
+        together: TogetherProvider | None = None,
     ) -> None:
         super().__init__(spec, parent)
         self._names = names
+        self._together = together
         self.line = QLineEdit(self)
         self.line.setAccessibleName(spec.title)
         self.line.setPlaceholderText(
@@ -372,6 +389,7 @@ class NamesEditor(FieldEditor):
         self.pick.setAccessibleName(self.tr("Pick {0}").format(spec.picks or spec.title))
         self.pick.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu = QMenu(self)
+        self.menu.setToolTipsVisible(True)
         self.menu.aboutToShow.connect(self._fill_menu)
         self.pick.setMenu(self.menu)
         self.pick.setVisible(bool(spec.picks))
@@ -410,6 +428,7 @@ class NamesEditor(FieldEditor):
 
     def _fill_menu(self) -> None:
         self.menu.clear()
+        self._offer_together()
         chosen = set(names_of(self.line.text()))
         for name in self.choices():
             action = QAction(name, self.menu)
@@ -426,6 +445,36 @@ class NamesEditor(FieldEditor):
             )
             empty.setEnabled(False)
             self.menu.addAction(empty)
+
+    def _offer_together(self) -> None:
+        """Offer all the names at once, and those that nothing else like this one has."""
+        if self._together is None or not self.spec.picks:
+            return
+        found = self._together(self.spec.path, self.spec.picks)
+        if len(found.every) < 2:
+            return
+        listed = self.tr("It writes the names there are now: {0}")
+        whole, rest = _TOGETHER[self.spec.picks]
+        offers = [(self.tr(whole), found.every)]
+        if found.left is not None and found.left != found.every:
+            offers.append((self.tr(rest), found.left))
+        for text, names in offers:
+            action = QAction(f"{text} ({len(names)})", self.menu)
+            action.setEnabled(bool(names))
+            action.setToolTip(
+                listed.format(", ".join(names))
+                if names
+                else self.tr("Each one is already in another like this")
+            )
+            action.triggered.connect(lambda _on=False, names=names: self._take(names))
+            self.menu.addAction(action)
+        self.menu.addSeparator()
+
+    def _take(self, names: Sequence[str]) -> None:
+        """Hold these names; those of another kind, such as an interface, stay."""
+        others = {name for kind in self.spec.also for name in self._names(kind)}
+        kept = [name for name in names_of(self.line.text()) if name in others]
+        self.replace((*names, *(name for name in kept if name not in names)))
 
     def _finished(self) -> None:
         names = names_of(self.line.text())
@@ -756,6 +805,8 @@ class FormWidget(QWidget):
         Gives the model's value at a key path.
     names : NamesProvider
         Gives the names a ``NAMES`` field may pick.
+    together : TogetherProvider, optional
+        Gives those that such a field may take at once.
 
     Signals
     -------
@@ -771,6 +822,8 @@ class FormWidget(QWidget):
         values: Callable[[KeyPath], Any],
         names: NamesProvider,
         parent: QWidget | None = None,
+        *,
+        together: TogetherProvider | None = None,
     ) -> None:
         super().__init__(parent)
         self.spec = spec
@@ -784,6 +837,7 @@ class FormWidget(QWidget):
         self._labels: dict[KeyPath, FieldLabel] = {}
         self._values = values
         self._names = names
+        self._together = together
         self._marked: dict[KeyPath, tuple[Finding, ...]] = {}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -994,7 +1048,7 @@ class FormWidget(QWidget):
         if spec.kind is FieldKind.CHOICE:
             return ChoiceEditor(spec, self)
         if spec.kind is FieldKind.NAMES:
-            return NamesEditor(spec, self._names, self)
+            return NamesEditor(spec, self._names, self, together=self._together)
         if spec.kind is FieldKind.QUANTITY:
             return QuantityEditor(spec, self)
         if spec.kind is FieldKind.SWEEP:

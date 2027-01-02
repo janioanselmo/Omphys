@@ -514,6 +514,16 @@ class Preview:
         """Return the name of a tag of ``kind`` (empty for :data:`NO_TAG` or an unknown tag)."""
         return next((name for name, value in self.tags(kind).items() if value == tag), "")
 
+    def regions_beside(self, kind: str) -> dict[str, set[str]]:
+        """Return the regions that each name of ``kind`` bounds, where its cells say it."""
+        regions = {tag: name for name, tag in self.region_tags.items()}
+        names = {tag: name for name, tag in self.tags(kind).items()}
+        found: dict[str, set[str]] = {}
+        for tag, region in {*zip(self.column(kind), self.region, strict=True)}:
+            if tag in names and region in regions:
+                found.setdefault(names[tag], set()).add(regions[region])
+        return found
+
     def cells_named(self, kind: str, name: str) -> tuple[int, ...]:
         """Return the cells that carry ``name`` as their region, boundary or interface.
 

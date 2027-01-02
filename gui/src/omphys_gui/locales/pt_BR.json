@@ -2082,5 +2082,13 @@
   "They cannot be seen side by side: that one is {0} and this one is {1}.": "Não dá para ver lado a lado: a anterior é {0} e esta é {1}.",
   "They cannot be seen side by side: they have no field in common.": "Não dá para ver lado a lado: as duas não têm nenhum campo em comum.",
   "it has no fields.": "ela não tem campos.",
-  "{0} to {1}": "{0} a {1}"
+  "{0} to {1}": "{0} a {1}",
+  "All regions": "Todas as regiões",
+  "Regions left": "Regiões que sobraram",
+  "All boundaries": "Todos os contornos",
+  "Boundaries left": "Contornos que sobraram",
+  "All interfaces": "Todas as interfaces",
+  "Interfaces left": "Interfaces que sobraram",
+  "It writes the names there are now: {0}": "Escreve os nomes que existem agora: {0}",
+  "Each one is already in another like this": "Cada um já está em outro item como este"
 }
