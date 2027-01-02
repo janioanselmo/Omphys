@@ -252,6 +252,8 @@ def configured(a: Any, b: Any, request: EigenRequest, count: int) -> Iterator[An
         pc = ksp.getPC()
         pc.setType(PETSc.PC.Type.LU)
         pc.setFactorSolverType("mumps")
+        # kept beyond the eigensolver, they would be Python's to free, which under MPI nobody does
+        del transform, ksp, pc
         try:
             eps.setFromOptions()
             set_up_eigensolver(eps)
@@ -336,24 +338,30 @@ def _add_missed(eps: Any, a: Any, pairs: list[tuple[float, Any]]) -> None:
     pairs.sort(key=lambda pair: distance(pair[0]))
     known = [vector for _, vector in pairs]
     eps.setDimensions(1, PETSc.DECIDE, PETSc.DECIDE)
-    for _ in range(len(pairs)):
-        eps.setDeflationSpace(known)
-        try:
-            eps.solve()
-        except (PETSc.Error, SystemError) as error:
-            if petsc_code(error) == NOTHING_LEFT:
+    try:
+        for _ in range(len(pairs)):
+            eps.setDeflationSpace(known)
+            try:
+                eps.solve()
+            except (PETSc.Error, SystemError) as error:
+                if petsc_code(error) == NOTHING_LEFT:
+                    return
+                raise
+            if eps.getConverged() < 1:
                 return
-            raise
-        if eps.getConverged() < 1:
-            return
-        value, vector = _pair(eps, a, 0)
-        last = distance(pairs[-1][0])
-        if distance(value) >= last - NEARER * abs(last):
-            vector.destroy()
-            return
-        known.append(vector)
-        pairs[-1] = (value, vector)
-        pairs.sort(key=lambda pair: distance(pair[0]))
+            value, vector = _pair(eps, a, 0)
+            last = distance(pairs[-1][0])
+            if distance(value) >= last - NEARER * abs(last):
+                vector.destroy()
+                return
+            known.append(vector)
+            pairs[-1] = (value, vector)
+            pairs.sort(key=lambda pair: distance(pair[0]))
+    finally:
+        kept = [vector for _, vector in pairs]
+        for vector in known:  # those replaced
+            if not any(vector is other for other in kept):
+                vector.destroy()
 
 
 def _residual(a: Any, b: Any, value: float, x: Any) -> float:
@@ -379,10 +387,12 @@ def diagonal_ratio(stiffness: Any, mass: Any) -> float:
     """
     from mpi4py import MPI
 
-    k = stiffness.getDiagonal().array_r
-    m = mass.getDiagonal().array_r
+    diagonals = stiffness.getDiagonal(), mass.getDiagonal()
+    k, m = (diagonal.array_r for diagonal in diagonals)
     rows = m > 0
     local = float((k[rows] / m[rows]).max(initial=0.0))
+    for diagonal in diagonals:
+        diagonal.destroy()
     ratio: float = stiffness.getComm().tompi4py().allreduce(local, op=MPI.MAX)
     return ratio
 

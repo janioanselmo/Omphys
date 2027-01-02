@@ -182,6 +182,14 @@ class AffineResidual:
         self.jacobian_assemblies = 0
         """Jacobians assembled (each is factorised once, when first used)."""
 
+    def __del__(self) -> None:
+        """Free the load with the solver, as dolfinx does with what its problems hold.
+
+        Left to Python, under MPI it would stay in PETSc's list of garbage for good, and keep an
+        MPI communicator, of which MPICH has 2048.
+        """
+        self._load.destroy()
+
     def residual(self, snes: Any, x: Any, f: Any) -> None:
         """Residual at ``x`` into ``f``: ``J x + r`` if ``J`` is current, else assembled."""
         from dolfinx.fem.petsc import assign

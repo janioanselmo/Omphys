@@ -75,11 +75,11 @@ def _model(name: str, coupled: Any, step: dict[str, Any], solver: str) -> dict[s
 @pytest.fixture
 def systems(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[float]]:
     """What the iterative solver did: the iterations of each system that conjugate gradients
-    solved, and how far from symmetric each matrix was that GMRES started on."""
-    from omphys.infrastructure.fenicsx import krylov, nonlinear
+    solved, and how far from symmetric each matrix of a monolithic group was, for GMRES."""
+    from omphys.infrastructure.fenicsx import balanced, krylov
 
     seen: dict[str, list[float]] = {"cg": [], "gmres": []}
-    prepare = nonlinear.prepare_linear_solver
+    solve = balanced.BalancedSolver.solve
     after = krylov.KrylovChoice.after
 
     def watched(self: Any, solver: Any, b: Any, x: Any) -> None:
@@ -87,17 +87,12 @@ def systems(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[float]]:
         if solver.getType() == "cg":
             seen["cg"].append(solver.getIterationNumber())
 
-    def measured(solver: Any, iteration: int, _: float) -> None:
-        if iteration == 1:
-            seen["gmres"].append(krylov.asymmetry(solver.getOperators()[0]))
-
-    def prepared(solver: Any, *rest: Any) -> None:
-        prepare(solver, *rest)
-        if solver.getType() == "gmres":
-            solver.setMonitor(measured)
+    def measured(self: Any, solver: Any, b: Any, x: Any) -> None:
+        seen["gmres"].append(krylov.asymmetry(solver.getOperators()[0]))
+        solve(self, solver, b, x)
 
     monkeypatch.setattr(krylov.KrylovChoice, "after", watched)
-    monkeypatch.setattr(nonlinear, "prepare_linear_solver", prepared)
+    monkeypatch.setattr(balanced.BalancedSolver, "solve", measured)
     return seen
 
 
@@ -124,7 +119,7 @@ def test_the_fields_are_those_of_the_direct_solver(
     if strategy == "monolithic":
         assert entries["direct"]["linear_solver"]["type"] == "direct"
         linear = entries["iterative"]["linear_solver"]
-        assert (linear["type"], linear["krylov"]) == ("iterative", "gmres")
+        assert (linear["type"], linear["krylov"]) == ("iterative", "fgmres")
         assert linear["linear_iterations"] > 5 * linear["newton_iterations"]
         assert systems["cg"] == []
         assert min(systems["gmres"]) > 0.01  # 0.10 to 0.13; that of a symmetric one is below 1e-10
