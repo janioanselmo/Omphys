@@ -31,7 +31,7 @@ the size of the field with the direct solver, 1e-4 with an iterative one or a se
 which stop at a tolerance. It is solved again with half the cells and steps and with tight
 tolerances, and a stationary model from the solution itself: what this mends is reported as
 ``mesh``, ``tolerance`` or ``start`` (the equations may have another solution), the rest as
-``wrong``. A run that says why it stops, or warns that a property is negative in its solution, is
+``wrong``. A run that says why it stops, or warns that its solution is not to be trusted, is
 counted, not reported; an exception, a model that ``omphys validate``
 refuses (the generator writes valid ones only) and a run over the limits are reported. Each finding
 is given with the fewest choices that still show it, and the command that repeats it. Exits with 1
@@ -73,6 +73,8 @@ ROUNDING = 1e-9
 """Error accepted as a part of the value itself: a small field on a large base."""
 FLOW_FACTOR = 30.0
 """A flow is a derivative: its error may be so many times that of the field."""
+WARNED = ("below_minimum", "Do not trust the results")
+"""What a run says of a solution that is not to be trusted."""
 REPORTED = ("wrong", "start", "mesh", "tolerance", "exception", "refused", "limits", "generator")
 
 Powers = tuple[int, int, int, int]
@@ -2648,7 +2650,7 @@ def check(case: Case, folder: Path) -> Verdict:
         verdict = _solve(model, folder / "first")
         if verdict.kind != "wrong":
             return verdict
-        if "below_minimum" in verdict.detail:
+        if any(said in verdict.detail for said in WARNED):
             return replace(verdict, kind="warned")
         again = {
             "start": ("from the solution itself", 30, {"started": True}),
