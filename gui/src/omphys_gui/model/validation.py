@@ -285,14 +285,16 @@ def with_preview(
     findings : sequence of Finding
         The check's findings. A problem it tells already is not repeated.
     outcome : PreviewOutcome or None
-        The preview. Its problems are errors when it could not be built, else warnings.
+        The preview. Its problems are errors when it could not be built, else warnings; one that
+        was given up for taking too long is a warning too.
     line_of : callable
         Gives the line of a key path in the text of now, which may have changed since.
     """
     if outcome is None:
         return tuple(findings)
     known = {item.message for item in findings}
-    severity = Severity.ERROR if outcome.preview is None else Severity.WARNING
+    failed = outcome.preview is None and not outcome.late
+    severity = Severity.ERROR if failed else Severity.WARNING
     more = []
     for problem in outcome.problems:
         message = with_carets(problem.message)

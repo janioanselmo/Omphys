@@ -177,3 +177,11 @@ def test_a_study_that_is_not_there_makes_nothing_else_wrong(examples: Path) -> N
         found = validate(document.text, file.parent).findings
         errors = [item.path for item in found if item.severity is Severity.ERROR]
         assert errors == [("studies",)], file
+
+
+def test_a_preview_that_took_too_long_is_no_mistake_of_the_model() -> None:
+    slow = PreviewProblem("the preview took longer than 300 s")
+    (found,) = with_preview((), PreviewOutcome(None, (slow,), late=True), {}.get)
+    assert found.severity is Severity.WARNING and validation.ValidationResult((found,)).ok
+    (found,) = with_preview((), PreviewOutcome(None, (slow,)), {}.get)
+    assert found.severity is Severity.ERROR
