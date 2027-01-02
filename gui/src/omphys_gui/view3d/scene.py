@@ -11,15 +11,15 @@ drawn nor picked, and hide nothing.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from omphys_gui.model.geometry import NO_TAG, Preview
 from omphys_gui.view3d.paint import LIGHT, Paint
 from omphys_gui.view3d.results import VIEW_ANGLE, outline
 
-COLOR_BY = ("regions", "boundaries", "interfaces")
-"""What the cells can be coloured by."""
+COLOR_BY = ("regions", "materials", "boundaries", "interfaces")
+"""What the cells can be coloured by; :meth:`Scene.show_materials` gives the materials."""
 
 UNNAMED_COLOR = "gray"
 HIGHLIGHT_COLOR = "magenta"
@@ -42,6 +42,11 @@ OUTLINE_ACTOR = "omphys-preview-outline"
 HIGHLIGHT_ACTOR = "omphys-highlight"
 HIGHLIGHT_LINE_ACTOR = "omphys-highlight-line"
 HINT_ACTOR = "omphys-hint"
+NAMES_ACTOR = "omphys-material-labels"  # PyVista puts the end itself
+NAME_PX = 15
+"""The height of the letters of the material written on a region."""
+NAMES_APART = 0.3
+"""Of the size of a region, how far from each other its names are written at least."""
 CATCH_PX = 10
 """A click this near a side of a flat geometry takes the side: a line is hard to hit."""
 
@@ -71,14 +76,68 @@ def grid(preview: Preview) -> Any:
     return mesh
 
 
-def colours(preview: Preview, by: str) -> Any:
+def material_order(materials: Mapping[str, str]) -> dict[str, int]:
+    """Return the place of each material among the colours."""
+    return {name: place for place, name in enumerate(dict.fromkeys(materials.values()))}
+
+
+def colours(preview: Preview, by: str, materials: Mapping[str, str] | None = None) -> Any:
     """Return one value per cell for colouring: the name's index, NaN for a cell without one."""
     import numpy as np
 
+    if by == "materials":
+        places = material_order(materials or {})
+        of = {
+            preview.region_tags[region]: float(places[name])
+            for region, name in (materials or {}).items()
+            if region in preview.region_tags
+        }
+        return np.array([of.get(tag, np.nan) for tag in preview.region])
     order = {tag: i for i, tag in enumerate(sorted(preview.tags(by).values()))}
     return np.array(
         [float(order[t]) if t != NO_TAG and t in order else np.nan for t in preview.column(by)]
     )
+
+
+def name_spots(preview: Preview, region: str, hidden: Collection[int] = ()) -> list[int]:
+    """Return cells of a region where its name can be written.
+
+    In a solid the one nearest to its middle as seen from each end of the axes, so that some are
+    in sight from every side; one alone in the others, where nothing is behind anything.
+    """
+    import numpy as np
+
+    cells = [cell for cell in preview.cells_named("regions", region) if cell not in hidden]
+    if not cells:
+        return []
+    corners = np.array(preview.points, dtype=float)[[preview.cells[cell] for cell in cells]]
+    middles = corners.mean(axis=1)
+    centre = (middles.min(axis=0) + middles.max(axis=0)) / 2
+    away = middles - centre
+    if preview.dimension < 3:
+        return [cells[int(np.linalg.norm(away, axis=1).argmin())]]
+    low, high = preview.bounds(preview.cells_named("regions", region))
+    apart = NAMES_APART * float(np.linalg.norm(np.subtract(high, low)))
+    found: list[int] = []
+    for axis in (2, 0, 1):
+        aside = np.linalg.norm(np.delete(away, axis, axis=1), axis=1)
+        for way in (1, -1):
+            spot = int((way * away[:, axis] - aside).argmax())
+            if all(np.linalg.norm(middles[spot] - middles[other]) > apart for other in found):
+                found.append(spot)
+    return [cells[spot] for spot in found]
+
+
+def between_regions(preview: Preview) -> set[int]:
+    """Return the cells of the faces between two regions: the body hides them."""
+    pairs = {face.entity for face in preview.faces if face.interface}
+    found = {cell for pair in preview.touching for cell in pair.cells}
+    facet = preview.dimension - 1
+    for cell, tag in enumerate(preview.interface):
+        inner = tag != NO_TAG or preview.entity[cell] in pairs
+        if inner and preview.cell_dimension[cell] == facet:
+            found.add(cell)
+    return found
 
 
 class Scene:
@@ -112,6 +171,8 @@ class Scene:
         self.preview: Preview | None = None
         self.mesh: Any = None
         self.color_by = "regions"
+        self.materials: Mapping[str, str] = {}
+        """What each region is made of, by the name to show; one without a material is not in."""
         self.highlighted: tuple[int, ...] = ()
         self._actor: Any = None
         self._unused: Any = None  # the actor of the shapes in no region
@@ -169,11 +230,19 @@ class Scene:
             self.highlight(self.highlighted)
 
     def recolor(self, color_by: str) -> None:
-        """Colour the cells by ``regions``, ``boundaries`` or ``interfaces``."""
+        """Colour the cells by one of :data:`COLOR_BY`."""
         self.color_by = color_by
         if self.preview is not None:
             self._draw()
             self.highlight(self.highlighted)
+
+    def show_materials(self, materials: Mapping[str, str]) -> None:
+        """Take what each region is made of, and draw it where that is what the colours say."""
+        if dict(materials) == self.materials:
+            return
+        self.materials = dict(materials)
+        if self.color_by == "materials":
+            self.recolor(self.color_by)
 
     def hide(self, cells: Sequence[int]) -> None:
         """Leave these cells out of the drawing, and draw again those left out before."""
@@ -184,7 +253,7 @@ class Scene:
 
     def _draw(self) -> None:
         assert self.preview is not None
-        values = colours(self.preview, self.color_by) % len(self.paint.names)
+        values = colours(self.preview, self.color_by, self.materials) % len(self.paint.names)
         mesh = self.mesh.copy(deep=False)
         mesh.cell_data["colour"] = values
         unused = set(self.preview.cells_unused())
@@ -198,12 +267,15 @@ class Scene:
         self.plotter.remove_actor(UNUSED_ACTOR, render=False)
         self.plotter.remove_actor(OUTLINE_ACTOR, render=False)
         self.plotter.remove_actor(CELLS_ACTOR, render=False)
+        self.plotter.remove_actor(NAMES_ACTOR, render=False)
         if self._cells:  # PyVista takes no empty mesh
             self._actor = self._draw_named(mesh, whole=not apart)
             if self.preview.dimension == 3:
                 self._draw_outline(mesh)
             elif self.preview.is_mesh and self.mesh_lines:
                 self._draw_cells(mesh)
+            if self.color_by == "materials":
+                self._write_materials()
         if self._unused_cells:
             self._unused = self.plotter.add_mesh(
                 mesh.extract_cells(list(self._unused_cells)),
@@ -216,6 +288,37 @@ class Scene:
                 reset_camera=False,
             )
         self.mesh = mesh
+
+    def _write_materials(self) -> None:
+        """Write on each region what it is made of: the colour alone would not say it to all."""
+        import numpy as np
+
+        assert self.preview is not None
+        points = np.array(self.preview.points, dtype=float)
+        places, names = [], []
+        out = self._hidden | between_regions(self.preview)
+        for region, name in self.materials.items():
+            for cell in name_spots(self.preview, region, out):
+                places.append(points[list(self.preview.cells[cell])].mean(axis=0))
+                names.append(name)
+        if not places:
+            return
+        self.plotter.add_point_labels(
+            np.array(places),
+            names,
+            font_size=NAME_PX,
+            text_color=self.paint.ink,
+            shape="rounded_rect",
+            shape_color=self.paint.paper,
+            shape_opacity=0.85,
+            show_points=False,
+            tolerance=0.01,  # the place is on the face itself, which must not hide it
+            always_visible=self.preview.dimension < 3,  # else a name behind the body shows too
+            pickable=False,
+            name=NAMES_ACTOR.removesuffix("-labels"),
+            reset_camera=False,
+            render=False,
+        )
 
     def _draw_named(self, mesh: Any, *, whole: bool) -> Any:
         """Draw the cells of the regions and their faces."""

@@ -966,6 +966,69 @@ def give_material(document: ModelDocument, library: str, region: str) -> KeyPath
     return _add(document, MATERIALS, library.rsplit("/", 1)[-1], entry)
 
 
+def materials_by_region(data: Any) -> dict[str, str]:
+    """Return the material of the model that each region is of, by its name there.
+
+    Examples
+    --------
+    >>> materials_by_region({"materials": {"copper": {"regions": ["core", "wire"]}}})
+    {'core': 'copper', 'wire': 'copper'}
+    """
+    found: dict[str, str] = {}
+    for name in _names(data, MATERIALS):
+        for region in _listed(_entry(data, MATERIALS, name).get("regions")):
+            found.setdefault(str(region), name)
+    return found
+
+
+def move_region(
+    document: ModelDocument, region: str, name: str = "", library: str = ""
+) -> tuple[KeyPath, str]:
+    """Make a region of another material, and no longer of the one that it was of.
+
+    Parameters
+    ----------
+    document : ModelDocument
+        The model.
+    region : str
+        The region.
+    name : str, optional
+        A material of the model.
+    library : str, optional
+        One of the library, where no ``name`` is given: the one of the model that is made of it,
+        or a new one. Without either, a new one with properties to fill in.
+
+    Returns
+    -------
+    tuple of KeyPath and str
+        The place of its material now; and the name of the one before, where it had no other
+        region and went away (a material of no region is an error).
+    """
+    before = materials_by_region(document.data).get(region, "")
+    made_of = _entry(document.data, MATERIALS, before).get("library") if before else None
+    if not name and library and made_of == library:
+        name = before
+    if before and name == before:
+        return (*MATERIALS, before), ""
+    gone = ""
+    if before:
+        place = (*MATERIALS, before, "regions")
+        left = [each for each in _listed(document.value(place)) if each != region]
+        if left:
+            document.set_value(place, flow(left))
+        else:
+            document.cut(place[:-1])
+            gone = before
+    if name:
+        place = (*MATERIALS, name, "regions")
+        document.set_value(place, flow([*_listed(document.value(place)), region]))
+        return place[:-1], gone
+    if library:
+        return give_material(document, library, region), gone
+    entry = CommentedMap({"regions": region, "properties": CommentedMap()})
+    return _add(document, MATERIALS, "material", entry), gone
+
+
 def change_material(document: ModelDocument, path: KeyPath, library: str) -> KeyPath:
     """Make a material of the model another one of the library; return its place.
 

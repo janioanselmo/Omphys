@@ -2090,5 +2090,7 @@
   "All interfaces": "Todas las interfaces",
   "Interfaces left": "Interfaces que quedan",
   "It writes the names there are now: {0}": "Escribe los nombres que hay ahora: {0}",
-  "Each one is already in another like this": "Cada uno ya está en otro elemento como este"
+  "Each one is already in another like this": "Cada uno ya está en otro elemento como este",
+  "no material": "sin material",
+  ". {0} was of no other region and was taken out: Undo has it": ". {0} no era de ninguna otra región y se quitó: Deshacer lo recupera"
 }

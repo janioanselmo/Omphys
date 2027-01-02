@@ -40,7 +40,7 @@ from omphys_gui.model.geometry import Pick, Preview
 from omphys_gui.model.graphics import GraphicsCheck
 from omphys_gui.model.language import later
 from omphys_gui.qt.drawing import DrawingPanel
-from omphys_gui.qt.legend import Legend
+from omphys_gui.qt.legend import Legend, MaterialsLegend
 from omphys_gui.qt.panels import CompactBox, paint_of
 from omphys_gui.qt.placing import PlacingRow
 from omphys_gui.view3d.canvas import Canvas
@@ -58,6 +58,7 @@ _DRAG_PX = 4
 
 _COLOR_CHOICES = (
     (later("Regions"), "regions"),
+    (later("Materials"), "materials"),
     (later("Boundaries"), "boundaries"),
     (later("Interfaces"), "interfaces"),
 )
@@ -145,6 +146,7 @@ class GeometryView(QWidget):
         self._right_press: tuple[int, int] | None = None
         self._mesh_lines = False
         self._conditions: tuple[Shown, ...] = ()
+        self._materials: Mapping[str, str] = {}
         self._places: Any = None  # where the symbols of the preview shown go
         self.symbols: Any = None
         """The symbols of the conditions (:class:`~omphys_gui.view3d.symbols.Symbols`)."""
@@ -270,6 +272,8 @@ class GeometryView(QWidget):
         self.legend = Legend(self)
         self.legend.toggled.connect(lambda _on: self._draw_conditions())
         layout.addWidget(self.legend)
+        self.materials_legend = MaterialsLegend(self)
+        layout.addWidget(self.materials_legend)
         self.row = PlacingRow(self)
         self.row.typed.connect(self._typed)
         layout.addWidget(self.row)
@@ -316,7 +320,7 @@ class GeometryView(QWidget):
 
     @property
     def color_by(self) -> str:
-        """What the cells are coloured by: ``regions``, ``boundaries`` or ``interfaces``."""
+        """What the cells are coloured by, one of :data:`~omphys_gui.view3d.scene.COLOR_BY`."""
         return str(self.color_box.currentData())
 
     def prepare_graphics(self) -> None:
@@ -340,6 +344,7 @@ class GeometryView(QWidget):
         self.preview = preview
         self._keep_unnamed(())
         self._fill_names()
+        self._say_materials()
         if self.scene is None:
             self._make_scene()
         if self.scene is None:
@@ -384,6 +389,22 @@ class GeometryView(QWidget):
         self.legend.show_conditions(conditions)
         self._draw_conditions()
 
+    def show_materials(self, materials: Mapping[str, str]) -> None:
+        """Take the name of the material of each region, to colour the geometry by them."""
+        if materials != self._materials:
+            self._materials = dict(materials)
+            self._say_materials()
+            if self.scene is not None:
+                self.scene.show_materials(materials)
+
+    def _say_materials(self) -> None:
+        """Say what the colours are, where they are of the materials."""
+        regions = tuple(self.preview.region_tags) if self.preview is not None else ()
+        self.materials_legend.show_materials(self._materials, regions)
+        self.materials_legend.setVisible(
+            self.color_by == "materials" and bool(regions) and self.sheet.isHidden()
+        )
+
     def _draw_conditions(self) -> None:
         if self.scene is None or self.preview is None:
             return
@@ -415,6 +436,7 @@ class GeometryView(QWidget):
         self._keep_unnamed(())
         self.names.clear()
         self._show_names()
+        self._say_materials()
         self.highlighted = ()
         self._places = None
         if self.plotter is not None:
@@ -612,6 +634,7 @@ class GeometryView(QWidget):
         plotter.iren.add_observer("MouseMoveEvent", self._point_out)
         plotter.iren.add_observer("LeaveEvent", lambda *_: self.scene.hint(()))
         self.scene = Scene(plotter, paint_of(self.palette()), mesh_lines=self._mesh_lines)
+        self.scene.show_materials(self._materials)
         self.rectangle_button.setEnabled(True)
 
     def _rectangle_mode(self, on: bool) -> None:
@@ -679,6 +702,7 @@ class GeometryView(QWidget):
         for widget in (self.bar, self.status, self.names_button, self.name_button):
             widget.setVisible(not on)
         self.names.setVisible(not on and self.names_button.isChecked())
+        self._say_materials()
 
     def _give_up_drawing(self) -> None:
         self.stop_drawing()
@@ -932,6 +956,7 @@ class GeometryView(QWidget):
             QTimer.singleShot(0, self, lambda: self.menu_at(x, y))  # once VTK let go of the mouse
 
     def _recolor(self, _index: int) -> None:
+        self._say_materials()
         if self.scene is not None:
             self.scene.recolor(self.color_by)
 

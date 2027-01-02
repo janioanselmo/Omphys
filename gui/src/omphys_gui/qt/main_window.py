@@ -418,6 +418,7 @@ class MainWindow(QMainWindow):
         self.view.drawing_given_up.connect(self._show_tools)
         self.meshing = Meshing(self)
         self.conditions = Conditions(self)
+        self.model_panel.fill_region = self.conditions.add_material
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
@@ -1454,6 +1455,51 @@ class MainWindow(QMainWindow):
         head.change_requested.connect(lambda needed: self.change_material(path, needed))
         head.value_requested.connect(self._give_value)
         return head
+
+    def give_material_to(self, region: str, name: str = "", *, library: bool = False) -> bool:
+        """Make a region of a material: one of the model, of the library or a new one.
+
+        Parameters
+        ----------
+        region : str
+            The region; the material that it was of no longer has it.
+        name : str, optional
+            A material of the model.
+        library : bool, optional
+            Whether to ask for one of the library, where there is no ``name``. Without either, the
+            new one has properties to fill in.
+
+        Returns
+        -------
+        bool
+            Whether the model changed.
+        """
+        chosen = ""
+        if library:
+            question = self.tr('What is the region "{0}" made of?').format(region)
+            chosen = self.ask_library_material(question) or ""
+            if not chosen:
+                return False
+        self._flush_text()
+        before, gone = self._document.text, ""
+
+        def give() -> KeyPath:
+            nonlocal gone
+            path, gone = nodes.move_region(self._document, region, name, chosen)
+            return path
+
+        said = self.tr("Material of {0}: {1}").format(
+            region, name or chosen or self.tr("own properties")
+        )
+        if not self._build(give, said):
+            return False
+        if gone:
+            said += self.tr(". {0} was of no other region and was taken out: Undo has it").format(
+                gone
+            )
+        self.statusBar().showMessage(said)
+        self.tabs.setCurrentWidget(self.settings)
+        return self._document.text != before
 
     def _give_value(self, path: KeyPath) -> None:
         """Give the keyboard to a field of the form shown."""

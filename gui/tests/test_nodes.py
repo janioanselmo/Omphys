@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from omphys.interfaces.api import validate_text
-from omphys_gui.model import language
+from omphys_gui.model import language, nodes
 from omphys_gui.model.document import NEW_MODEL, DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.library import in_groups, library_materials, search_materials
 from omphys_gui.model.library_names import GROUPS, MATERIALS, PROPERTIES, PROPERTY_TITLES
@@ -905,3 +905,47 @@ def test_the_values_of_a_material_have_the_signs_of_the_units(tmp_path: Path) ->
     lines = [line for each in library_materials(tmp_path) for line in each.details().splitlines()]
     said = "\n".join(line for line in lines if "  [" in line)  # the values, not the references
     assert "\N{DEGREE SIGN}C" in said and "degC" not in said
+
+
+MATERIALS_OF_THREE = """\
+geometry: {regions: [core, shell, air]}
+materials:
+  copper: {library: metals/copper, regions: [core, shell]}  # two of them
+  mine:
+    regions: air
+    properties: {density: 1 kg/m^3}
+"""
+
+
+def test_a_region_moves_to_another_material() -> None:
+    document = ModelDocument(MATERIALS_OF_THREE)
+    assert nodes.materials_by_region(document.data) == {
+        "core": "copper",
+        "shell": "copper",
+        "air": "mine",
+    }
+    assert nodes.move_region(document, "shell", "mine") == (("materials", "mine"), "")
+    assert document.value(("materials", "copper", "regions")) == ["core"]
+    assert document.value(("materials", "mine", "regions")) == ["air", "shell"]
+    assert "# two of them" in document.text
+    path, gone = nodes.move_region(document, "core", library="metals/aluminium")
+    assert (path, gone) == (("materials", "aluminium"), "copper")
+    assert document.value(("materials", "copper")) is None, "a material of no region is an error"
+    assert document.value((*path, "regions")) == "core"
+
+
+def test_a_region_stays_in_the_material_that_it_is_of() -> None:
+    document = ModelDocument(MATERIALS_OF_THREE)
+    for target in ({"name": "copper"}, {"library": "metals/copper"}):
+        assert nodes.move_region(document, "core", **target) == (("materials", "copper"), "")
+    assert document.text == MATERIALS_OF_THREE
+
+
+def test_a_region_without_a_material_gets_one() -> None:
+    document = ModelDocument("geometry: {regions: [core, air]}\nmaterials: {}\n")
+    path, gone = nodes.move_region(document, "core")
+    assert (path, gone) == (("materials", "material"), "")
+    assert document.value(path) == {"regions": "core", "properties": {}}
+    nodes.move_region(document, "air", library="metals/copper")
+    again, _ = nodes.move_region(document, "core", library="metals/copper")
+    assert document.value(again)["regions"] == ["air", "core"]

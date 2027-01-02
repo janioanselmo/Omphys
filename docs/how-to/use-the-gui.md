@@ -344,7 +344,9 @@ from its `geometry` and `mesh` alone (`omphys mesh --geometry-only`), and the vi
 *geometry only*; when the geometry itself is wrong, the view says why there is no preview,
 with the place in the file in the *Problems* list. A preview that takes more than 300 s, on a computer
 that is busy, is given up with a warning: the model can run all the same. *Colour by*
-shows the regions, boundaries or interfaces; cells without a name are grey. *Names in the geometry*, under
+shows the regions, the materials, the boundaries or the interfaces; cells without a name are grey. With *Materials*,
+the name of each one is written on its regions, and the line above the view says which regions are of it and which have
+none yet, in grey. *Names in the geometry*, under
 the view, opens the list of names; the line says how many faces have none. The list has every region, boundary and interface, and the outer faces (2D: edges) without a
 boundary name: selecting a name shows it in the view (in 3D the whole face is coloured, with a wide line round it), and Enter with several selected (Ctrl or
 Shift) adds them all to the form, as a rectangle on the view does. The lines of the mesh are drawn only in the step *Mesh*.
@@ -388,6 +390,12 @@ sources. In 3D the sources are under *In the region*. What is there already is o
 edited, and a face without a name gets one on the way; one *Undo* takes both back. With the keyboard, choose
 the name in the list under the view and press the menu key (or Shift+F10). Held and moved, the right button
 looks closer, as before.
+
+**The material of a region.** The same menu has *Material*: on a region of a flat geometry, and in 3D under *In the
+region*. It is also in the menu of a region in the model tree and in the list of names. It ticks the material that the
+region is of, and offers the others of the model, one of the library or one with its own properties. The region leaves
+the material it had; one that is left without any region goes away, and the foot of the window says so. One *Undo* takes
+it all back.
 
 **Where the conditions are.** In the *Physics* and *Study* steps, each face with a condition has a line round
 it and a symbol: a support, a thermometer, a bolt for a voltage... The line above the view says what each symbol is,
