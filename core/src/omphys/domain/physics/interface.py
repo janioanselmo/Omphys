@@ -468,6 +468,14 @@ class PhysicsInterface:
             if repeated := _repeated(names):
                 msg = f"physics {self.name} repeats {what}: {', '.join(repeated)}"
                 raise InvariantViolationError(msg)
+        offered = {b.name for b in self.boundary_condition_types}
+        for total in self.boundary_condition_types:
+            if total.total_of is not None and total.total_of not in offered - {total.name}:
+                msg = (
+                    f"physics {self.name}: {total.name} is the total of {total.total_of}, which "
+                    "is not another of its boundary condition types"
+                )
+                raise InvariantViolationError(msg)
         stored = [str(p.name) for p in self.material_properties if p.needed_by_transient]
         # A second-order field keeps its inertia properties for eigenvalue steps (ADR 0028)
         # even when transient steps solve it quasi-statically.
@@ -1074,6 +1082,14 @@ class PhysicsSetup:
                     f"{', '.join(repeated)} more than once"
                 )
                 raise InvariantViolationError(msg)
+            given = {t.name for t in types}
+            for total in types:
+                if total.total_of in given:
+                    msg = (
+                        f"physics {self.label}: boundary {boundary} has {total.name} and also "
+                        f"{total.total_of}; give the total or the value per unit area, not both"
+                    )
+                    raise InvariantViolationError(msg)
             essential = [t.name for t in types if t.kind.is_essential]
             clashing = [t.name for t in types if not t.kind.is_essential and not t.with_essential]
             if essential and (len(essential) > 1 or clashing):

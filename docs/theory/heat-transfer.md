@@ -83,6 +83,7 @@ essential condition on that boundary.
 | --- | --- | --- | --- |
 | `temperature` | Dirichlet | $T = T_D$ on $\Gamma_D$ | `temperature` (K) |
 | `heat_flux` | Neumann | $k \nabla T \cdot \mathbf{n} = q$ on $\Gamma_q$ | `heat_flux` (W/m²) |
+| `total_power` | Neumann | $q = P / A$, with $A$ the area of the boundaries given, together | `power` $P$ (W; W/m in plane 2D, W/m² in 1D) |
 | `convection` | Robin | $k \nabla T \cdot \mathbf{n} = h (T_\infty - T)$ on $\Gamma_h$ | `heat_transfer_coefficient` $h \ge 0$ (W/(m²·K)), `external_temperature` $T_\infty$ (K) |
 | `radiation` | Robin, nonlinear | $k \nabla T \cdot \mathbf{n} = \varepsilon \sigma (T_{amb}^4 - T^4)$ on $\Gamma_r$ | `emissivity` $0 \le \varepsilon \le 1$ (–), `ambient_temperature` $T_{amb}$ (K) |
 | (none) | natural | $k \nabla T \cdot \mathbf{n} = 0$ | – |

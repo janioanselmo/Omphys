@@ -212,6 +212,28 @@ HEAT_TRANSFER = PhysicsInterface(
             symbol="heat",
         ),
         BoundaryConditionType(
+            Identifier("total_power"),
+            BoundaryConditionKind.NEUMANN,
+            (
+                _spec(
+                    "power",
+                    "W",
+                    "Total heat into the body through the boundaries given, together; negative "
+                    "leaves it. In plane 2D, per metre of depth; in 1D, per square metre.",
+                    varies_in=frozenset({Dependence.TIME}),
+                ),
+            ),
+            description=(
+                "Total heating power, spread evenly over the boundaries given: the heat flux is "
+                "the power divided by their area together, measured on the mesh. Instead of "
+                "heat_flux."
+            ),
+            placement=Placement.OUTER,
+            synonyms=("heating", "heater", "watts"),
+            symbol="heat",
+            total_of=Identifier("heat_flux"),
+        ),
+        BoundaryConditionType(
             Identifier("convection"),
             BoundaryConditionKind.ROBIN,
             (

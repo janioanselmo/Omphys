@@ -302,6 +302,10 @@ class HeatFenicsxFormulation:
                 q = p.value("heat_flux")
                 if not reads_field(q):
                     rhs += context.value(q) * v * context.ds(condition.boundaries)
+            elif kind == "total_power":
+                degree = self.element_degree(context)
+                [q_n] = context.spread([p.value("power")], condition.boundaries, kind, degree)
+                rhs += q_n * v * context.ds(condition.boundaries)
             elif kind == "convection":
                 h = p.value("heat_transfer_coefficient")
                 t_ext = p.value("external_temperature")
