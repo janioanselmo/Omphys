@@ -32,7 +32,7 @@
   "Incident power": "Potencia incidente",
   "Lets a wave out, first order: all of it at a right angle, less and less the more it is tilted.": "Deja salir una onda, de primer orden: toda ella en incidencia perpendicular, y cada vez menos cuanto más inclinada.",
   "Loss factor eps'': minus the imaginary part of the relative permittivity, without the conductivity; 0 when left out.": "Factor de pérdidas eps'': la parte imaginaria de la permitividad relativa con el signo cambiado, sin la conductividad; 0 si se omite.",
-  "Matched layer": "Capa adaptada",
+  "Matched layer": "Capa absorbente",
   "Mean power of the TE10 mode coming in; without it the port only absorbs.": "Potencia media del modo TE10 que entra; sin ella, el puerto solo absorbe.",
   "Natural frequencies and fields of a closed cavity, 3D, with the quality factor of small losses.": "Frecuencias propias y campos de una cavidad cerrada, 3D, con el factor de calidad de pérdidas pequeñas.",
   "No tangential electric field, n x E = 0: a lossless metal, or a symmetry plane that the field crosses at a right angle.": "Sin campo eléctrico tangencial, n x E = 0: un metal sin pérdidas, o un plano de simetría que el campo cruza en perpendicular.",
