@@ -539,7 +539,7 @@ jobs:
           # others start from the version of this checkout. Put the last published one here.
           - group: all goes well
             tests: candidate_is_not_offered all_goes_well
-            from: 1.6.3=6aa269ab681916df58cef99caf34efd8bc38d3460dec0332657427d2a4c5f0cc
+            from: 1.7.0=b0516e65d946f9d14967440e7ad19246846275709ecd0a3df76ae78223c580d0
           - group: refused
             tests: another_key candidate_is_not_offered another_file engine_that_does_not_solve
           - group: killed while it installs

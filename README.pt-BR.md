@@ -131,8 +131,6 @@ No Windows, use WSL2 ou Docker.
 Veja [CONTRIBUTING.md](CONTRIBUTING.md), [CITATION.cff](CITATION.cff) e
 [LICENSE](LICENSE) (BSD-3-Clause). O código do omphys é BSD-3-Clause; um pacote
 distribuído que inclua o Gmsh (como a imagem Docker) fica sob GPL como um todo.
-Veja o [ADR 0007](docs/adr/0007-license.md). Cada versão fica no Zenodo com DOI: todas as
-versões em [10.5281/zenodo.25076339](https://doi.org/10.5281/zenodo.25076339); a 0.1.0 em
-[10.5281/zenodo.25076340](https://doi.org/10.5281/zenodo.25076340); a 1.0.0 em
-[10.5281/zenodo.25162688](https://doi.org/10.5281/zenodo.25162688); os das
-outras versões estão no [README em inglês](README.md#citing).
+Veja o [ADR 0007](docs/adr/0007-license.md). Cada versão fica no Zenodo com DOI.
+[10.5281/zenodo.25076339](https://doi.org/10.5281/zenodo.25076339) leva sempre à versão mais
+nova; a página dele lista as outras, cada uma com o seu DOI, para citar a que você usou.

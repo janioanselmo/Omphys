@@ -258,17 +258,9 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
 
 ## Citing
 
-See [CITATION.cff](CITATION.cff). Each release is archived on Zenodo with a DOI: all versions
-at [10.5281/zenodo.25076339](https://doi.org/10.5281/zenodo.25076339); 0.1.0 at
-[10.5281/zenodo.25076340](https://doi.org/10.5281/zenodo.25076340); 1.0.0 at
-[10.5281/zenodo.25162688](https://doi.org/10.5281/zenodo.25162688); 1.0.1 at
-[10.5281/zenodo.25163993](https://doi.org/10.5281/zenodo.25163993); 1.1.0 at
-[10.5281/zenodo.25605316](https://doi.org/10.5281/zenodo.25605316); 1.2.0 at
-[10.5281/zenodo.25628430](https://doi.org/10.5281/zenodo.25628430); 1.3.0 at
-[10.5281/zenodo.25696286](https://doi.org/10.5281/zenodo.25696286); 1.3.1 at
-[10.5281/zenodo.25698943](https://doi.org/10.5281/zenodo.25698943); 1.4.0 at
-[10.5281/zenodo.25706718](https://doi.org/10.5281/zenodo.25706718); 1.5.0 at
-[10.5281/zenodo.25737915](https://doi.org/10.5281/zenodo.25737915).
+See [CITATION.cff](CITATION.cff). Each release is archived on Zenodo with a DOI.
+[10.5281/zenodo.25076339](https://doi.org/10.5281/zenodo.25076339) always leads to the latest
+version; its page lists the others, each with its own DOI, to cite the one you used.
 
 ## License
 
