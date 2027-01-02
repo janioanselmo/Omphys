@@ -44,6 +44,7 @@ from typing import Any
 from omphys.application.ports.simulation import SimulationError
 from omphys.domain.geometry import check_contact_separates, continuity_groups
 from omphys.domain.physics import PhysicsSetup
+from omphys.domain.physics.parameters import ParameterValue
 from omphys.domain.shared import Identifier, InvariantViolationError
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 
@@ -380,6 +381,7 @@ class GroupContext(FenicsxContext):
         self.entity_maps = parent.entity_maps
         for shared in ("time", "radius", "coordinates", "_interface_data"):
             self.__dict__[shared] = getattr(parent, shared)  # the same UFL objects in every form
+        self.parent = parent
         self.broken = broken
         self.index = index
         self.submesh = broken.submeshes[index]
@@ -419,6 +421,16 @@ class GroupContext(FenicsxContext):
         )
         ids = tuple(self.broken.exterior_id(self.facet_tag(b), self.index) for b in boundaries)
         return self._weighted(measure(ids))
+
+    def spread(
+        self,
+        totals: Sequence[ParameterValue],
+        boundaries: Sequence[Identifier],
+        what: str,
+        degree: int = 1,
+    ) -> list[Any]:
+        """Densities of totals over the faces of every group, whose areas count together."""
+        return self.parent.spread(totals, boundaries, what, degree)
 
     def exterior_subdomain(self, name: Identifier) -> tuple[int, Any]:
         """Subdomain id and data of the group's exterior facets of an outer face."""

@@ -171,6 +171,9 @@ uses all of them):
   below it in the solution (ADR 0090). Give none to a property that may be negative;
 - `result_rules`: what the solved field may not look like, for a note of the run (`ResultRule`,
   `SolvedField`): the limits of your model, with a margin. Say nothing where it is not certain;
+- `total_of` on a condition type that gives a total over its boundaries (a force in N): the type that
+  gives the same per unit area. The core refuses the two on one boundary, and
+  `FenicsxContext.spread` divides the total by the measured area (ADR 0092);
 - `with_essential=True` on a non-essential condition type that may share a
   boundary with a fixed value;
 - `unsolved="..."` on a condition type that `omphys validate` checks before

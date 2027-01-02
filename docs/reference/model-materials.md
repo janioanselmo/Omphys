@@ -414,6 +414,7 @@ reported. A parameter that accepts nothing takes constants only. For heat transf
 | --- | --- | --- | --- |
 | `temperature` (Dirichlet) | yes | yes | no |
 | `heat_flux`, `power_density` | yes | yes | yes |
+| `power` (`total_power`) | no | yes | no |
 | `heat_transfer_coefficient`, `external_temperature` | yes | yes | yes |
 | `emissivity`, `ambient_temperature` (`radiation`) | yes | yes | yes |
 | `emissivity`, `ambient_temperature` (`surface_to_surface`) | no | no | no |

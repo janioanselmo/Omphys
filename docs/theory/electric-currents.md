@@ -43,6 +43,7 @@ the temperature needs the coupling of ADR 0018 (Joule heating, a later module).
 | `electric_potential` | Dirichlet | $V = V_0$ (an electrode); may vary in space and time |
 | `ground` | Dirichlet | $V = 0$ |
 | `normal_current_density` | Neumann | $-\mathbf{J} \cdot \mathbf{n} = J_n$, positive into the body |
+| `total_current` | Neumann | $J_n = I / A$, with $A$ the area of the boundaries given, together; $V$ may vary over them |
 | (none) | natural | insulation, $\mathbf{J} \cdot \mathbf{n} = 0$ |
 | `electrical_contact` | contact (interface) | $J_n = (V_a - V_b)/R_c$, the potential jumps |
 | `thin_resistive_layer` | contact (interface) | the same with $R_c = d/\sigma_l$ |

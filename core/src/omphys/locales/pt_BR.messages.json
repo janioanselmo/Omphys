@@ -1322,5 +1322,9 @@
   "the residual left in the equations is above that of a field of zeros, or of the start, though the steps of Newton's method are tiny: the field found is no solution": "o resíduo que sobrou nas equações é maior que o de um campo de zeros, ou que o do início, embora os passos do método de Newton sejam minúsculos: o campo encontrado não é uma solução",
   "look for a source, a property or a rate that takes huge values between the nodes of an element": "procure uma fonte, uma propriedade ou uma taxa que assume valores enormes entre os nós de um elemento",
   "make that change more gradual, or try a smaller time step, a finer mesh or discretization.degree: 1": "torne essa mudança mais gradual ou tente um passo de tempo menor, uma malha mais fina ou discretization.degree: 1",
-  "the two residuals are {0} and {1}": "os dois resíduos são {0} e {1}"
+  "the two residuals are {0} and {1}": "os dois resíduos são {0} e {1}",
+  "{0} on {1:names}: no area to spread it over; a boundary on the axis of revolution has none": "{0} em {1}: não há área para distribuir; um contorno no eixo de revolução não tem nenhuma",
+  "{0} on {1:names}: spread evenly over {2} m^2": "{0} em {1}: distribuição uniforme sobre {2} m^2",
+  "{0} on {1:names}: spread evenly over {2} m; it is per metre of depth": "{0} em {1}: distribuição uniforme sobre {2} m; o valor é por metro de profundidade",
+  "{0} on {1:names}: spread evenly over {2} point(s); it is per square metre": "{0} em {1}: distribuição uniforme sobre {2} ponto(s); o valor é por metro quadrado"
 }
