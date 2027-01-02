@@ -550,3 +550,5 @@ def test_the_complete_models_of_the_guides_count_once() -> None:
     pages = [("v1.0.0", "docs/a.md", page), ("v1.1.0", "docs/a.md", page)]
     assert baseline.guide_models(pages) == {"docs/a.md#1@1.0.0": BEAM}
     assert baseline.guide_models([("v1.1.0", "docs/explanation/architecture.md", page)]) == {}
+    same = [(tag, "docs/reference/model-file.md", page) for tag in ("v1.1.0", "v1.2.0")]
+    assert baseline.guide_models(same) == {}

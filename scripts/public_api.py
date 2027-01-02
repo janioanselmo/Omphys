@@ -55,6 +55,11 @@ MODULES = (
     "omphys.domain.coupling",
     "omphys.application.dto.migration",
 )
+BY_SYSTEM = (
+    ("omphys_runner", "RunnerConfig", "mode"),
+    ("omphys_runner.engine_file", "default_path", "platform"),
+)
+"""Arguments whose default is another on Windows and on Linux: it is not compared."""
 
 Described = dict[str, Any]
 
@@ -159,6 +164,10 @@ def snapshot() -> Described:
     for place in MODULES:
         module = importlib.import_module(place)
         names[place] = {name: _describe(getattr(module, name)) for name in sorted(_names(module))}
+    for place, name, argument in BY_SYSTEM:
+        for given in names[place][name]["parameters"]:
+            if given[0] == argument:
+                given[2] = "..."
     return {"python": names, "commands": dict(_commands(get_command(app), "omphys"))}
 
 

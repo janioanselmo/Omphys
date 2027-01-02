@@ -445,14 +445,16 @@ def guide_models(pages: Iterable[tuple[str, str, str]]) -> dict[str, str]:
         Tag, path and text of each page, the tags in order.
     """
     found: dict[str, str] = {}
+    seen = set()
     for tag, path, page in pages:
         blocks = (textwrap.dedent(block) for _, block in _YAML_BLOCK.findall(page))
         models = [b for b in blocks if re.search(r"^schema_version:", b, re.MULTILINE)]
         for count, text in enumerate(models, 1):
+            if text in seen or not re.search(r"^studies:", text, re.MULTILINE):
+                continue
+            seen.add(text)  # one that is left out is, in the later tags too
             name = f"{path}#{count}@{tag.removeprefix('v')}"
-            left_out = any(fnmatchcase(name, p) or fnmatchcase(path, p) for p in GUIDES_LEFT_OUT)
-            complete = re.search(r"^studies:", text, re.MULTILINE)
-            if complete and not left_out and text not in found.values():
+            if not any(fnmatchcase(n, p) for n in (name, path) for p in GUIDES_LEFT_OUT):
                 found[name] = text
     return found
 
