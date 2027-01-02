@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.7.0] - 2027-01-01
+
+A window that is easier to start with, and results that are never wrong in silence. Model files of 1.6 open as they are.
+
+- **Easier:** three questions make a complete model; a right-click on a face adds what fits there; the conditions show on the
+  geometry; a click on a result reads its value; two runs side by side; pictures and animations ready for a presentation.
+- **More reliable:** a run says when a result is out of its model, when the mesh is too coarse for a flow and when a property
+  falls below its least value; a solve that did not solve the equations stops, and says when, where and what to do.
+- **Results that change**, all told under *Changed* and *Fixed*: linear buckling and natural frequencies under a `pressure`, which
+  now turns with the surface (`options: {pressure_direction: fixed}` gives the earlier numbers); the von Mises stress, by less
+  than 1 % in our examples but for sharp corners; heat and species carried by a flow with the heat of a current, of a wave or
+  of reactions. Models with no single solution are now refused, and so is an angle added to a number without a unit.
+
 ### Added
 
 - Accuracy page: what was verified from 1 nm to 1 km with loads from 1e-12 to 1e12, and the limits (#834).
@@ -2439,7 +2452,8 @@ The first release: `omphys` and the modules `heat`, `electric`, `solid`, `specie
   not at the line where the condition starts.
 - With more than one step in a study, result files are named `<study>_step<n>_<physics>`.
 
-[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.6.3...HEAD
+[Unreleased]: https://github.com/janioanselmo/Omphys/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/janioanselmo/Omphys/compare/v1.6.3...v1.7.0
 [1.6.3]: https://github.com/janioanselmo/Omphys/compare/v1.6.2...v1.6.3
 [1.6.2]: https://github.com/janioanselmo/Omphys/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/janioanselmo/Omphys/compare/v1.6.0...v1.6.1
