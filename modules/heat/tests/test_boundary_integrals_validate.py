@@ -81,3 +81,12 @@ def test_the_side_of_an_interface(tmp_path: Path, asked: str, regions: str, mess
 def test_a_field_that_a_contact_breaks(tmp_path: Path) -> None:
     found = _problems(tmp_path / "model.yaml", "boundaries: hot", "metal, glass", CONTACT)
     assert "boundary integrals (q) are not evaluated on a field that jumps" in found
+
+
+@pytest.mark.parametrize("name", ["heat_flow", "enthalpy_flow"])
+def test_a_name_that_the_physics_reports(tmp_path: Path, name: str) -> None:
+    text = MODEL.format(asked="boundaries: hot", regions="metal, glass", contact="")
+    path = tmp_path / "model.yaml"
+    path.write_text(text.replace("    q: {", f"    {name}: {{"), encoding="utf-8")
+    found = "\n".join(str(p) for p in validate(path).problems)
+    assert f"physics heat already reports {name} on its boundaries" in found

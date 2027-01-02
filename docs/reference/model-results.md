@@ -222,7 +222,8 @@ output:
 - A boundary that lies only partly on the regions of the physics is refused, as in a condition, unless `side` is
   given.
 - Not evaluated yet for a physics solved on its own whose field jumps on a contact: the model is refused.
-- No name may be that of a region integral too.
+- No name may be that of a region integral too, nor of what the physics already reports on its boundaries
+  (`heat_flow`, `current`).
 
 `<stem>_boundary_integrals.csv` has one row per instant, quantity and boundary:
 `time [s],quantity,boundary,unit,value` (an empty boundary is the total). The values of the last instant go to

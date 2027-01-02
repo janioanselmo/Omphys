@@ -186,6 +186,8 @@ uses all of them):
   [interface](use-the-gui.md) offers them where a co-simulation sends a flux (ADR 0053). It is
   optional and nothing is checked against it; without it the name is free text. A physics
   configured by the model has the same field in `ConfigurablePhysics`;
+- `boundary_integrals`: the names of what else it reports on its boundaries (`BoundaryIntegrand`), such as
+  `enthalpy_flow`. An integral of `output.boundary_integrals` cannot take a name of either list (ADR 0093);
 - `parameters`: values that belong to the physics as a whole, written once under
   the physics' `parameters` block (a tuple of `ParameterSpec`, ADR 0027 section
   2; e.g. the blood properties of a bioheat physics). The core checks names,

@@ -118,6 +118,9 @@ TIME_ERROR_NOTE = (
 )
 """What ``mesh.adaptive`` does not control in a transient step (ADR 0071)."""
 
+AXIS_ENDINGS = ("_x", "_y", "_z", "_r")
+"""Endings of the components of a vector that a physics reports on its boundaries."""
+
 MANY_STEPS = 10_000_000
 """Instants of a transient step above which the validation warns: a step in the wrong unit."""
 
@@ -3021,6 +3024,20 @@ class SimulationModel:
             except DomainError as error:
                 problems.append((str(error), (*path, "physics")))
                 continue
+            reported = {
+                str(name)
+                for name in (
+                    *setup.interface.boundary_flows,
+                    *setup.interface.boundary_integrals,
+                )
+            }
+            own = str(integral.name)
+            if own in reported or (own.endswith(AXIS_ENDINGS) and own[:-2] in reported):
+                msg = (
+                    f"{integral.label}: physics {setup.label} already reports {own} on its "
+                    "boundaries; give the integral another name"
+                )
+                problems.append((msg, path))
             side = integral.side
             if side is not None and side not in self.regions_of(setup):
                 msg = (

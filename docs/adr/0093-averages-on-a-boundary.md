@@ -33,6 +33,8 @@ results had them for regions only (`output.region_integrals`), and a probe sampl
   the field, whose nodes on the face they then are. The true extreme may lie between the points.
 - **With the revolution** on axisymmetric models, as the other integrals. A mean on the axis is refused: it has no area.
 - **An integral and a region integral do not share a name**, as the results tell them by it.
+  Nor may it have the name of a quantity that the physics reports on its boundaries: in a sweep one would take
+  the place of the other. Each physics declares those names, and a test compares them with its runs.
 - **Refused:** a physics solved on its own whose field jumps on a contact. In a coupled group it works.
 
 This only adds to the model file, so its version does not change.

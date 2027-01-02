@@ -349,6 +349,10 @@ class PhysicsInterface:
         and a co-simulation may send (ADR 0053), such as ``heat_flow``; that of a vector field
         without its component. For forms and editors: nothing is checked against it. Empty
         (the default): it declares none, and they are given as free text.
+    boundary_integrals : tuple of Identifier, optional
+        Names of what else it reports for its boundaries, such as ``enthalpy_flow``, as in
+        ``boundary_flows``. An integral that a model asks for cannot have one of these names
+        (ADR 0093). Empty by default.
     iterative_fields : bool, optional
         For a physics with several fields: whether ``linear_solver: iterative`` solves it, on
         its own (ADR 0077); its formulation says how. ``False`` (the default): only the direct
@@ -400,6 +404,7 @@ class PhysicsInterface:
     buckling: bool = False
     preferred_degree: int | None = None
     boundary_flows: tuple[Identifier, ...] = ()
+    boundary_integrals: tuple[Identifier, ...] = ()
     iterative_fields: bool = False
     picard: bool = False
     title: str = ""
@@ -425,6 +430,7 @@ class PhysicsInterface:
         object.__setattr__(self, "static_rules", tuple(self.static_rules))
         object.__setattr__(self, "result_rules", tuple(self.result_rules))
         object.__setattr__(self, "boundary_flows", tuple(self.boundary_flows))
+        object.__setattr__(self, "boundary_integrals", tuple(self.boundary_integrals))
         if not self.degrees:
             msg = f"physics {self.name} must offer at least one element degree"
             raise InvariantViolationError(msg)
@@ -450,7 +456,7 @@ class PhysicsInterface:
             ("discretization sections", [s.name for s in self.discretization_sections]),
             ("options", [o.name for o in self.options]),
             ("parameters", [p.name for p in self.parameters]),
-            ("boundary flows", list(self.boundary_flows)),
+            ("boundary quantities", [*self.boundary_flows, *self.boundary_integrals]),
         ]
         if stored := [str(p.name) for p in self.parameters if p.needed_by_transient]:
             msg = (

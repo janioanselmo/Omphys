@@ -14,6 +14,7 @@
   "probe {0}: {1:said}": "sonda {0}: {1}",
   "region integral {0}: {1:said}": "integral na região {0}: {1}",
   "boundary integral {0}: {1:said}": "integral no contorno {0}: {1}",
+  "physics {0} already reports {1} on its boundaries; give the integral another name": "a física {0} já informa {1} nos seus contornos; dê outro nome à integral",
   "boundary {0} has no face on {1:names}": "o contorno {0} não tem nenhuma face em {1}",
   "{0:names} has no area to take the mean over; a boundary on the axis of revolution has none: ask for max or min, or put a line probe on it": "{0} não tem área para a média; um contorno no eixo de revolução não tem nenhuma: peça max ou min, ou ponha nele uma sonda de linha",
   "boundary integrals ({0:names}) are not evaluated on a field that jumps on an interface ({1:names}) yet; leave them out, or mesh the layer that the condition stands for (ADR 0093)": "as integrais em contornos ({0}) ainda não são calculadas num campo que salta numa interface ({1}); tire-as, ou ponha na malha a camada que a condição representa (ADR 0093)",
