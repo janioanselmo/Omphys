@@ -114,7 +114,7 @@ class FakeSource(BaseModel):
 
 def _model(**physics: Any) -> dict[str, Any]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "m",
         "geometry": {"space": "2d", "regions": "lit", "boundaries": ["edge"]},
         "physics": {"g": {"type": "glow", **physics}},
@@ -420,7 +420,7 @@ def test_what_is_read_and_written_is_told_and_restricts_nothing() -> None:
 
 
 def test_a_flow_is_declared_once() -> None:
-    with pytest.raises(InvariantViolationError, match="repeats boundary flows: light"):
+    with pytest.raises(InvariantViolationError, match="repeats boundary quantities: light"):
         replace(GLOW, boundary_flows=(Identifier("light"), Identifier("light")))
 
 

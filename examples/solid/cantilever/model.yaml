@@ -2,7 +2,7 @@
 # Run it with:  omphys run examples/solid/cantilever/model.yaml
 # Plane stress, per metre of depth; Euler-Bernoulli gives a tip deflection of
 # P L^3 / (3 E I) = 0.160 mm (see README.md); P2 elements avoid shear locking.
-schema_version: 1
+schema_version: 2
 name: cantilever
 description: Steel cantilever, 2 m x 100 mm, plane stress, 1 kN/m at the free end.
 

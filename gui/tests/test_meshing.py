@@ -73,7 +73,7 @@ def test_the_facts_of_a_mesh() -> None:
 @pytest.mark.parametrize(
     ("mesh", "physics", "told"),
     [
-        ("{level: normal}", "{s: {type: solid_mechanics}}", True),
+        ("{level: normal}", "{s: {type: solid_mechanics}}", False),
         ("{level: normal}", "{s: {type: solid_mechanics, discretization: {degree: 1}}}", True),
         ("{level: normal}", "{s: {type: solid_mechanics, discretization: {degree: 2}}}", False),
         ("{level: normal}", "{h: {type: heat_transfer}}", False),

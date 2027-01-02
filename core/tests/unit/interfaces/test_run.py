@@ -31,7 +31,7 @@ from omphys.interfaces.cli.main import app
 runner = CliRunner()
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: slab
 geometry:
   space: 1d
@@ -286,6 +286,12 @@ def test_boundary_lines_name_the_step_only_when_there_are_several() -> None:
     flow = BoundaryQuantity("main", 1, "heat", "heat_flow", "hot", "W", -2.5)
     assert _boundary_lines([flow]) == ["heat.heat_flow through hot: -2.5 W"]
     assert _boundary_lines([]) == []
+    level = BoundaryQuantity("main", 1, "heat", "level", "hot", "K", 300.0)
+    every = BoundaryQuantity("main", 1, "heat", "level", None, "K", 310.0)
+    assert _boundary_lines([level, every], {"level"}) == [
+        "heat.level on hot: 300 K",
+        "heat.level in total: 310 K",
+    ]
 
 
 class SeriesSolver(FakeSolver):

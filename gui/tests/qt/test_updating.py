@@ -34,7 +34,7 @@ from .. import release_server as rs
 from ..update_world import NEW, NEW_ENGINE, OLD, World
 
 BRING = install_files._bring
-MODEL = "schema_version: 1\nname: plate\n"
+MODEL = "schema_version: 2\nname: plate\n"
 
 
 class Pc(World):
@@ -345,7 +345,7 @@ def test_after_a_failure_this_version_goes_on(
     assert window.save()
 
 
-@pytest.mark.parametrize("which", ["en", "pt_BR"])
+@pytest.mark.parametrize("which", ["en", "es", "pt_BR"])
 def test_each_problem_has_its_words(make: Make, which: str) -> None:
     window = make()
     language.use(which)

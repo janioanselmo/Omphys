@@ -70,7 +70,7 @@ class Reader:
 
 def check(physics: dict[str, Any]):  # type: ignore[no-untyped-def]
     doc = {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "m",
         "geometry": {"space": "2d", "regions": ["a"], "boundaries": ["wall"]},
         "physics": physics,

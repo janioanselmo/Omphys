@@ -1,0 +1,13 @@
+{
+  "A value with its unit, e.g. '1 K'.": "Un valor con su unidad, por ejemplo '1 K'.",
+  "File": "Archivo",
+  "Heat": "Calor",
+  "Reaction file (YAML), written by python -m omphys_chemistry --reactions": "Archivo de reacciones (YAML), escrito por python -m omphys_chemistry --reactions.",
+  "Reactions": "Reacciones",
+  "Reactions from a file": "Reacciones de un archivo",
+  "Reactions of a file among the species: sources, and the heat of reaction": "Reacciones de un archivo entre las especies: fuentes y el calor de reacción.",
+  "Species": "Especies",
+  "Temperature": "Temperatura",
+  "Temperature of the rates where no physics gives it: a constant, or an expression or table in space and time.": "Temperatura de las tasas donde ninguna física la da: una constante, o una expresión o tabla en el espacio y el tiempo.",
+  "The coupling, by the name its module publishes.": "El acoplamiento, por el nombre que publica su módulo."
+}

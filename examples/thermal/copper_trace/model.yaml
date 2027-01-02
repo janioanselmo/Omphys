@@ -1,7 +1,7 @@
 # A copper trace that heats a circuit board with the current it carries.
 # Run it with:  omphys run examples/thermal/copper_trace/model.yaml
 # The model is a section across the trace, per metre of its length. See README.md.
-schema_version: 1
+schema_version: 2
 name: copper_trace
 description: Trace of 2 mm x 35 um with 4 A on a board of glass and epoxy, in air at 25 degC.
 

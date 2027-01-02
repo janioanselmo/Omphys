@@ -3,7 +3,7 @@
 # that module and not Cantera.
 # Run it with:  omphys run examples/multiphysics/exothermic_slab/model_coupling.yaml
 # The fields are those of model.yaml; the manifest adds the rate of the reaction and its heat.
-schema_version: 1
+schema_version: 2
 name: exothermic_slab_coupling
 description: Porous slab 2 mm deep with a reversible exothermic reaction read from a reaction file.
 

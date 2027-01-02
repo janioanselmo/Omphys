@@ -22,7 +22,7 @@ def _conditions(index: SchemaIndex, written: str, **more: str) -> tuple[Shown, .
     space = more.get("space", "2d")
     kind = more.get("physics", "solid_mechanics")
     text = f"""
-schema_version: 1
+schema_version: 2
 name: test
 geometry: {{space: {space}, regions: [body], boundaries: [top, side]}}
 parameters: {{load: "-3 kPa", same: $load, wave: "$(2*load)"}}

@@ -1,6 +1,6 @@
 # A steel bar of a glockenspiel, free in the air: the note it sounds.
 # Run it with:  omphys run examples/solid/glockenspiel_bar/model.yaml
-schema_version: 1
+schema_version: 2
 name: glockenspiel_bar
 description: Steel bar of 171.5 x 25 x 5 mm with nothing holding it; its first note is the A of 880 Hz.
 parameters:

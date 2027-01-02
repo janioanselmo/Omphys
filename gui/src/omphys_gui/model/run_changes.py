@@ -113,7 +113,7 @@ def changes_between(before: Path, now: Path, index: SchemaIndex | None = None) -
         The schema, for the titles of the fields and of their values.
     """
     manifests = read_manifest(before) or {}, read_manifest(now) or {}
-    contents = [_map(_map(one.get("model")).get("content")) for one in manifests]
+    contents = [_present(_map(_map(one.get("model")).get("content"))) for one in manifests]
     found: list[Change] = []
     known = all(contents)
     runs = zip((before, now), manifests, strict=True)
@@ -135,9 +135,22 @@ def _written(folder: Path, started: str) -> Mapping[str, Any]:
     record = read_record(folder)
     if record is None or not record.text or record.started != started:
         return {}
-    data = ModelDocument(record.text).data
-    # Plain values: those of the document keep how they were written.
-    return _map(json.loads(json.dumps(data, default=str))) if data is not None else {}
+    document = ModelDocument(record.text)
+    document.update()
+    return _plain(document)
+
+
+def _present(model: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Return a model that an earlier version ran as the present one writes it."""
+    if not model:
+        return model
+    document = ModelDocument(json.dumps(model))
+    return _plain(document) if document.update() is not None else model
+
+
+def _plain(document: ModelDocument) -> Mapping[str, Any]:
+    """Return the model in plain values: those of the document keep how they were written."""
+    return _map(json.loads(json.dumps(document.data, default=str)))
 
 
 def _model_changes(
@@ -235,6 +248,8 @@ def _same(one: Any, other: Any) -> bool:
         return len(one) == len(other) and all(map(_same, one, other))
     if one == other and isinstance(one, bool) == isinstance(other, bool):
         return True
+    if isinstance(one, Mapping) != isinstance(other, Mapping):
+        return _same_angle(one, other) or _same_angle(other, one)
     first, second = split_quantity(one), split_quantity(other)
     if first is None or second is None:
         return False
@@ -247,6 +262,21 @@ def _same(one: Any, other: Any) -> bool:
             return False
         number = converted
     return math.isclose(float(first.number), float(number), rel_tol=1e-9)
+
+
+def _same_angle(calculated: Any, written: Any) -> bool:
+    """Whether an expression, a number of radians, is the angle that the other has with its unit.
+
+    What ``$name`` gave is the second in the manifest of an earlier version, and the first now.
+    """
+    from omphys.interfaces.api import constant_in
+
+    quantity = split_quantity(written)
+    if quantity is None or not quantity.unit or list(_map(calculated)) != ["expression"]:
+        return False
+    angle = constant_in(written, "rad")
+    number = constant_in(f"$({calculated['expression']})", "rad")
+    return angle is not None and number is not None and math.isclose(angle, number, rel_tol=1e-9)
 
 
 # --------------------------------------------------------------------------- in words

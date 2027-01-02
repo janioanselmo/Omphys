@@ -392,6 +392,10 @@ class FieldsMember(_Member):
                 )
                 function.x.scatter_forward()
 
+    def rest_if_undriven(self) -> bool:
+        """Say no: :meth:`change` leaves out what is round-off of the terms."""
+        return False
+
     def change(self) -> float:
         """Largest relative L2 change of an evolving field over the last solve (global)."""
         from dolfinx import fem

@@ -23,7 +23,7 @@ from omphys.infrastructure.gmsh.primitives import parse_source, round_geometry
 from omphys.interfaces.api import model_schema, validate
 
 TEMPLATE = """\
-schema_version: 1
+schema_version: 2
 name: part
 geometry:
   space: {space}

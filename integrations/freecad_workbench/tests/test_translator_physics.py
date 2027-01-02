@@ -60,6 +60,7 @@ def test_mechanical_constraints_make_a_solid_mechanics_model(fc: Any) -> None:
     assert result.model["physics"] == {
         "solid": {
             "type": "solid_mechanics",
+            "discretization": {"degree": 1},
             "boundary_conditions": [{"type": "fixed", "boundaries": ["ConstraintFixed"]}],
         }
     }
@@ -364,9 +365,9 @@ def test_eigenfrequency_solves_the_solid_only(fc: Any) -> None:
 
 
 def test_solid_offers_degrees_one_and_two(fc: Any) -> None:
-    assert _run(fc, _fixed(fc), ElementDegree="2").model["physics"]["solid"]["discretization"] == {
-        "degree": 2
-    }
+    for degree in (1, 2):  # written always: the default of the file is not that of the solver
+        model = _run(fc, _fixed(fc), ElementDegree=str(degree)).model
+        assert model["physics"]["solid"]["discretization"] == {"degree": degree}
     result = _run(fc, _fixed(fc), ElementDegree="3")
     assert any("solid mechanics offers" in error for error in result.errors)
 

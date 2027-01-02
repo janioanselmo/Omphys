@@ -189,7 +189,7 @@ def test_a_block_that_still_runs_out(small_estimate: Any, monkeypatch: pytest.Mo
 
 def test_the_displacement_block_gets_the_rigid_body_modes() -> None:
     _, solver, _ = _solve(4, "multiplicative")
-    pc = solver.problem.solver.getKSP().getPC()
+    pc = solver.problem.solver.getKSP().getPythonContext().preconditioner
     assert pc.getType() == "fieldsplit"
     displacement, temperature = pc.getFieldSplitSubKSP()
     assert displacement.getPC().getType() == "gamg"

@@ -3,7 +3,7 @@
 # The conductivity falls with the temperature, so the electric and heat physics form one
 # coupled group, solved segregated to a fixed point (see README.md): about 14 K of rise
 # and 17.7 A for 10 mV over 10 cm.
-schema_version: 1
+schema_version: 2
 name: joule_wire
 description: Copper wire, 2 mm in diameter and 10 cm long, 10 mV between its ends.
 

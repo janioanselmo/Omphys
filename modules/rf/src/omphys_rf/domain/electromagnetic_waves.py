@@ -586,6 +586,7 @@ def _field(name: str, part: str) -> FieldVariable:
 
 ELECTROMAGNETIC_WAVES = PhysicsInterface(
     name=Identifier("electromagnetic_waves"),
+    boundary_integrals=(Identifier("outgoing_power"), Identifier("wall_dissipated_power")),
     description="Time-harmonic electromagnetic waves: the electric field at one frequency, 3D.",
     variables=(
         _field("electric_field_real", "Real"),

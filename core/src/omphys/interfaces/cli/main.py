@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 import sys
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
@@ -41,6 +41,7 @@ from omphys.application.use_cases.mesh_quality import (
 )
 from omphys.application.use_cases.run_model import warning_said, warning_text
 from omphys.domain.coupling import CouplingInterface
+from omphys.domain.model import SimulationModel
 from omphys.domain.physics import (
     ConfigurablePhysics,
     FieldRank,
@@ -359,7 +360,9 @@ def run_command(
         typer.echo(f"    {f.physics}.{f.name}: {f.minimum:.6g} to {f.maximum:.6g} {f.unit}{at}")
     for line in _mode_lines(report.result.modes):
         typer.echo(f"    {line}")
-    for line in _boundary_lines(report.result.boundary_quantities):
+    for line in _boundary_lines(
+        report.result.boundary_quantities, _asked(report.validation.model)
+    ):
         typer.echo(f"    {line}")
     for line in _region_lines(report.result.region_quantities):
         typer.echo(f"    {line}")
@@ -807,18 +810,31 @@ def _sides(quantity: BoundaryQuantity) -> str:
     return f" (from {leaves} into {enters})"
 
 
-def _boundary_lines(quantities: Iterable[BoundaryQuantity]) -> list[str]:
-    """Lines with each quantity integrated over a boundary; the step is named when it matters."""
+def _asked(model: SimulationModel | None) -> frozenset[str]:
+    """Names of the boundary integrals that the model asks for (ADR 0093)."""
+    return frozenset(
+        () if model is None else (str(i.name) for i in model.output.boundary_integrals)
+    )
+
+
+def _boundary_lines(
+    quantities: Iterable[BoundaryQuantity], asked: Collection[str] = ()
+) -> list[str]:
+    """Lines with each quantity integrated over a boundary; the step is named when it matters.
+
+    Those ``asked`` for by the user are on a boundary, the others flow through it.
+    """
     quantities = tuple(quantities)
     steps = {(q.study, q.step) for q in quantities}
     lines = []
     for q in quantities:
         where = f" ({q.study}, step {q.step})" if len(steps) > 1 else ""
         at = "" if q.time is None else f" at t = {q.time:g} s"
-        lines.append(
-            f"{q.physics}.{q.name} through {q.boundary}{_sides(q)}: "
-            f"{q.value:.6g} {q.unit}{at}{where}"
-        )
+        if q.boundary is None:
+            place = "in total"
+        else:
+            place = f"{'on' if q.name in asked else 'through'} {q.boundary}{_sides(q)}"
+        lines.append(f"{q.physics}.{q.name} {place}: {q.value:.6g} {q.unit}{at}{where}")
     return lines
 
 

@@ -11,7 +11,7 @@ Mesh the dielectric only (or leave the metal regions out of the physics'
 grounded box, per metre of depth (`two_wires.yaml`):
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: two_wires
 geometry:
   space: 2d

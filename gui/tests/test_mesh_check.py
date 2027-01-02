@@ -36,7 +36,7 @@ BOX = {"primitive": "box", "size": ["1 m", "1 m", "1 m"]}
 def manifest(cells: int = 1000, space: str = "2d", **entries: Any) -> dict[str, Any]:
     """Return the manifest of a run, with the model it keeps."""
     content = {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "m",
         "geometry": {"space": space, "regions": ["r"], "source": entries.pop("source", BOX)},
         "mesh": entries.pop("mesh", {"max_size": "10 mm"}),

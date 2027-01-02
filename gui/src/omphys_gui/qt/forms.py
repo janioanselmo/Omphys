@@ -38,9 +38,10 @@ from omphys_gui.model.forms import (
     names_of,
     names_value,
 )
-from omphys_gui.model.language import tr
+from omphys_gui.model.language import later, tr
 from omphys_gui.model.messages import in_language
 from omphys_gui.model.titles import plain
+from omphys_gui.model.together import Together
 from omphys_gui.model.units import (
     convert,
     fits,
@@ -52,6 +53,7 @@ from omphys_gui.model.units import (
     starting_unit,
 )
 from omphys_gui.model.validation import Finding, Severity, field_findings, worst
+from omphys_gui.model.value_table import Variable
 from omphys_gui.qt.materials import MaterialHead
 from omphys_gui.qt.numbers import tell
 from omphys_gui.qt.panels import (
@@ -63,13 +65,27 @@ from omphys_gui.qt.panels import (
     with_file_name,
 )
 from omphys_gui.qt.plot import soft_colour
+from omphys_gui.qt.value_table import ValuesTable
 
 NamesProvider = Callable[[str], tuple[str, ...]]
 """Give the names a ``NAMES`` field may pick (``regions``, ``boundaries``...)."""
 
+TogetherProvider = Callable[[KeyPath, str], Together]
+"""Give the names that the field at a key path may take at once, of a kind."""
+
+VariablesProvider = Callable[[FieldSpec], tuple[Variable, ...]]
+"""Give what the value of a field may be tabulated against; nothing where it may not."""
+
 PROBLEM_MARK = "✖ "
 
 _WRONG = (Severity.ERROR, Severity.WARNING)
+
+_TOGETHER = {
+    "regions": (later("All regions"), later("Regions left")),
+    "boundaries": (later("All boundaries"), later("Boundaries left")),
+    "interfaces": (later("All interfaces"), later("Interfaces left")),
+}
+"""What the menu of names calls all of a kind, and those that nothing else has."""
 
 _TABLES = (
     FieldKind.SWEEP,
@@ -355,10 +371,16 @@ class NamesEditor(FieldEditor):
     """Names of regions, boundaries, interfaces or physics: typed, or picked from a menu."""
 
     def __init__(
-        self, spec: FieldSpec, names: NamesProvider, parent: QWidget | None = None
+        self,
+        spec: FieldSpec,
+        names: NamesProvider,
+        parent: QWidget | None = None,
+        *,
+        together: TogetherProvider | None = None,
     ) -> None:
         super().__init__(spec, parent)
         self._names = names
+        self._together = together
         self.line = QLineEdit(self)
         self.line.setAccessibleName(spec.title)
         self.line.setPlaceholderText(
@@ -372,6 +394,7 @@ class NamesEditor(FieldEditor):
         self.pick.setAccessibleName(self.tr("Pick {0}").format(spec.picks or spec.title))
         self.pick.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu = QMenu(self)
+        self.menu.setToolTipsVisible(True)
         self.menu.aboutToShow.connect(self._fill_menu)
         self.pick.setMenu(self.menu)
         self.pick.setVisible(bool(spec.picks))
@@ -410,6 +433,7 @@ class NamesEditor(FieldEditor):
 
     def _fill_menu(self) -> None:
         self.menu.clear()
+        self._offer_together()
         chosen = set(names_of(self.line.text()))
         for name in self.choices():
             action = QAction(name, self.menu)
@@ -427,6 +451,36 @@ class NamesEditor(FieldEditor):
             empty.setEnabled(False)
             self.menu.addAction(empty)
 
+    def _offer_together(self) -> None:
+        """Offer all the names at once, and those that nothing else like this one has."""
+        if self._together is None or not self.spec.picks:
+            return
+        found = self._together(self.spec.path, self.spec.picks)
+        if len(found.every) < 2:
+            return
+        listed = self.tr("It writes the names there are now: {0}")
+        whole, rest = _TOGETHER[self.spec.picks]
+        offers = [(self.tr(whole), found.every)]
+        if found.left is not None and found.left != found.every:
+            offers.append((self.tr(rest), found.left))
+        for text, names in offers:
+            action = QAction(f"{text} ({len(names)})", self.menu)
+            action.setEnabled(bool(names))
+            action.setToolTip(
+                listed.format(", ".join(names))
+                if names
+                else self.tr("Each one is already in another like this")
+            )
+            action.triggered.connect(lambda _on=False, names=names: self._take(names))
+            self.menu.addAction(action)
+        self.menu.addSeparator()
+
+    def _take(self, names: Sequence[str]) -> None:
+        """Hold these names; those of another kind, such as an interface, stay."""
+        others = {name for kind in self.spec.also for name in self._names(kind)}
+        kept = [name for name in names_of(self.line.text()) if name in others]
+        self.replace((*names, *(name for name in kept if name not in names)))
+
     def _finished(self) -> None:
         names = names_of(self.line.text())
         if names == names_of(self._value):
@@ -437,15 +491,26 @@ class NamesEditor(FieldEditor):
 class QuantityEditor(FieldEditor):
     """A value with a unit; or an expression, a table, where the quantity may vary (ADR 0015)."""
 
-    VALUE, EXPRESSION, YAML_TEXT = "value", "expression", "yaml"
+    VALUE, EXPRESSION, TABLE, YAML_TEXT = "value", "expression", "table", "yaml"
 
-    def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        spec: FieldSpec,
+        parent: QWidget | None = None,
+        *,
+        variables: Sequence[Variable] = (),
+    ) -> None:
         super().__init__(spec, parent)
         self.mode = CompactBox(self, 5)
         self.mode.setAccessibleName(self.tr("{0}: form").format(spec.title))
         self.mode.addItem(self.tr("value"), self.VALUE)
         if spec.varies_in and not spec.tables_only:
             self.mode.addItem(self.tr("expression"), self.EXPRESSION)
+        self.table = ValuesTable(spec, variables, self) if variables and not spec.plain else None
+        """The rows of a table, where the quantity can be one."""
+        if self.table is not None:
+            self.mode.addItem(self.tr("table"), self.TABLE)
+            self.table.committed.connect(self._commit)
         self.mode.addItem(self.tr("YAML"), self.YAML_TEXT)
         self.mode.activated.connect(self._mode_changed)
         self.mode.setHidden(spec.plain)
@@ -497,10 +562,19 @@ class QuantityEditor(FieldEditor):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(row)
         layout.addWidget(self.yaml)
+        if self.table is not None:
+            layout.addWidget(self.table)
         self._show_mode(self.VALUE)
 
     def set_value(self, value: Any) -> None:  # noqa: D102
+        same = value == self._value
         super().set_value(value)
+        if self.table is not None:
+            if self.current_mode() == self.TABLE and self.table.pending and same:
+                return  # a table that is being written is not one of the model yet
+            if self.table.set_value(value):
+                self._show_mode(self.TABLE)
+                return
         self.unit.blockSignals(True)
         expressions = self.mode.findData(self.EXPRESSION) >= 0
         if isinstance(value, Mapping) and set(value) == {"expression"} and expressions:
@@ -525,7 +599,7 @@ class QuantityEditor(FieldEditor):
         self.unit.blockSignals(False)
 
     def current_mode(self) -> str:
-        """``value``, ``expression`` or ``yaml``."""
+        """``value``, ``expression``, ``table`` or ``yaml``."""
         return str(self.mode.currentData())
 
     def _show_mode(self, mode: str) -> None:
@@ -535,6 +609,9 @@ class QuantityEditor(FieldEditor):
         self.expression.setVisible(mode == self.EXPRESSION)
         self.yaml.setVisible(mode == self.YAML_TEXT)
         parts = {self.EXPRESSION: self.expression, self.YAML_TEXT: self.yaml.text}
+        if self.table is not None:
+            self.table.setVisible(mode == self.TABLE)
+            parts[self.TABLE] = self.table.table
         self.set_main(parts.get(mode, self.number))
 
     def _show_unit(self) -> None:
@@ -576,7 +653,14 @@ class QuantityEditor(FieldEditor):
             self.number.setPalette(softer)
 
     def _mode_changed(self, _index: int) -> None:
-        self._show_mode(self.current_mode())
+        mode = self.current_mode()
+        if self.table is not None and mode == self.TABLE:
+            self.table.forget()
+            if not self.table.set_value(self._value):
+                self.table.start(self._value, self.unit.unit())
+        elif mode == self.YAML_TEXT:
+            self.yaml.set_value(self._value)
+        self._show_mode(mode)
 
     def _unit_changed(self, _text: str) -> None:
         """Convert the number to the unit, from the last one that both had meaning in.
@@ -616,6 +700,8 @@ class QuantityEditor(FieldEditor):
 
     def _write(self) -> None:
         mode = self.current_mode()
+        if mode == self.TABLE:
+            return  # it writes by itself
         if mode == self.EXPRESSION:
             text = self.expression.text().strip()
             self._commit({"expression": text} if text else REMOVE)
@@ -756,6 +842,10 @@ class FormWidget(QWidget):
         Gives the model's value at a key path.
     names : NamesProvider
         Gives the names a ``NAMES`` field may pick.
+    together : TogetherProvider, optional
+        Gives those that such a field may take at once.
+    variables : VariablesProvider, optional
+        Gives what the value of a field may be tabulated against.
 
     Signals
     -------
@@ -771,8 +861,12 @@ class FormWidget(QWidget):
         values: Callable[[KeyPath], Any],
         names: NamesProvider,
         parent: QWidget | None = None,
+        *,
+        together: TogetherProvider | None = None,
+        variables: VariablesProvider | None = None,
     ) -> None:
         super().__init__(parent)
+        self._variables = variables
         self.spec = spec
         self.editors: dict[KeyPath, FieldEditor] = {}
         self.switches: dict[KeyPath, QGroupBox] = {}
@@ -784,6 +878,7 @@ class FormWidget(QWidget):
         self._labels: dict[KeyPath, FieldLabel] = {}
         self._values = values
         self._names = names
+        self._together = together
         self._marked: dict[KeyPath, tuple[Finding, ...]] = {}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -994,9 +1089,10 @@ class FormWidget(QWidget):
         if spec.kind is FieldKind.CHOICE:
             return ChoiceEditor(spec, self)
         if spec.kind is FieldKind.NAMES:
-            return NamesEditor(spec, self._names, self)
+            return NamesEditor(spec, self._names, self, together=self._together)
         if spec.kind is FieldKind.QUANTITY:
-            return QuantityEditor(spec, self)
+            against = self._variables(spec) if self._variables is not None else ()
+            return QuantityEditor(spec, self, variables=against)
         if spec.kind is FieldKind.SWEEP:
             from omphys_gui.qt.sweep_form import SweepEditor  # built on this module's editors
 

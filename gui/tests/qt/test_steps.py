@@ -105,9 +105,9 @@ def test_a_step_without_nodes_has_nothing_selected(window: MainWindow) -> None:
 
 
 def test_removing_the_last_of_a_section_stays_in_the_step(window: MainWindow) -> None:
-    window.set_document(ModelDocument("schema_version: 1\nphysics: {}\nevents: {stop: {}}\n"))
+    window.set_document(ModelDocument("schema_version: 2\nphysics: {}\nevents: {stop: {}}\n"))
     window.select_path(("events", "stop"))
-    window.yaml_editor.setPlainText("schema_version: 1\nphysics: {}\n")
+    window.yaml_editor.setPlainText("schema_version: 2\nphysics: {}\n")
     window.refresh()
     assert window.step is Step.PHYSICS
     assert window.selected_path == ("physics",)

@@ -45,8 +45,8 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
 
-from omphys.application.dto.convert import quantity
-from omphys.application.dto.schema import OneOrList
+from omphys.application.dto.convert import constant_angle
+from omphys.application.dto.schema import ExpressionDoc, OneOrList, QuantityText
 from omphys.application.dto.selectors import (
     BoxSelector,
     LineSelector,
@@ -119,7 +119,7 @@ class StlSource(BaseModel):
 
     cad: Annotated[list[str], BeforeValidator(_as_list), OneOrList, Field(min_length=1)]
     unit: str | None = None
-    feature_angle: float | str = DEFAULT_FEATURE_ANGLE
+    feature_angle: QuantityText | ExpressionDoc = f"{DEFAULT_FEATURE_ANGLE:g} deg"
     regions: dict[str, BoxSelector | str | list[str]] = Field(default_factory=dict)
     boundaries: dict[str, Selector] = Field(default_factory=dict)
     interfaces: dict[str, Selector] = Field(default_factory=dict)
@@ -135,20 +135,18 @@ class StlFiles:
     feature_angle: float
 
 
-def _angle(value: float | str) -> float:
-    """Feature angle in radians; a bare number is in degrees."""
-    if isinstance(value, int | float):
-        degrees = float(value)
-    else:
-        try:
-            degrees = quantity(value).to("deg")
-        except DomainError as error:
-            msg = f"geometry.source.feature_angle: {error}"
-            raise SimulationError(msg, (*SOURCE, "feature_angle")) from error
+def _angle(value: QuantityText | ExpressionDoc) -> float:
+    """Feature angle in radians: with its unit, or calculated, in radians."""
+    try:
+        angle = constant_angle(value)
+        degrees = angle.to("deg")
+    except DomainError as error:
+        msg = f"geometry.source.feature_angle: {error}"
+        raise SimulationError(msg, (*SOURCE, "feature_angle")) from error
     if not 0 < degrees < 180:
         msg = f"geometry.source.feature_angle must lie between 0 and 180 deg, not {degrees:g}"
         raise SimulationError(msg, (*SOURCE, "feature_angle"))
-    return math.radians(degrees)
+    return angle.si_value
 
 
 def parse_stl_source(

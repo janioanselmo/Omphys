@@ -3,7 +3,7 @@
 # Run it with:  omphys run examples/thermal/radiant_oven/model.yaml   (needs the FEM engine)
 # The cavity is a closed radiation enclosure: every inner surface sees the others, with one
 # patch per boundary facet (the default), so the irradiation varies along each surface.
-schema_version: 1
+schema_version: 2
 name: radiant_oven
 description: Heater plate radiating to a load in a closed cavity; walls cooled by air outside.
 

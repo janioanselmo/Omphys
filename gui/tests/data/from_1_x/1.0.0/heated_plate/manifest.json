@@ -1,0 +1,67 @@
+{
+  "omphys_version": "1.0.0",
+  "model": {
+    "name": "heated_plate",
+    "file": "/tmp/tmp88avosab/model.yaml",
+    "sha256": "a765aa62d051af94cfc3c9e119583e7f49c70d9f4f866771fb0dbd8900d60206"
+  },
+  "started": "2027-01-02T03:50:05.512249+00:00",
+  "finished": "2027-01-02T03:51:16.131513+00:00",
+  "elapsed_s": 70.619,
+  "python": "3.12.16",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "mesh": {
+    "cells": 308,
+    "vertices": 185
+  },
+  "physics": {
+    "heat": {
+      "type": "heat_transfer",
+      "discretization": {
+        "degree": 1
+      }
+    }
+  },
+  "engine": {
+    "engine": "fenicsx",
+    "dolfinx": "0.11.0",
+    "petsc": "3.25.6",
+    "processes": 1,
+    "unknowns": 185,
+    "solve_s": 42.45
+  },
+  "fields": [
+    {
+      "physics": "heat",
+      "name": "temperature",
+      "unit": "K",
+      "min": 293.15,
+      "max": 322.0029718112603
+    }
+  ],
+  "boundary_quantities": [
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "heated_face",
+      "unit": "W/m",
+      "value": -1999.9999999999993
+    },
+    {
+      "study": "steady",
+      "step": 1,
+      "physics": "heat",
+      "name": "heat_flow",
+      "boundary": "cooled_face",
+      "unit": "W/m",
+      "value": 1999.9999999999945
+    }
+  ],
+  "files": [
+    "/tmp/tmp88avosab/results/heated_plate/steady_heat.pvd",
+    "/tmp/tmp88avosab/results/heated_plate/steady_heat000000.pvtu",
+    "/tmp/tmp88avosab/results/heated_plate/steady_heat_p0_000000.vtu"
+  ]
+}

@@ -1,4 +1,6 @@
 {
+  "solid 1 -> 2: a solid without an element degree has degree 2; it had 1": "solid 1 -> 2: um sólido sem grau dos elementos tem grau 2; tinha 1",
+  "{0}: it has no element degree, and is now written with 1": "{0}: está sem o grau dos elementos, e agora tem o grau 1 escrito",
   "no condition holds the solid, which can move as a rigid body: without inertia the solve is singular, even if the loads balance; add fixed, or prescribed_displacement": "nenhuma condição segura o sólido, que pode se mover como corpo rígido: sem inércia o sistema é singular, mesmo com as cargas em equilíbrio; adicione fixed, ou prescribed_displacement",
   "displacement": "deslocamento",
   "pressure": "pressão",

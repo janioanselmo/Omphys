@@ -217,6 +217,19 @@ changes:
       Adaptive time steps end where the data bend or jump in time, and grow again after a step cut
       short late in the span.
     source: "changelog of 1.6.1, ADR 0023"
+  # ---------------------------------------------------------------------------------- 1.6.3
+  - id: level_held_by_far_weaker_surroundings
+    version: 1.6.3
+    change: >-
+      The level of a field that only something far weaker holds is corrected in a linear problem,
+      where the rounding of the matrix moved it by more than 1e-6 of the range of the field. In the
+      microstructure model, which only a weak absorption holds, each field moves by one constant,
+      1.6e-10 and 4e-10 K of some 1e-4 K, and its mean comes nearer to the exact zero. What the
+      model is for, the integrals of the gradients, stays.
+    source: "changelog of 1.6.3, ADR 0089"
+    affects:
+      models: ["microstructure_conductivity@*"]
+      numbers: ["field.main.1.along_x.wx *", "field.main.1.along_y.wy *"]
   # --------------------------------------------------------------------------- not released
   - id: von_mises_of_the_components
     version: next
@@ -227,6 +240,16 @@ changes:
     source: "#736, ADR 0079"
     affects:
       numbers: ["*von_mises_stress*"]
+  - id: probes_read_the_cell_of_the_point
+    version: next
+    change: >-
+      A probe on straight cells reads the cell that holds its point. It could read a neighbour up to
+      1e-6 m away, whatever the size of the cells, and extrapolate. In the cavity 4 of the 202 points
+      of the pressure move, by 4.5e-7 Pa or less; the fields and the forces stay.
+    source: "#834"
+    affects:
+      models: ["flow.lid_driven_cavity@*"]
+      numbers: ["probe.main.1.flow.pressure *", "history.main_flow_pressure.pressure *"]
   - id: buckling_under_a_pressure
     version: next
     change: >-
@@ -264,3 +287,10 @@ changes:
       In a `$(...)`, an angle added to a number without a unit, or converted by hand, is refused.
       A `feature_angle` given by a calculation in degrees is no longer read as radians.
     source: "changelog, not released"
+  - id: degree_of_a_solid
+    version: next
+    change: >-
+      In a model file of version 2 a solid without `discretization.degree` has elements of
+      degree 2, and an angle without a unit is refused. Files of version 1 give what they gave:
+      degree 1, and radians (degrees in `feature_angle`).
+    source: "ADR 0091"

@@ -7,7 +7,7 @@ from collections.abc import Callable
 import pytest
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: cell_test
 geometry:
   space: 2d_axisymmetric

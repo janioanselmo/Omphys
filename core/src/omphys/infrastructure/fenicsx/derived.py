@@ -82,6 +82,8 @@ class DerivedOutput:
     summaries: list[FieldSummary] = field(default_factory=list)
     quantities: list[RegionEntry] = field(default_factory=list)
     probes: list[ProbeEntry] = field(default_factory=list)
+    faces: list[RegionEntry] = field(default_factory=list)
+    """Boundary integrals (ADR 0093): as ``quantities``, with the boundary for the region."""
     histories: list[tuple[Path, BoundaryHistory]] = field(default_factory=list)
     """Boundary quantities at every output instant, each with its file."""
     notes: list[str] = field(default_factory=list)
@@ -92,6 +94,7 @@ class DerivedOutput:
         self.files.extend(other.files)
         self.summaries.extend(other.summaries)
         self.quantities.extend(other.quantities)
+        self.faces.extend(other.faces)
         self.probes.extend(other.probes)
         self.histories.extend(other.histories)
         self.notes.extend(other.notes)

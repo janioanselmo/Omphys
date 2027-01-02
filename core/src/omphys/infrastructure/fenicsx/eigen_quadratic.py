@@ -401,7 +401,9 @@ class _Problem:
         self.shift: complex = 0.0
         """``sigma``, in 1/s."""
         self.comm = k.getComm().tompi4py()
-        self.diagonal = abs(k.getDiagonal().array_r)
+        diagonal = k.getDiagonal()
+        self.diagonal = abs(diagonal.array_r)
+        diagonal.destroy()
         self.fixed = self._constrained()
         """Whether each owned row is one of a Dirichlet condition."""
 
@@ -1024,6 +1026,7 @@ def _configured(
         pc = ksp.getPC()
         pc.setType(PETSc.PC.Type.LU)
         pc.setFactorSolverType("mumps")
+        del transform, ksp, pc  # as in :func:`.eigen.configured`
         try:
             pep.setFromOptions()
             set_up_eigensolver(pep)

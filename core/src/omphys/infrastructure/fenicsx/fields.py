@@ -1174,6 +1174,7 @@ class FieldRecord:
         if self.series:
             derived.files.extend(self.series.files)
             derived.quantities.extend(self.series.keep(instant))
+            derived.faces.extend(self.series.faces.keep(instant))
         dofmap = self.function.function_space.dofmap
         low, high = value_range(self.function)
         return FieldResult(

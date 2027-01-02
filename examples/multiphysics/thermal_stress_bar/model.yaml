@@ -4,7 +4,7 @@
 # walls stop the bar from growing, and the stress is the closed form sigma = -E alpha dT
 # = -240 MPa (README.md). Without the walls the bar would grow by alpha dT L = 1.2 mm,
 # without stress. Plane stress, per metre of depth.
-schema_version: 1
+schema_version: 2
 name: thermal_stress_bar
 description: Steel bar 1 m x 50 mm between rigid walls, heated from 20 degC to 120 degC.
 

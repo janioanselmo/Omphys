@@ -5,7 +5,7 @@
 #
 # Half of the body is solved: y = 0 is a plane of symmetry, so the current is 2 times that of the model.
 # Lengths across are x; the top of the flat skin is z = 0.
-schema_version: 1
+schema_version: 2
 name: electroporation_tumor
 description: A tumor of 4 mm under the skin between two plates, with pulses of 50 to 700 V.
 

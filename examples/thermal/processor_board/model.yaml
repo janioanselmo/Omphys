@@ -1,6 +1,6 @@
 # A circuit board with a 90 W processor under a heat sink: how hot does the processor get?
 # Run it with:  omphys run examples/thermal/processor_board/model.yaml
-schema_version: 1
+schema_version: 2
 name: processor_board
 description: Circuit board of 110 x 76 mm, a 90 W processor under a heat sink of 15 fins, and the parts around it.
 parameters:
