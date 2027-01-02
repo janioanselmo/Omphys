@@ -30,8 +30,10 @@ Attribution to the named boundaries:
    is not imposed: :math:`-R(u_h; \varphi_i)` is the flow that the prescribed
    terms do not explain (the reaction). It goes to the *essential* named
    boundaries containing :math:`i`, those whose degrees of freedom are all
-   fixed; it is split equally when :math:`i` lies on several (an edge or corner
-   shared by two fixed boundaries). A fixed degree of freedom on no essential
+   fixed, but for one that no condition of the physics holds and whose every node is on
+   boundaries that conditions hold: a side one element wide between two fixed ones, which
+   has only its prescribed flow; it is split equally when :math:`i` lies on several (an edge
+   or corner shared by two fixed boundaries). A fixed degree of freedom on no essential
    boundary (a condition not on named boundaries) gives its reaction to the
    named boundaries containing it, equally; one on no named boundary is left out.
 
@@ -198,6 +200,10 @@ def prepare_boundary_reactions(
     free_on = comm.allreduce(np.count_nonzero(on & ~fixed[:, None], axis=0), op=MPI.SUM)
     total_on = comm.allreduce(np.count_nonzero(on, axis=0), op=MPI.SUM)
     essential = (free_on == 0) & (total_on > 0)
+    held = essential & _held_by_a_condition(context, names, c if size > 1 else None)
+    elsewhere = ~(on & held[None, :]).any(axis=1)  # nodes that no such boundary has
+    own = comm.allreduce(np.count_nonzero(on & elsewhere[:, None], axis=0), op=MPI.SUM)
+    essential &= held | (own > 0)
 
     takers = on & essential[None, :]
     lone = ~takers.any(axis=1)
@@ -254,6 +260,29 @@ def prepare_boundary_reactions(
         return values
 
     return evaluate
+
+
+def _held_by_a_condition(
+    context: FenicsxContext, names: Sequence[Identifier], component: int | None
+) -> Any:
+    """Whether an essential condition of the physics is on each boundary, for this component.
+
+    One that prescribes components has parameters that end in their axes (``displacement_x``).
+    """
+    import numpy as np
+
+    setup = context.setup
+    axes = context.model.geometry.space.coordinates
+    held: set[Identifier] = set()
+    for condition in setup.boundary_conditions:
+        if not setup.interface.boundary_condition_type(condition.type).kind.is_essential:
+            continue
+        given = {
+            a for a in axes if any(str(p).endswith(f"_{a}") for p in condition.parameters.names)
+        }
+        if component is None or not given or axes[component] in given:
+            held.update(condition.boundaries)
+    return np.array([name in held for name in names], dtype=bool)
 
 
 def _weighted(context: FenicsxContext, integrand: Any, name: Identifier) -> Any:
