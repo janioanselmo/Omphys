@@ -220,14 +220,17 @@ def _lacking(index: SchemaIndex, data: Any, item: Finding) -> tuple[KeyPath, ...
 
 
 def _blanks(index: SchemaIndex, data: Any, path: KeyPath = ()) -> Iterator[KeyPath]:
-    """Yield the required keys with no value, in every block that the model has."""
+    """Yield the required keys with no value, in every block that the model has.
+
+    Not the sections that the model lacks: the check always says them itself.
+    """
     here = _value(data, path)
     if isinstance(here, Mapping):
         raw = index.raw_at(data, path)[0]
         required = index.resolve(raw, here).get("required", ())
         if not required and index.variants(raw):
             required = ("type",)
-        blank = [key for key in required if _empty(here.get(key))]
+        blank = [key for key in required if path and here.get(key) in (None, "", [], {})]
         yield from ((*path, key) for key in blank)
         inside: Iterable[Any] = (key for key in here if key not in blank)
     elif isinstance(here, Sequence) and not isinstance(here, str):
