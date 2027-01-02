@@ -19,6 +19,7 @@ from omphys.application.dto.quantities import quantity as quantity
 from omphys.application.dto.schema import (
     AdaptiveDoc,
     BoundaryConditionDoc,
+    BoundaryIntegralDoc,
     BucklingDoc,
     CoSimulationInterfaceDoc,
     CouplingDoc,
@@ -158,6 +159,7 @@ from omphys.domain.physics import (
     vector_components,
 )
 from omphys.domain.results import (
+    BoundaryIntegral,
     IntegralOperation,
     LineProbe,
     OutputFormat,
@@ -710,8 +712,17 @@ class _Converter:
         integrals = [
             self.region_integral(name, i) for name, i in doc.output.region_integrals.items()
         ]
+        faces = [
+            self.boundary_integral(name, i) for name, i in doc.output.boundary_integrals.items()
+        ]
         if output is not None:
-            output = replace(output, region_integrals=tuple(i for i in integrals if i is not None))
+            output = self.attempt(
+                ("output",),
+                _with_integrals,
+                output,
+                tuple(i for i in integrals if i is not None),
+                tuple(i for i in faces if i is not None),
+            )
         if self.problems:
             return None
         assert name is not None and geometry is not None and mesh is not None
@@ -1479,6 +1490,16 @@ class _Converter:
             return None
         return self.attempt(where, _region_integral, name, doc)
 
+    def boundary_integral(self, name: str, doc: BoundaryIntegralDoc) -> BoundaryIntegral | None:
+        """Convert a boundary integral (ADR 0093), reporting a bad expression at its key."""
+        where: Location = ("output", "boundary_integrals", name)
+        try:
+            Expression.parse(doc.expression)
+        except ExpressionError as error:
+            self.problems.append(Problem.of(error, (*where, "expression")))
+            return None
+        return self.attempt(where, _boundary_integral, name, doc)
+
     def state_variable(self, name: str, doc: StateVariableDoc) -> StateVariableSpec | None:
         """Convert a state variable (ADR 0042, 0068), reporting a bad expression or value there."""
         where: Location = ("state_variables", name)
@@ -1691,6 +1712,27 @@ def _region_integral(name: str, doc: RegionIntegralDoc) -> RegionIntegral:
         IntegralOperation(doc.operation),
         doc.points_degree,
     )
+
+
+def _boundary_integral(name: str, doc: BoundaryIntegralDoc) -> BoundaryIntegral:
+    """Build a boundary integral (ADR 0093); the model checks its expression and references."""
+    return BoundaryIntegral(
+        Identifier(name),
+        Expression.parse(doc.expression),
+        tuple(Identifier(b) for b in doc.boundaries),
+        None if doc.side is None else Identifier(doc.side),
+        None if doc.physics is None else Identifier(doc.physics),
+        IntegralOperation(doc.operation),
+        doc.points_degree,
+    )
+
+
+def _with_integrals(
+    output: OutputSettings,
+    regions: tuple[RegionIntegral, ...],
+    boundaries: tuple[BoundaryIntegral, ...],
+) -> OutputSettings:
+    return replace(output, region_integrals=regions, boundary_integrals=boundaries)
 
 
 def _output(doc: OutputDoc) -> OutputSettings:

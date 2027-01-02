@@ -478,7 +478,7 @@ def manifest_numbers(manifest: Mapping[str, Any]) -> Numbers:
     for entry in manifest.get("boundary_quantities", ()):
         sides = [f"{entry['from']} to {entry['to']}"] if "from" in entry else []
         what = f"boundary.{_head(entry, entry['name'])}"
-        _put(numbers, what, [entry["boundary"], *sides], entry["value"], entry["unit"])
+        _put(numbers, what, [entry["boundary"] or "all", *sides], entry["value"], entry["unit"])
     for entry in manifest.get("region_quantities", ()):
         what = f"region.{_head(entry, entry['name'])}"
         _put(numbers, what, [entry.get("region") or "all"], entry["value"], entry["unit"])

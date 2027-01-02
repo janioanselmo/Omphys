@@ -349,7 +349,7 @@ error) and no attribute access.
 | `sqrt(a)` | halves the exponents of the dimension: `sqrt(1[m^2])` is in m |
 | `exp`, `log`, `sin`, `cos`, `tan`, `tanh` | dimensionless argument and result (`log` is the natural logarithm) |
 | `atan2(y, x)` | two values of the same dimension; dimensionless result (radians) |
-| `diff(u, x)` | partial derivative of the solved field `u` along a coordinate of the space, in [u]/m; only in the coefficients of a [`pde` physics](pde.md), of its own field or of another physics' field (ADR 0026), and in `output.region_integrals` |
+| `diff(u, x)` | partial derivative of the solved field `u` along a coordinate of the space, in [u]/m; only in the coefficients of a [`pde` physics](pde.md), of its own field or of another physics' field (ADR 0026), and in `output.region_integrals` and `output.boundary_integrals` |
 | `grad(a)`, `dot(a, b)`, `inner(a, b)` | the gradient (a vector, dimension of `a` per metre) and the products of two vectors (`inner` also of two scalars); where `diff` is allowed and in the [weak form of a `pde` physics](pde.md#the-weak-form) (ADR 0026, ADR 0041); the whole expression must be a scalar |
 | `norm(a)` | the Euclidean norm of a vector, `norm(grad(V))` = \|∇V\|, or the absolute value of a scalar; dimension of `a` (ADR 0041). Its derivative is infinite where the vector vanishes: a coefficient solved by Newton's method should use `sqrt(inner(grad(u), grad(u)) + e^2)` |
 | `test(u)` | the test function of `u` (dimension of `u`); only in the weak form of a `pde` physics, which must be linear in it (ADR 0026) |

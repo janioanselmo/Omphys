@@ -61,7 +61,7 @@ CO_SIMULATION = "co_simulation"
 BLOCKS = (OUTPUT, VERIFICATION, CO_SIMULATION)
 """The optional sections of fixed keys, whose parts are added by :func:`add_part`."""
 
-INTEGRALS: KeyPath = (OUTPUT, *BLOCK_GROUPS[OUTPUT])
+INTEGRALS: tuple[KeyPath, ...] = tuple((OUTPUT, key) for key in BLOCK_GROUPS[OUTPUT])
 INTERFACES: KeyPath = (CO_SIMULATION, *BLOCK_GROUPS[CO_SIMULATION])
 
 SHARED_STEP = "transient"
@@ -72,7 +72,7 @@ MOST_BINDINGS = 200
 
 RENAMED = (
     *(MATERIALS, PHYSICS, STUDIES, ("couplings",), ("constraints",), ("events",)),
-    *(INTEGRALS, INTERFACES, (views.VIEWS,)),
+    *(*INTEGRALS, INTERFACES, (views.VIEWS,)),
     *((section,) for section in READ_BY_NAME),
 )
 """The sections whose entries can have another name: nothing in a model names a coupling, a
@@ -1181,7 +1181,7 @@ def can_remove(path: KeyPath) -> bool:
     if len(path) == 2:
         return path[0] in NAMED
     if len(path) == 3:
-        return path[:-1] in (INTEGRALS, INTERFACES)
+        return path[:-1] in (*INTEGRALS, INTERFACES)
     return len(path) == 4 and path[2] in _LISTS.get(str(path[0]), ())
 
 

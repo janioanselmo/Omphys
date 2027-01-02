@@ -96,5 +96,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0089-level-of-a-region-in-far-weaker-surroundings
 0090-properties-below-their-least-value
 0092-totals-on-a-boundary
+0093-averages-on-a-boundary
 template
 ```

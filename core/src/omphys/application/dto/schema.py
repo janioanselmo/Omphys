@@ -927,6 +927,25 @@ class RegionIntegralDoc(_Strict):
     points_degree: int | None = Field(default=None, ge=0, json_schema_extra=ADVANCED)
 
 
+class BoundaryIntegralDoc(_Strict):
+    """An expression integrated over boundaries at every output instant (ADR 0093).
+
+    ``expression`` is as in a region integral; ``operation`` is ``integral`` (default),
+    ``mean``, ``max`` or ``min``; for the last two, ``points_degree`` is the degree of the
+    Lagrange points of each face of the mesh where the expression is evaluated (default: the
+    degree of the physics' field). On an interface between two regions of the physics,
+    ``side`` is the region whose side is taken. ``physics`` may be left out when the
+    expression reads the fields of one physics only.
+    """
+
+    expression: str
+    boundaries: NameList = Field(min_length=1, json_schema_extra=picks("boundaries", "interfaces"))
+    side: str | None = Field(default=None, json_schema_extra=picks("regions"))
+    physics: str | None = Field(default=None, json_schema_extra=picks("physics"))
+    operation: Literal["integral", "mean", "max", "min"] = "integral"
+    points_degree: int | None = Field(default=None, ge=0, json_schema_extra=ADVANCED)
+
+
 class OutputDoc(_Strict):
     """Field output: the file ``formats`` the solved fields are written in.
 
@@ -940,7 +959,8 @@ class OutputDoc(_Strict):
     each region go to the run manifest, or ``all`` for every one (ADR 0040);
     those of solved fields at every instant written, to ``<stem>_regions.csv``
     (ADR 0041). ``region_integrals`` maps names to expressions integrated over
-    regions at the same instants (ADR 0041). ``boundary_series: true`` also gives the
+    regions at the same instants (ADR 0041), and ``boundary_integrals`` to those over
+    boundaries (ADR 0093). ``boundary_series: true`` also gives the
     boundary quantities (flows, forces) of transient steps at every instant written, in
     ``<stem>_boundaries.csv`` and the run manifest.
     """
@@ -951,6 +971,7 @@ class OutputDoc(_Strict):
     acceleration: bool = False
     region_aggregates: Literal["all"] | list[str] = Field(default_factory=list)
     region_integrals: dict[str, RegionIntegralDoc] = Field(default_factory=dict)
+    boundary_integrals: dict[str, BoundaryIntegralDoc] = Field(default_factory=dict)
     boundary_series: bool = False
 
 

@@ -244,8 +244,8 @@ class _Checker:
         if name in VECTOR_FUNCTIONS:
             msg = (
                 f"{name} is not available here; gradients are available in the coefficients "
-                "and weak form of a pde physics and in output.region_integrals (ADR 0026, "
-                "ADR 0041)"
+                "and weak form of a pde physics and in output.region_integrals and "
+                "output.boundary_integrals (ADR 0026, ADR 0041)"
             )
             raise self.fail(msg, node)
         if not self.scope.tests:

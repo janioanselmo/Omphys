@@ -256,7 +256,8 @@ give, to regions, materials or a physics, are shown as you wrote them.
   `10 mm, 10 mm, 0 mm`.
 - **Output (results to write):** each key that the model does not have yet. *Boundary series* and
   *Acceleration* are turned on; *Formats* and *Region aggregates* start empty, to be filled in;
-  *Region integrals* adds one named expression, as many times as you need. With several physics,
+  *Region integrals* adds one named expression, as many times as you need, and *Boundary integrals* one on
+  faces (the mean temperature of a face, its largest value). With several physics,
   an integral names the selected one.
 - **Compare with an expected value** starts the block that `omphys verify` reads, with the manufactured solution to
   write. With several physics it names the selected one, or leaves it to choose. A model has one.

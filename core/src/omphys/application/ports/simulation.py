@@ -187,9 +187,10 @@ class BoundaryQuantity:
     physics : str
         Label of the physics setup.
     name : str
-        Quantity name, chosen by the physics (e.g. ``heat_flow``).
-    boundary : str
-        Name of the boundary.
+        Quantity name, chosen by the physics (e.g. ``heat_flow``) or, for an integral of
+        ``output.boundary_integrals`` (ADR 0093), by the user.
+    boundary : str or None
+        Name of the boundary; ``None`` for all those of a user's integral together.
     unit : str
         SI unit of ``value``. Per unit depth (e.g. W/m) on plane 2D models.
     value : float
@@ -209,7 +210,7 @@ class BoundaryQuantity:
     step: int
     physics: str
     name: str
-    boundary: str
+    boundary: str | None
     unit: str
     value: float
     time: float | None = None

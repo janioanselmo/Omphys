@@ -107,7 +107,7 @@ format or an unknown name is reported at `output.formats`.
 `formats: []` writes no field files at all (no XDMF, VTX or VTK), for long runs
 whose fields would fill the disk and whose results are read from samples: probes
 (`<stem>_probes.csv`), region series (`<stem>_regions.csv`), boundary series
-(`<stem>_boundaries.csv`), region integrals,
+(`<stem>_boundaries.csv`), region and boundary integrals,
 region aggregates, events and the rest of `manifest.json` are written as usual,
 at the same instants. An eigenvalue step then records no `file` for its modes.
 
@@ -190,6 +190,46 @@ output:
 `time [s],quantity,region,unit,value` (an empty region is the total; values in
 SI). The values of the last instant go to `manifest.json` under
 `region_quantities`, with the physics, unit and time.
+
+`output.boundary_integrals` (ADR 0093) does the same on boundaries: the mean temperature of a face, its
+hottest point, the field at an electrode.
+
+```yaml
+output:
+  boundary_integrals:
+    mean_temperature: {expression: temperature, boundaries: cooled_face, operation: mean}
+    hottest: {expression: temperature, boundaries: [cooled_face, top], operation: max}
+    field_in_glass:
+      expression: "norm(grad(electric_potential))"
+      boundaries: joint        # an interface between two regions
+      side: glass
+      operation: max
+```
+
+- `expression`, `operation` and `physics` are as in a region integral.
+- `boundaries` (required) are outer boundaries and interfaces, reported one by one and together (`boundary: null`).
+- `operation: integral` (default) gives ∫f ds in the unit of f times m² (3D and axisymmetric, weighted by
+  2πr), m (plane 2D, per metre of depth) or 1 (1D, where a boundary is a point); `mean` gives ∫f ds / ∫ds. A
+  boundary on the axis of revolution has no area: a mean there is refused.
+- `max` and `min` are the largest and the smallest value **at points of each face of the mesh**, those of a
+  Lagrange element of degree `points_degree` on it: 0 is the middle of the face, 1 its vertices, 2 its vertices
+  and the middles of its edges. By default it is the degree of the physics' field, whose nodes on the boundary
+  those points then are. The true extreme may lie between them: refine the mesh, or raise `points_degree`.
+- `side` is the region whose cells give the values. It is required on an interface between two regions of the
+  physics, where a gradient has a value on each side (and a field that a contact breaks has two as well); nothing
+  is averaged over the two sides. On an outer boundary it keeps only the part that belongs to that region. An
+  interface with only one region in the physics needs no `side`.
+- A boundary that lies only partly on the regions of the physics is refused, as in a condition, unless `side` is
+  given.
+- Not evaluated yet for a physics solved on its own whose field jumps on a contact: the model is refused.
+- No name may be that of a region integral too.
+
+`<stem>_boundary_integrals.csv` has one row per instant, quantity and boundary:
+`time [s],quantity,boundary,unit,value` (an empty boundary is the total). The values of the last instant go to
+`manifest.json` under `boundary_quantities`.
+
+The flow through a boundary and the force on it are not integrals to write by hand: each physics reports them
+(`heat_flow`, `current`, `reaction_force_x`), and more exactly than the gradient integrated on the face.
 
 `output.boundary_series: true` gives the boundary quantities of transient steps
 (flows, reaction forces, interface quantities; otherwise only their value at the

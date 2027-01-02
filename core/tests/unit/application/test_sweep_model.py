@@ -765,7 +765,16 @@ def test_scalar_results_names() -> None:
                 "boundary": "top",
                 "unit": "W",
                 "value": 5.0,
-            }
+            },
+            {
+                "study": "s",
+                "step": 2,
+                "physics": "heat",
+                "name": "level",
+                "boundary": None,
+                "unit": "K",
+                "value": 310.0,
+            },
         ],
         "modes": [
             {
@@ -787,6 +796,7 @@ def test_scalar_results_names() -> None:
         "probe.across.heat.temperature.min@s.2": (300.0, "K"),
         "probe.across.heat.temperature.max@s.2": (400.0, "K"),
         "boundary.heat.heat_flow.top@s.2": (5.0, "W"),
+        "total.heat.level@s.2": (310.0, "K"),
         "mode.solid.1.frequency": (40.8, "Hz"),
         "mode.solid.1.effective_mass_x": (0.0, "kg/m"),
         "mode.solid.1.effective_mass_y": (9.5, "kg/m"),
