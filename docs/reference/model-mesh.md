@@ -310,8 +310,9 @@ given: allow about 2 more than on straight cells. A geometry without curves gain
   cells), a curved cell may fold over itself. Omphys has Gmsh repair such cells
   (`geometry.repaired_cells` in `manifest.json`) and, if some remain, stops with
   their place: use smaller cells there.
-- Probes find the cell from its curved shape. A probe exactly on a curved
-  boundary may still fall just outside the mesh; put it slightly inside.
+- Probes find the cell from its curved shape. A probe on a curved boundary may
+  fall just outside the mesh: the nearest cell takes it, up to 1 µm or 5 % of
+  the cell's height away, whichever is less. Farther than that it is an error.
 - The files hold second-order cells (`Triangle_6`, `Tetrahedron_10`): XDMF and VTK
   then keep a P2 field without loss, and only higher degrees need the `.bp` folder.
 - The preview is drawn with straight cells in both cases.

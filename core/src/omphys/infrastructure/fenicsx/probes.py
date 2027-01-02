@@ -7,8 +7,8 @@ the lowest rank that owns a cell containing it (a point on the boundary
 between two partitions is counted once). A point that no process finds in a
 cell may be up to :data:`NEAR` outside the mesh, and the nearest cell takes it.
 The values are gathered on every process, and only rank 0 writes the file. On
-second-order (curved) cells the point is mapped back to the reference cell
-instead (:func:`_curved_cells`), without that second search.
+second-order (curved) cells both searches map the point back to the reference
+cell instead (:func:`_curved_cells`, :func:`_nearest_curved_cells`).
 
 The CSV file of a field (``<stem>_probes.csv``, next to its XDMF file) has
 one row per probe point and instant written, in a long format::
@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import csv
 import math
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
@@ -148,8 +149,9 @@ class ProbePoints:
         cells = (_curved_cells if curved else _straight_cells)(mesh, coordinates)
         owner = self._owners(cells >= 0)
         missing = np.flatnonzero(owner == self.comm.size)  # the same on every process
-        if len(missing) and not curved:  # only now: a cell that holds the point always wins
-            near, distance = _nearest_cells(mesh, coordinates[missing])
+        if len(missing):  # only now: a cell that holds the point always wins
+            search = _nearest_curved_cells if curved else _nearest_cells
+            near, distance = search(mesh, coordinates[missing])
             least = np.empty_like(distance)
             self.comm.Allreduce(distance, least, op=MPI.MIN)
             cells[missing] = near
@@ -266,16 +268,21 @@ def _nearest_cells(mesh: Any, coordinates: Any) -> tuple[Any, Any]:
     inner /= inner.sum(axis=1, keepdims=True)
     apart = np.einsum("ni,nij->nj", inner, nodes) - coordinates[rows][:, : nodes.shape[2]]
     gaps = np.linalg.norm(apart, axis=1)
-    # the gradients of the barycentric coordinates are the inverses of the heights
-    steepest = np.maximum(
-        np.linalg.norm(inverse, axis=2).max(axis=1), np.linalg.norm(inverse.sum(axis=1), axis=1)
-    )
-    close = np.flatnonzero(gaps <= np.minimum(NEAR, NEAR_FRACTION / steepest))
+    close = np.flatnonzero(gaps <= np.minimum(NEAR, NEAR_FRACTION * _least_heights(inverse)))
     close = close[np.lexsort((gaps[close], rows[close]))]
     first, where = np.unique(rows[close], return_index=True)
     found[first] = cells[close[where]]
     distance[first] = gaps[close[where]]
     return found, distance
+
+
+def _least_heights(inverse: Any) -> Any:
+    """Return the smallest height of each simplex (m), from its gradients (:func:`_candidates`)."""
+    import numpy as np
+
+    # the gradients of the barycentric coordinates are the inverses of the heights
+    last = np.linalg.norm(inverse.sum(axis=1), axis=1)
+    return 1.0 / np.maximum(np.linalg.norm(inverse, axis=2).max(axis=1), last)
 
 
 def _candidates(mesh: Any, coordinates: Any, padding: float) -> tuple[Any, Any, Any, Any, Any]:
@@ -316,33 +323,82 @@ def _curved_cells(mesh: Any, coordinates: Any) -> Any:
     dolfinx's test for a point in a cell takes the cell as the simplex of its
     vertices, which misses the points between a chord and its arc and gives
     those next to a curved interface to the wrong side. Here each candidate
-    maps the point back to the reference simplex. The candidates come from the
-    bounding boxes of the nodes, padded: an edge may pass the box of its three
-    nodes, by less than the distance of the middle node from the chord, and the
-    inside of a cell by less than 3/2 of the largest of them.
+    maps the point back to the reference simplex.
+    """
+    import numpy as np
+
+    found = np.full(len(coordinates), -1, dtype=np.int32)
+    best = np.full(len(coordinates), REFERENCE_TOLERANCE, dtype=np.float64)
+    for row, cell, reference in _curved_candidates(mesh, coordinates, 0.0):
+        outside = max(-float(reference.min()), float(reference.sum()) - 1.0)
+        if outside < best[row]:
+            best[row], found[row] = outside, cell
+    return found
+
+
+def _nearest_curved_cells(mesh: Any, coordinates: Any) -> tuple[Any, Any]:
+    """:func:`_nearest_cells` on a mesh of second-order simplices.
+
+    The distance is to the curved cell, and the smallest height is that of the simplex of its
+    vertices.
+    """
+    import numpy as np
+
+    found = np.full(len(coordinates), -1, dtype=np.int32)
+    distance = np.full(len(coordinates), np.inf, dtype=np.float64)
+    tdim = mesh.topology.dim
+    nodes = _owned_nodes(mesh)[:, :, :tdim]
+    if not len(nodes):
+        return found, distance
+    edges = np.swapaxes(nodes[:, 1 : tdim + 1] - nodes[:, :1], 1, 2)
+    near = np.zeros(len(nodes), dtype=np.float64)  # none for vertices on one line or plane
+    solid = np.linalg.det(edges) != 0.0
+    near[solid] = np.minimum(NEAR, NEAR_FRACTION * _least_heights(np.linalg.inv(edges[solid])))
+    cmap = mesh.geometry.cmaps[0]
+    for row, cell, reference in _curved_candidates(mesh, coordinates, float(near.max())):
+        weights = np.maximum(np.append(1.0 - reference.sum(), reference), 0.0)
+        inner = weights[1:] / weights.sum()
+        beside = cmap.push_forward(inner[None, :], nodes[cell].copy())[0]
+        gap = float(np.linalg.norm(beside - coordinates[row, :tdim]))
+        if gap <= near[cell] and gap < distance[row]:
+            distance[row], found[row] = gap, cell
+    return found, distance
+
+
+def _owned_nodes(mesh: Any) -> Any:
+    """Return the coordinates of the nodes of each owned cell, in m."""
+    owned = mesh.topology.index_map(mesh.topology.dim).size_local
+    return mesh.geometry.x[mesh.geometry.dofmaps[0][:owned]]
+
+
+def _curved_candidates(
+    mesh: Any, coordinates: Any, padding: float
+) -> Iterator[tuple[int, int, Any]]:
+    """Yield the row of a point, an owned cell near it and the point's reference coordinates.
+
+    The candidates come from the bounding boxes of the nodes, ``padding`` m larger and
+    padded: an edge may pass the box of its three nodes, by less than the
+    distance of the middle node from the chord, and the inside of a cell by less
+    than 3/2 of the largest of them.
     """
     import numpy as np
     from dolfinx import geometry
 
-    topology = mesh.topology
-    tdim = topology.dim
-    owned = topology.index_map(tdim).size_local
-    cells = np.full(len(coordinates), -1, dtype=np.int32)
-    if not owned:
-        return cells
+    tdim = mesh.topology.dim
+    nodes = _owned_nodes(mesh)
+    if not len(nodes):
+        return
     cmap = mesh.geometry.cmaps[0]
-    nodes = mesh.geometry.x[mesh.geometry.dofmaps[0][:owned]]
     bulge = 0.0
     for edge, (first, second) in enumerate(_EDGES[tdim]):
         middle = nodes[:, tdim + 1 + edge]
         chord = 0.5 * (nodes[:, first] + nodes[:, second])
         bulge = max(bulge, float(np.linalg.norm(middle - chord, axis=1).max()))
     tree = geometry.bb_tree(
-        mesh, tdim, padding=1.5 * bulge, entities=np.arange(owned, dtype=np.int32)
+        mesh, tdim, padding=1.5 * bulge + padding, entities=np.arange(len(nodes), dtype=np.int32)
     )
     candidates = geometry.compute_collisions_points(tree, coordinates)
     for row, point in enumerate(coordinates):
-        best = REFERENCE_TOLERANCE
         for cell in candidates.links(row):
             try:
                 reference = cmap.pull_back(
@@ -350,10 +406,7 @@ def _curved_cells(mesh: Any, coordinates: Any) -> Any:
                 )[0]
             except RuntimeError:  # Newton's method finds no such point: far from the cell
                 continue
-            outside = max(-float(reference.min()), float(reference.sum()) - 1.0)
-            if outside < best:
-                best, cells[row] = outside, cell
-    return cells
+            yield row, int(cell), reference
 
 
 class ProbeOutput:
