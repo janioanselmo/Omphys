@@ -280,4 +280,5 @@ def test_the_flows_declared_are_those_reported(
         report = run(path, folder / f"out_{number}")
         assert report.ok, report.problems
     assert flows == {str(name) for name in DECLARED[kind].boundary_flows}
-    assert integrals == {str(name) for name in DECLARED[kind].boundary_integrals}
+    others = getattr(DECLARED[kind], "boundary_integrals", ())  # a configurable one has none
+    assert integrals == {str(name) for name in others}
