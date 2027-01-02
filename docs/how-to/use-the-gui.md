@@ -1039,7 +1039,7 @@ background; the log says *Forms ready.*). Until then the node's YAML is shown.
 | Field | Widget |
 | --- | --- |
 | a value with a unit | the number and a unit box; changing the unit converts the number (25 °C → 298.15 K) |
-| a value that may vary in space, time or a field | also *expression* (`20[degC] + 5[K/min]*t`) or *YAML* (a table) |
+| a value that may vary in space, time or a field | also *expression* (`20[degC] + 5[K/min]*t`) or *table* ([below](#a-table-of-values)) |
 | an axis or a normal of a shape | a list of the axes, where a vector can be typed (`1, 1, 0`) |
 | a transformation of a shape | a group with a box to turn it on and off |
 | names of regions, boundaries, interfaces, physics | typed with commas, or ticked in the *…* menu from those the geometry declares (for a FreeCAD document, from its labels), or [all of them, or those left](#the-geometry-and-the-3d-view) |
@@ -1060,6 +1060,29 @@ A text that cannot be read, whatever it has, stays in the YAML tab as it is: *Pr
 is wrong, with the line and the column, and the forms come back when it is corrected. The forms
 cannot keep a comment written after a key whose value is on the next line (`name: # note`, then the
 value, then an empty line): move it to the line above the key. The file itself is valid.
+
+### A table of values
+
+Choose *table* in the box before the value: for a property of a material, against a field that the model solves, such
+as the temperature; for a value of the physics, against what it may vary in. Each column has one unit, in the box
+over it, and another unit converts its numbers.
+
+- **Type** the points in the rows; the empty row at the end adds one, and a row with both cells empty goes away.
+- ***Paste*** (or Ctrl+V in the table) takes two columns copied from a spreadsheet, in the place of the rows that are
+  there.
+- ***Read file...*** takes two columns of a CSV or text file, separated by commas, semicolons, tabs or spaces.
+
+A line of names over the numbers may say the units in brackets, `T (°C)` and `k (W/(m*K))`, or a second line may have
+them alone; the boxes then follow it. Where nothing says them, the numbers are taken in the units of the boxes, and a
+line under the table says so: choose others and paste again if they are not those. Decimals have a comma or a point,
+the same in all the numbers.
+
+What cannot be read for certain is not taken, and the message says in which line: a text, a missing value, a unit of
+another quantity, points that do not increase, more than two columns, thousands that are separated, or `1,500` where
+nothing tells 1.5 from 1500. The rows that were there stay. A table that is not whole yet is not written in the model.
+
+The form keeps the `interpolation`, the `extrapolation` and the `reference` of the file; to change them, choose *YAML*.
+A table with different units in one column is shown there too.
 
 ## Install and start
 

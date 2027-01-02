@@ -403,7 +403,8 @@ heat_flux:
   its physics is solved: the span of each transient step, and the time of each
   stationary step (the end of the previous step, or 0 s).
 
-Reading tables from a CSV file comes later.
+The model file has the points themselves, not the name of a file. The window takes them from two columns of a
+spreadsheet or of a CSV file ([how](../how-to/use-the-gui.md#a-table-of-values)).
 
 ### What each parameter accepts
 

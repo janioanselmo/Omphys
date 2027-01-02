@@ -79,6 +79,7 @@ from omphys_gui.model.forms import (
     REMOVE,
     SWEEP_PATH,
     DocumentEdit,
+    FieldSpec,
     apply_edit,
     form_at,
     known_names,
@@ -146,6 +147,7 @@ from omphys_gui.model.validation import (
     node_marks,
     with_preview,
 )
+from omphys_gui.model.value_table import Variable, variables
 from omphys_gui.qt import language, old_versions
 from omphys_gui.qt.assistant import AssistantPage
 from omphys_gui.qt.builder import PATH_ROLE, GeometryRows, ModelTree, is_part, path_of
@@ -1420,6 +1422,7 @@ class MainWindow(QMainWindow):
                 lambda path: self._document.value(path),
                 self._names_to_pick,
                 together=self._names_together,
+                variables=self._variables_of,
             )
             if head is not None:
                 form.put_head(head)
@@ -1545,6 +1548,12 @@ class MainWindow(QMainWindow):
         preview = self.view.preview
         beside = preview.regions_beside("boundaries") if preview is not None else None
         return together(self._document.data, path, kind, beside)
+
+    def _variables_of(self, spec: FieldSpec) -> tuple[Variable, ...]:
+        """Return what the value of a field may be tabulated against."""
+        if self._index is None:
+            return ()
+        return variables(self._index, self._document.data, spec.path, spec.varies_in)
 
     def _interface_pairs(self) -> dict[str, tuple[str, ...]]:
         """Return the two regions of each interface of the model."""

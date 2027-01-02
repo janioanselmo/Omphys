@@ -53,6 +53,7 @@ from omphys_gui.model.units import (
     starting_unit,
 )
 from omphys_gui.model.validation import Finding, Severity, field_findings, worst
+from omphys_gui.model.value_table import Variable
 from omphys_gui.qt.materials import MaterialHead
 from omphys_gui.qt.numbers import tell
 from omphys_gui.qt.panels import (
@@ -64,12 +65,16 @@ from omphys_gui.qt.panels import (
     with_file_name,
 )
 from omphys_gui.qt.plot import soft_colour
+from omphys_gui.qt.value_table import ValuesTable
 
 NamesProvider = Callable[[str], tuple[str, ...]]
 """Give the names a ``NAMES`` field may pick (``regions``, ``boundaries``...)."""
 
 TogetherProvider = Callable[[KeyPath, str], Together]
 """Give the names that the field at a key path may take at once, of a kind."""
+
+VariablesProvider = Callable[[FieldSpec], tuple[Variable, ...]]
+"""Give what the value of a field may be tabulated against; nothing where it may not."""
 
 PROBLEM_MARK = "✖ "
 
@@ -486,15 +491,26 @@ class NamesEditor(FieldEditor):
 class QuantityEditor(FieldEditor):
     """A value with a unit; or an expression, a table, where the quantity may vary (ADR 0015)."""
 
-    VALUE, EXPRESSION, YAML_TEXT = "value", "expression", "yaml"
+    VALUE, EXPRESSION, TABLE, YAML_TEXT = "value", "expression", "table", "yaml"
 
-    def __init__(self, spec: FieldSpec, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        spec: FieldSpec,
+        parent: QWidget | None = None,
+        *,
+        variables: Sequence[Variable] = (),
+    ) -> None:
         super().__init__(spec, parent)
         self.mode = CompactBox(self, 5)
         self.mode.setAccessibleName(self.tr("{0}: form").format(spec.title))
         self.mode.addItem(self.tr("value"), self.VALUE)
         if spec.varies_in and not spec.tables_only:
             self.mode.addItem(self.tr("expression"), self.EXPRESSION)
+        self.table = ValuesTable(spec, variables, self) if variables and not spec.plain else None
+        """The rows of a table, where the quantity can be one."""
+        if self.table is not None:
+            self.mode.addItem(self.tr("table"), self.TABLE)
+            self.table.committed.connect(self._commit)
         self.mode.addItem(self.tr("YAML"), self.YAML_TEXT)
         self.mode.activated.connect(self._mode_changed)
         self.mode.setHidden(spec.plain)
@@ -546,10 +562,19 @@ class QuantityEditor(FieldEditor):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(row)
         layout.addWidget(self.yaml)
+        if self.table is not None:
+            layout.addWidget(self.table)
         self._show_mode(self.VALUE)
 
     def set_value(self, value: Any) -> None:  # noqa: D102
+        same = value == self._value
         super().set_value(value)
+        if self.table is not None:
+            if self.current_mode() == self.TABLE and self.table.pending and same:
+                return  # a table that is being written is not one of the model yet
+            if self.table.set_value(value):
+                self._show_mode(self.TABLE)
+                return
         self.unit.blockSignals(True)
         expressions = self.mode.findData(self.EXPRESSION) >= 0
         if isinstance(value, Mapping) and set(value) == {"expression"} and expressions:
@@ -574,7 +599,7 @@ class QuantityEditor(FieldEditor):
         self.unit.blockSignals(False)
 
     def current_mode(self) -> str:
-        """``value``, ``expression`` or ``yaml``."""
+        """``value``, ``expression``, ``table`` or ``yaml``."""
         return str(self.mode.currentData())
 
     def _show_mode(self, mode: str) -> None:
@@ -584,6 +609,9 @@ class QuantityEditor(FieldEditor):
         self.expression.setVisible(mode == self.EXPRESSION)
         self.yaml.setVisible(mode == self.YAML_TEXT)
         parts = {self.EXPRESSION: self.expression, self.YAML_TEXT: self.yaml.text}
+        if self.table is not None:
+            self.table.setVisible(mode == self.TABLE)
+            parts[self.TABLE] = self.table.table
         self.set_main(parts.get(mode, self.number))
 
     def _show_unit(self) -> None:
@@ -625,7 +653,14 @@ class QuantityEditor(FieldEditor):
             self.number.setPalette(softer)
 
     def _mode_changed(self, _index: int) -> None:
-        self._show_mode(self.current_mode())
+        mode = self.current_mode()
+        if self.table is not None and mode == self.TABLE:
+            self.table.forget()
+            if not self.table.set_value(self._value):
+                self.table.start(self._value, self.unit.unit())
+        elif mode == self.YAML_TEXT:
+            self.yaml.set_value(self._value)
+        self._show_mode(mode)
 
     def _unit_changed(self, _text: str) -> None:
         """Convert the number to the unit, from the last one that both had meaning in.
@@ -665,6 +700,8 @@ class QuantityEditor(FieldEditor):
 
     def _write(self) -> None:
         mode = self.current_mode()
+        if mode == self.TABLE:
+            return  # it writes by itself
         if mode == self.EXPRESSION:
             text = self.expression.text().strip()
             self._commit({"expression": text} if text else REMOVE)
@@ -807,6 +844,8 @@ class FormWidget(QWidget):
         Gives the names a ``NAMES`` field may pick.
     together : TogetherProvider, optional
         Gives those that such a field may take at once.
+    variables : VariablesProvider, optional
+        Gives what the value of a field may be tabulated against.
 
     Signals
     -------
@@ -824,8 +863,10 @@ class FormWidget(QWidget):
         parent: QWidget | None = None,
         *,
         together: TogetherProvider | None = None,
+        variables: VariablesProvider | None = None,
     ) -> None:
         super().__init__(parent)
+        self._variables = variables
         self.spec = spec
         self.editors: dict[KeyPath, FieldEditor] = {}
         self.switches: dict[KeyPath, QGroupBox] = {}
@@ -1050,7 +1091,8 @@ class FormWidget(QWidget):
         if spec.kind is FieldKind.NAMES:
             return NamesEditor(spec, self._names, self, together=self._together)
         if spec.kind is FieldKind.QUANTITY:
-            return QuantityEditor(spec, self)
+            against = self._variables(spec) if self._variables is not None else ()
+            return QuantityEditor(spec, self, variables=against)
         if spec.kind is FieldKind.SWEEP:
             from omphys_gui.qt.sweep_form import SweepEditor  # built on this module's editors
 
