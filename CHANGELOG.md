@@ -134,14 +134,14 @@ All notable changes to this project are documented here. The format follows
   sources alone act on a connected part of the domain, a piece left loose by a gap included. It has no single solution, and
   the run used to end with a meaningless value such as 1e14 K. The message names the region and what to give (ADR 0086).
 - **Behaviour change: linear buckling under a `pressure`** (ADR 0081, #754). In a `buckling` step of `linear_elastic` the
-  pressure now turns with the surface, as that of a fluid, unless the model says otherwise. Versions 1.1.0 to 1.6.2 kept its
+  pressure now turns with the surface, as that of a fluid, unless the model says otherwise. Versions 1.1.0 to 1.6.3 kept its
   direction, which is on the unsafe side for a wall under a fluid: a long thin pipe pressed from outside got 4 E'I/R³ instead
   of 3 E'I/R³, a third too much load. The validation and the run note it. A pressure on a surface with a free edge, or one
   that varies, now stops the buckling step with advice. To get the earlier factors: `options: {pressure_direction: fixed}`;
   for a force on a free end, `traction`.
 - **Behaviour change: natural frequencies under a `pressure`** (ADR 0081). In an `eigenfrequency` step with
   `prestress: previous` of `linear_elastic` the pressure now turns with the surface too, as in a `buckling` step. Versions up
-  to 1.6.2 kept its direction: the first frequency of a long thin pipe pressed from outside reached zero at 4 E'I/R³ instead
+  to 1.6.3 kept its direction: the first frequency of a long thin pipe pressed from outside reached zero at 4 E'I/R³ instead
   of 3 E'I/R³. The validation and the run note it. A pressure on a surface with a free edge, or one that varies, now stops the
   step with advice. To get the earlier frequencies: `options: {pressure_direction: fixed}`. Nothing changes without a
   `pressure`, without `prestress: previous` or for a hyperelastic solid.
