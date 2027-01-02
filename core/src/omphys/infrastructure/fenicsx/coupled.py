@@ -66,7 +66,8 @@ start or, if larger, that of its linearisation at the zero field:
 (:func:`round_off_norms`), unless it is above :math:`\|R_i(0)\|` and the residual itself has no
 such round-off (:func:`_refuse_unsolved`). A field that nothing drives, such as a potential
 whose electrodes went back to zero, would be compared with itself, and its change never falls: its
-solution is zero, which it is given (:func:`_without_drive`). With an iterative linear solver
+solution is zero, which it is given (:meth:`_Member.rest_if_undriven`). With an iterative
+linear solver
 each member's Krylov solve stops by the true residual, the norm the loop
 measures (:func:`_member_options`). The zero-field residual carries the data of
 the problem (sources, Dirichlet values, the previous time level) in the residual's own
@@ -937,12 +938,20 @@ class _Member:
         """Check what only the final fields of the others can tell; nothing for one field."""
 
     def rest_if_undriven(self) -> bool:
-        """Set the field to zero if that is its solution (:func:`_without_drive`); say if so."""
+        """Set the field to zero if nothing drives it; say if so.
+
+        Zero is then its solution, whatever its present values are. Its residual at zero, with the
+        other fields as they are, is exactly zero: no source, no prescribed value, nothing of the
+        last instant nor of the other fields. And its equations are linear there, so there is no
+        other solution: their load (:func:`linearised_zero_norms`) is round-off of their terms.
+        However small, a field that something drives has a residual at zero, and is solved and
+        judged as any other.
+        """
+        if not self.residual_norm(linearised=True) <= self.round_off():
+            return False
         saved = self.u.x.array.copy()
-        load = self.residual_norm(linearised=True)
-        noise = self.round_off()
         self.rest()
-        if _without_drive(self.residual_norm(), load, noise):
+        if self.residual_norm() == 0.0:
             return True
         self.u.x.array[:] = saved
         return False
@@ -1548,7 +1557,7 @@ class _Block:
                 u.x.array[:] = values
 
     def _rest_undriven(self, zero: Sequence[float]) -> None:
-        """Set the fields that nothing drives to their solution, zero (:func:`_without_drive`).
+        """Set the fields that nothing drives to zero, as :meth:`_Member.rest_if_undriven`.
 
         The linear solver leaves in them the round-off of the whole system, which is that of the
         other fields, and no scale of their own equations allows it. ``zero`` holds the residuals
@@ -1563,10 +1572,12 @@ class _Block:
             return
         loads, noise = self.row_norms(linearised=True), self.round_off()
         for i in lacking:
+            if not loads[i] <= noise[i]:
+                continue
             member = self.members[i]
             saved = member.u.x.array.copy()
             member.rest()
-            if not _without_drive(self.row_norms()[i], loads[i], noise[i]):
+            if self.row_norms()[i] != 0.0:
                 member.u.x.array[:] = saved
 
     def balances(self, rtol: float) -> list[RowBalance]:
@@ -1795,18 +1806,6 @@ def _row_scales(zero: Sequence[float], current: Callable[[], Sequence[float]]) -
         value = now[i]
         scales[i] = value if math.isfinite(value) and value > 0 else 1.0
     return scales
-
-
-def _without_drive(at_zero: float, load: float, noise: float) -> bool:
-    """Whether the solution of a field's equations is zero, whatever its present values are.
-
-    Its residual ``at_zero``, with the other fields as they are, is exactly zero: no source, no
-    prescribed value, nothing of the last instant nor of the other fields. And its equations are
-    linear there: the ``load`` (:func:`linearised_zero_norms`) is round-off of their terms, the
-    ``noise``, so there is no other solution. However small, a field that something drives has a
-    residual at zero, and is solved and judged as any other.
-    """
-    return at_zero == 0.0 and load <= noise
 
 
 def _data_scales(
