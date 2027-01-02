@@ -98,5 +98,6 @@ is never edited away, it is *Superseded* by a new ADR.
 0091-schema-version-2
 0092-totals-on-a-boundary
 0093-averages-on-a-boundary
+0094-material-tables-at-one-temperature
 template
 ```

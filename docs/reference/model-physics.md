@@ -253,6 +253,12 @@ or `{"expression": "..."}` for an expression.
 See the [bioheat](../theory/bioheat.md) and [electromagnetic waves](../theory/electromagnetic-waves.md)
 theory pages.
 
+## Temperature of the materials
+
+`material_temperature` is the temperature at which a physics reads the material tables, in a model that does not
+calculate the temperature: 20 °C if it is left out. See
+[Tables in the temperature without a thermal physics](model-materials.md#tables-in-the-temperature-without-a-thermal-physics).
+
 ## Bodies
 
 A physics may report a result for a body as a whole, a named group of its regions

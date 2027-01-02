@@ -16,6 +16,30 @@ the model file and in the current folder, and last the library that comes with O
 a file with the same id in `materials/`, beside the model. The run's `manifest.json` says under
 `library_materials` which file each one came from, with its SHA-256.
 
+## Tables in the temperature without a thermal physics
+
+Many library materials have their properties tabulated in the temperature. With a physics that solves the
+temperature, such as `heat_transfer`, the tables follow it. Without one, each property that a physics reads has its
+value at **20 °C** (ADR 0094). To use another temperature, give the physics a `material_temperature`:
+
+```yaml
+materials:
+  beam: {regions: beam, library: metals/carbon_steel_aisi_1020}
+physics:
+  solid:
+    type: solid_mechanics
+    material_temperature: 300 degC   # Young's modulus 192 GPa, and not the 212 GPa of 20 degC
+```
+
+- `omphys validate` and `omphys run` say each value in a note, and `manifest.json` lists them under `held_properties`.
+- It is one value with its unit, not an expression. In a model that calculates the temperature it is refused.
+- Physics that read tables in the same region need the same temperature.
+- Up to 10 K out of a table, the value at its end is used, and the note says so. Farther, the model is refused, and the
+  message gives the range of the table. The thermal conductivity of the steel above, for example, starts at 100 °C.
+- A value read more than 10 K out of its `valid_for` gives a warning.
+- It does not hold for tables in other fields, nor for an `expression` that reads `temperature`: those need a physics
+  that solves the field.
+
 ## Material properties as expressions
 
 A material property may be given as an `expression` (ADR 0045) instead of a
@@ -278,7 +302,8 @@ of `thermal_expansion` used outside its `valid_for`. A material property used by
 solve the field (a conductivity or a Young's modulus, a table or a constant with `valid_for`, where another
 physics solves the temperature) gives it with `physics`, the one that uses the property, and `field`, the
 other's field, once per property: `extrapolated` if both ranges are left. A constant in a model that
-solves no temperature gives no warning, because the temperature is not known.
+solves no temperature gives no warning, because the temperature is not known, unless the physics gives its
+[`material_temperature`](#tables-in-the-temperature-without-a-thermal-physics).
 
 **When a property falls below its least value.** A constant or a table that is negative where the
 equations need a positive value, such as a conductivity, is an error of `omphys validate`. What an

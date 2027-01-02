@@ -30,6 +30,8 @@ from pydantic import (
 from pydantic.json_schema import JsonSchemaValue, SkipJsonSchema
 from pydantic_core import CoreSchema
 
+from omphys.domain.physics import MATERIAL_TEMPERATURE
+
 QuantityText = Annotated[str | int | float, Field(union_mode="left_to_right")]
 """A value with its unit (``"401 W/(m*K)"``); a bare number is dimensionless."""
 
@@ -587,6 +589,22 @@ class DampingDoc(_Strict):
     rayleigh: RayleighDoc
 
 
+MaterialTemperatureDoc = Annotated[
+    Any,
+    WithJsonSchema(
+        {
+            "anyOf": [{"type": "string"}, {"type": "null"}],
+            "x-omphys-kind": "quantity",
+            "x-omphys-unit": MATERIAL_TEMPERATURE.unit,
+            "x-omphys-dimension": "K",
+            "x-omphys-title": MATERIAL_TEMPERATURE.title,
+            "description": MATERIAL_TEMPERATURE.description,
+        }
+    ),
+]
+"""The ``material_temperature`` of a physics (ADR 0094), read and checked by the conversion."""
+
+
 class PhysicsDoc(_Strict):
     """A physics setup.
 
@@ -638,6 +656,7 @@ class PhysicsDoc(_Strict):
     bodies: dict[str, Annotated[NameList, Field(json_schema_extra=picks("regions"))]] = Field(
         default_factory=dict
     )
+    material_temperature: MaterialTemperatureDoc = Field(default=None, json_schema_extra=ADVANCED)
 
 
 # --------------------------------------------------------------------------- couplings

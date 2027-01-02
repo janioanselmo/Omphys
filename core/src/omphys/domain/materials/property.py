@@ -16,6 +16,14 @@ if TYPE_CHECKING:  # the expressions package imports this one (Extrapolation)
     from omphys.domain.materials.tensor import PropertyModel
 
 
+SINGLE_TEMPERATURE_SLACK = 10.0
+"""Slack, in K, around a value given at one temperature (``valid_for: [20 degC, 20 degC]``): such
+a value is used near it, so a warning at any other temperature would come in almost every run. A
+choice of use, not a bound on the error. A range with two different bounds has no such slack where
+the temperature is solved; a model that does not calculate it has the same slack at both ends of a
+table (ADR 0094)."""
+
+
 @dataclass(frozen=True, slots=True)
 class ValidityRange:
     """Range of a variable (e.g. temperature) in which a property value holds.

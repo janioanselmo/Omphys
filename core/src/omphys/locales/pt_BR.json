@@ -320,6 +320,8 @@
   "Table": "Tabela",
   "Target": "Alvo",
   "Target energy error": "Erro de energia desejado",
+  "Temperature at which the physics reads the material properties tabulated in the temperature, in a model where no physics calculates it: 20 degC if left out. Where one does, the tables follow it, and this value is refused.": "Temperatura em que a física lê as propriedades dos materiais dadas em tabelas de temperatura, num modelo em que nenhuma física a calcula: 20 degC se ficar vazia. Quando alguma a calcula, as tabelas a seguem, e este valor é recusado.",
+  "Temperature of the materials": "Temperatura dos materiais",
   "Tensor": "Tensor",
   "The equation of a physics configured by the model, e.g. a PDE in coefficient form for type pde (ADR 0026); the keys depend on the physics.": "A equação de uma física configurada pelo modelo, como uma EDP na forma de coeficientes no tipo pde; as chaves dependem da física.",
   "The first operand without the others.": "O primeiro operando sem os outros.",

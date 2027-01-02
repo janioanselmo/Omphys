@@ -34,6 +34,11 @@ from omphys.domain.expressions import (
     vector_use,
 )
 from omphys.domain.geometry import Geometry, MeshSpec, Space
+from omphys.domain.material_temperature import (
+    HeldProperty,
+    held_findings,
+    hold_materials,
+)
 from omphys.domain.materials import (
     PLANE_ORIENTATIONS,
     SPACE_ORIENTATIONS,
@@ -440,6 +445,11 @@ class SimulationModel:
     events: tuple[Event, ...] = ()
     constraints: tuple[PeriodicConstraint, ...] = ()
     co_simulation: CoSimulation | None = None
+    held_properties: tuple[HeldProperty, ...] = field(
+        init=False, default=(), compare=False, repr=False
+    )
+    """Properties tabulated in a temperature that the model does not calculate, each with its value
+    at the temperature of the materials (ADR 0094); :meth:`material_of` gives them."""
 
     def __post_init__(self) -> None:
         """Check that the parts fit together."""
@@ -458,12 +468,15 @@ class SimulationModel:
         declared = [s for s in self.state_variables if not s.origin]  # the rest is made again
         brought = [s for setup in self.physics for s in setup.source_states()]  # ADR 0061
         object.__setattr__(self, "state_variables", (*declared, *brought))
+        held, misread = hold_materials(self)  # ADR 0094
+        object.__setattr__(self, "held_properties", held)
         problems = [
             *self._check_labels(),
             *self._check_mesh(),
             *self._check_material_regions(),
             *self._check_physics_references(),
             *self._check_material_properties(),
+            *misread,
             *self._check_couplings(),
             *self._check_state_variables(),
             *self._check_events(),
@@ -543,6 +556,7 @@ class SimulationModel:
             "events": (),
             "constraints": (),
             "co_simulation": None,
+            "held_properties": (),
         }
         for key, value in values.items():
             object.__setattr__(model, key, value)
@@ -563,8 +577,9 @@ class SimulationModel:
         those of the rules that look at the whole model
         (:attr:`PhysicsInterface.model_rules` and :attr:`CouplingInterface.model_rules`),
         whose paths start at the root of the file, and what the time steps do not follow in the
-        data that change in time (:func:`~omphys.domain.time_data.time_findings`), and time
-        steps too short for their interval.
+        data that change in time (:func:`~omphys.domain.time_data.time_findings`), the values
+        read at one temperature (:func:`~omphys.domain.material_temperature.held_findings`) and
+        time steps too short for their interval.
         Errors make the model invalid (they are raised on construction); warnings and notes
         are for the validation report.
         """
@@ -573,6 +588,7 @@ class SimulationModel:
             + self._model_findings()
             + self._mesh_findings()
             + time_findings(self)
+            + held_findings(self)
             + self._step_findings()
         )
 
@@ -732,11 +748,16 @@ class SimulationModel:
         return tuple(c for c in self.constraints if c.applies_to(label))
 
     def material_of(self, region: Identifier | str) -> Material | None:
-        """Return the material of a region, or ``None`` if it has none."""
+        """Return the material of a region, or ``None`` if it has none.
+
+        Its tables in a temperature that the model does not calculate are constants here
+        (:attr:`held_properties`, ADR 0094).
+        """
         wanted = Identifier(str(region))
         for assignment in self.materials:
             if wanted in assignment.regions:
-                return assignment.material
+                held = [h.resolved for h in self.held_properties if h.region == wanted]
+                return assignment.material.with_overrides(held) if held else assignment.material
         return None
 
     def physics_setup(self, label: Identifier | str) -> PhysicsSetup:
@@ -2627,18 +2648,24 @@ class SimulationModel:
         """
         if not need.via.startswith("material "):  # a coupling may name a physics that is not there
             return False
-        setup = self.physics_setup(need.physics)
+        return not self.may_read(self.physics_setup(need.physics), need.via.rpartition(": ")[2])
+
+    def may_read(self, setup: PhysicsSetup, name: Identifier | str) -> bool:
+        """Whether a step of the model may read a material property of a physics.
+
+        Only what the physics is sure not to read counts as not read
+        (:attr:`PhysicsInterface.may_read`); what the couplings read is not looked at.
+        """
         may_read = setup.interface.may_read
         if may_read is None:
-            return False
-        name = need.via.rpartition(": ")[2]
+            return True
         steps = [
             step
             for study in self.studies
             for step in study.steps
             if not step.physics or setup.label in step.physics
         ]
-        return bool(steps) and not any(may_read(setup, name, step) for step in steps)
+        return not steps or any(may_read(setup, str(name), step) for step in steps)
 
     def _check_field_needs(self) -> list[Located]:
         """Each field read from another physics is solved by exactly one (ADR 0018, rule 4)."""

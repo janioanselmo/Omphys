@@ -24,7 +24,12 @@ from typing import Any
 
 from omphys.application.ports.simulation import FieldSummary, SimulationError
 from omphys.domain.coupling import CouplingSetup
-from omphys.domain.materials import Property, TabulatedModel, scalar_parts
+from omphys.domain.materials import (
+    SINGLE_TEMPERATURE_SLACK,
+    Property,
+    TabulatedModel,
+    scalar_parts,
+)
 from omphys.domain.model import SimulationModel
 from omphys.domain.shared import Identifier
 from omphys.infrastructure.fenicsx.context import FenicsxContext
@@ -38,10 +43,6 @@ OUTSIDE_VALID_FOR = "outside_valid_for"
 RELATIVE_TOLERANCE = 1e-9
 """Slack on the bounds, relative to their size: round-off at a prescribed end value is no
 departure."""
-SINGLE_TEMPERATURE_SLACK = 10.0
-"""Slack, in K, around a value given at one temperature (``valid_for: [20 degC, 20 degC]``): such
-a value is used near it, so a warning at any other temperature would come in almost every run. A
-choice of use, not a bound on the error. A range with two different bounds has no such slack."""
 
 
 def _outside(low: float, high: float, lower: float, upper: float, unit: str = "") -> bool:

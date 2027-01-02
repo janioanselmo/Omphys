@@ -27,6 +27,7 @@ from omphys.application.ports.simulation import (
 from omphys.domain.cosimulation import IMPLICIT_EVENTS
 from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
+from omphys.domain.material_temperature import held_notes
 from omphys.domain.model import SimulationModel, SolvePlan
 from omphys.domain.physics import FieldRank, PhysicsSetup
 from omphys.domain.results import OutputFormat
@@ -437,6 +438,7 @@ class FenicsxSolverBackend:
         output_dir.mkdir(parents=True, exist_ok=True)
         files: list[Path] = []
         notes: list[str] = [finding.message for finding in time_findings(model)]
+        notes.extend(finding.message for finding in held_notes(model))  # ADR 0094
         subdomains = _Subdomains(model, mesh, points, notes)
         elements = ElementRecord()
         fields: list[FieldSummary] = []

@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from omphys_gui.model import language
+from omphys_gui.model import language, messages
 from omphys_gui.model.messages import Messages, in_language, log_line, of_run, read, translated
 from omphys_gui.model.validation import Finding, Severity, validate
 
@@ -320,3 +320,32 @@ def test_the_notes_in_the_output_of_a_run_are_told_and_its_other_lines_are_not()
         assert log_line("study s: 1 step") == "study s: 1 step"
     finally:
         language.use(language.ENGLISH)
+
+
+@pytest.mark.parametrize("code", ["pt_BR", "es"])
+def test_what_is_read_at_one_temperature_is_told_in_the_language(code: str) -> None:
+    """Every sentence of ADR 0094, whole: one left in English would leave the message so."""
+    steel = "material metals/carbon_steel_aisi_1020: "
+    why = (
+        "; no physics of the model calculates the temperature, and material_temperature of "
+        "physics solid sets another"
+    )
+    for said in (
+        f"{steel}youngs_modulus = 2.12e+11 Pa at 20 degC{why}",
+        f"{steel}thermal_conductivity = [1 W/(m*K), 2 W/(m*K)] at 20 degC{why}",
+        f"{steel}poissons_ratio = 0.294, the value of its table at 21.1 degC, used at 20 "
+        f"degC{why}",
+        f"{steel}youngs_modulus has a table from 20 degC to 600 degC, and physics solid reads it "
+        "at 700 degC; give the physics a material_temperature within the table, or the property "
+        "one value in this material",
+        "physics solid: material_temperature is for a model that does not calculate the "
+        "temperature, and this one has temperature, which the tables of the materials follow; "
+        "take material_temperature out",
+        "region beam: physics solid reads its material at 20 degC and physics electric at 100 "
+        "degC; give both the same material_temperature",
+        "physics solid: material_temperature changes nothing, because no property that the "
+        "physics reads is tabulated in the temperature",
+        f"{steel}density is read at 400 degC, and it is valid from 20 degC to 20 degC",
+    ):
+        told = messages._messages(code).told(said)
+        assert told is not None and told != said, said

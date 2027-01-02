@@ -66,6 +66,20 @@ if TYPE_CHECKING:  # the model imports this package
 
 ValuePath = tuple[str | int, ...]
 
+MATERIAL_TEMPERATURE = ParameterSpec(
+    Identifier("material_temperature"),
+    "degC",
+    required=False,
+    minimum=Quantity.of(0, "K"),
+    exclusive_minimum=True,
+    default=Quantity.of(20, "degC"),
+    description="Temperature at which the physics reads the material properties tabulated in the "
+    "temperature, in a model where no physics calculates it: 20 degC if left out. Where one does, "
+    "the tables follow it, and this value is refused.",
+    title="Temperature of the materials",
+)
+"""What any physics takes as its ``material_temperature`` (ADR 0094)."""
+
 RESERVED_FIELD_NAMES = frozenset({*COORDINATES, TIME, TABLE_TIME, DIFF, *CONSTANTS, *FUNCTIONS})
 """Names a renamed field may not take (ADR 0035): they mean something else in expressions."""
 
@@ -751,6 +765,10 @@ class PhysicsSetup:
     bodies : tuple of Body, optional
         Groups of regions the physics reports something for (:attr:`PhysicsInterface.bodies`,
         ADR 0049), with unique names, within ``regions`` when these are given.
+    material_temperature : Quantity or None, optional
+        Temperature at which the tables of the materials are read in a model that does not
+        calculate it (ADR 0094); ``None`` (the default) is that of
+        :data:`MATERIAL_TEMPERATURE`, 20 degC.
 
     Raises
     ------
@@ -780,9 +798,12 @@ class PhysicsSetup:
     options: tuple[tuple[Identifier, str], ...] = ()
     parameters: Parameters = field(default_factory=Parameters)
     bodies: tuple[Body, ...] = ()
+    material_temperature: Quantity | None = None
 
     def __post_init__(self) -> None:
         """Validate the setup against its physics interface."""
+        if self.material_temperature is not None:
+            MATERIAL_TEMPERATURE.check(self.material_temperature, context=f"physics {self.label}")
         second = any(v.time_order == 2 for v in self.interface.variables)
         for name in ("dynamics", "damping"):
             if getattr(self, name) is not None and not second:
@@ -860,6 +881,13 @@ class PhysicsSetup:
                     f"outside the physics regions ({_listing(self.regions)})"
                 )
                 raise InvariantViolationError(msg)
+
+    @property
+    def temperature_of_materials(self) -> Quantity:
+        """:attr:`material_temperature`, or its default (ADR 0094)."""
+        default = MATERIAL_TEMPERATURE.default
+        assert default is not None
+        return self.material_temperature or default
 
     @property
     def quasi_static(self) -> bool:

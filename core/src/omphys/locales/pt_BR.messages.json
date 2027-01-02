@@ -1337,5 +1337,16 @@
   "{0} on {1:names}: no area to spread it over; a boundary on the axis of revolution has none": "{0} em {1}: não há área para distribuir; um contorno no eixo de revolução não tem nenhuma",
   "{0} on {1:names}: spread evenly over {2} m^2": "{0} em {1}: distribuição uniforme sobre {2} m^2",
   "{0} on {1:names}: spread evenly over {2} m; it is per metre of depth": "{0} em {1}: distribuição uniforme sobre {2} m; o valor é por metro de profundidade",
-  "{0} on {1:names}: spread evenly over {2} point(s); it is per square metre": "{0} em {1}: distribuição uniforme sobre {2} ponto(s); o valor é por metro quadrado"
+  "{0} on {1:names}: spread evenly over {2} point(s); it is per square metre": "{0} em {1}: distribuição uniforme sobre {2} ponto(s); o valor é por metro quadrado",
+  "{0} = {1:value} at {2:value}": "{0} = {1} a {2}",
+  "{0} = {1:value}, the value of its table at {2:value}, used at {3:value}": "{0} = {1}, o valor da tabela a {2}, usado a {3}",
+  "no physics of the model calculates the temperature, and material_temperature of physics {0} sets another": "nenhuma física do modelo calcula a temperatura; para usar outra, mude material_temperature na física {0}",
+  "{0} has a table from {1:value} to {2:value}, and physics {3} reads it at {4:value}": "a tabela de {0} vai de {1} a {2}, e a física {3} lê a propriedade a {4}",
+  "give the physics a material_temperature within the table, or the property one value in this material": "dê à física uma material_temperature dentro da tabela, ou à propriedade um só valor neste material",
+  "material_temperature is for a model that does not calculate the temperature, and this one has {0:names}, which the tables of the materials follow": "material_temperature é para um modelo que não calcula a temperatura, e este tem {0}, que as tabelas dos materiais seguem",
+  "take material_temperature out": "tire material_temperature",
+  "region {0}: physics {1} reads its material at {2:value} and physics {3} at {4:value}": "região {0}: a física {1} lê o material a {2} e a física {3} a {4}",
+  "give both the same material_temperature": "dê às duas a mesma material_temperature",
+  "material_temperature changes nothing, because no property that the physics reads is tabulated in the temperature": "material_temperature não muda nada, porque nenhuma propriedade que a física lê está numa tabela de temperatura",
+  "{0} is read at {1:value}, and it is valid from {2:value} to {3:value}": "{0} é lida a {1}, e vale de {2} a {3}"
 }

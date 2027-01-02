@@ -121,6 +121,7 @@ from omphys.domain.materials import (
 )
 from omphys.domain.model import MaterialAssignment, ModelValidationError, SimulationModel
 from omphys.domain.physics import (
+    MATERIAL_TEMPERATURE,
     Aggregate,
     Body,
     BoundaryCondition,
@@ -1261,6 +1262,7 @@ class _Converter:
             self.attempt((*where, "bodies", name), _body, name, regions_)
             for name, regions_ in doc.bodies.items()
         ]
+        temperature = self.material_temperature(where, doc, label)
         parts = [
             interface,
             regions,
@@ -1272,6 +1274,8 @@ class _Converter:
             *options,
             *bodies,
         ]
+        if doc.material_temperature is not None and temperature is None:
+            return None
         if any(part is None for part in parts):
             return None
         assert interface is not None and regions is not None and discretization is not None
@@ -1294,8 +1298,27 @@ class _Converter:
                 options=tuple(o for o in options if o is not None),
                 parameters=parameters,
                 bodies=tuple(b for b in bodies if b is not None),
+                material_temperature=temperature,
             ),
         )
+
+    def material_temperature(
+        self, where: Location, doc: PhysicsDoc, label: str
+    ) -> Quantity | None:
+        """Read the temperature of the materials of a physics (ADR 0094): one value, checked."""
+        if doc.material_temperature is None:
+            return None
+        name = str(MATERIAL_TEMPERATURE.name)
+        value = self.attempt(
+            (*where, name),
+            _parameter,
+            name,
+            doc.material_temperature,
+            {name: MATERIAL_TEMPERATURE},
+            f"physics {label}",
+            self.scope_of(None, label),
+        )
+        return value if isinstance(value, Quantity) else None
 
     def physics_parameters(
         self, where: Location, doc: PhysicsDoc, interface: PhysicsInterface | None, label: str
