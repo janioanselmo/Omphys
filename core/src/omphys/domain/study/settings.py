@@ -113,7 +113,8 @@ class LinearSolver(Enum):
     DIRECT
         LU factorisation (MUMPS). Robust; memory grows fast with problem size.
     ITERATIVE
-        Krylov method with a preconditioner. Scales to large problems.
+        Krylov method with a preconditioner. Scales to large problems. For the
+        block system of a monolithic coupled group, ``FIELDSPLIT`` with its defaults.
     FIELDSPLIT
         For the block system of a monolithic coupled group: GMRES preconditioned
         by blocks, one per physics (PETSc ``PCFIELDSPLIT``, see
