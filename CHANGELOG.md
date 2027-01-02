@@ -119,6 +119,8 @@ A window that is easier to start with, and results that are never wrong in silen
 
 ### Changed
 
+- GUI: the model tree says where each condition, source and material is (`hot + 2`) (#836).
+- GUI: a new model is saved in the last folder used, or in Documents; *Export...* keeps the last look and format (#836).
 - The READMEs of nine examples give the number of the run, beside the closed form or the published value where there is one.
 - The two solutions behind a step at Re 400 come from an outlet that cuts the eddies, not from the mesh: the page of the
   theory of the flow said otherwise (#826).
@@ -183,6 +185,15 @@ A window that is easier to start with, and results that are never wrong in silen
 
 ### Fixed
 
+- GUI: the window tells everything that a model lacks at once, also while it has no study: the values left empty in the
+  conditions were not told (#836).
+- GUI: opening another model no longer shows the shape, the state of the run or the saved files of the one before (#836).
+- GUI: a condition that accepts interfaces, such as a temperature, offers them in its list and takes them from a click on the
+  view (#836).
+- GUI: a preview of the geometry that takes too long is a warning, not an error of the model (#836).
+- GUI: the chosen answers of the three questions can be read in every style of Windows; the line of a run is in the language
+  of the window; the materials show °C; the last column of the table of an outline is no longer cut (#836).
+- GUI: the presentation look no longer turns a flat metal face white, and a deformed body stays over the colour bar (#836).
 - Parts of some micrometres: each side of a hole or a cylinder of 1 um is found alone (the `bottom` of a cylinder also took
   its other faces, and the result was wrong), and a probe reads the cell that holds its point. A cavity that the CAD kernel
   loses is now an error, and shapes too small for it, or too large for Gmsh, say what to do (#834).
