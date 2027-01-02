@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "omphys-gui"
-version = "1.6.3"
+version = "1.7.0"
 description = "Desktop interface of Omphys (preview): build, validate and run a model."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -42,8 +42,8 @@ dependencies = [
     "cryptography>=46",
     "gmsh>=4.13,<5",
     "matplotlib>=3.9",
-    "omphys>=1.6.3,<2",
-    "omphys-runner>=1.6.3,<2",
+    "omphys>=1.7,<2",
+    "omphys-runner>=1.7,<2",
     "pint>=0.24",
     "PySide6-Essentials>=6.8",
     "pyvista>=0.44",
