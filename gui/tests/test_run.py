@@ -6,10 +6,28 @@ from typing import Any
 
 import pytest
 
+from omphys_gui.model import language
 from omphys_gui.model import run as run_module
-from omphys_gui.model.run import EngineSettings, check_engine, runner_config
-from omphys_runner import RunnerConfig
+from omphys_gui.model.run import (
+    _PHASES,
+    EngineSettings,
+    check_engine,
+    progress_text,
+    runner_config,
+)
+from omphys_runner import RunnerConfig, RunProgress
 from omphys_runner.engine_file import EngineFile
+from omphys_runner.progress import (
+    Done,
+    MeshEnd,
+    MeshStart,
+    PointEnd,
+    PointStart,
+    StepStart,
+    SweepStart,
+    TimeStep,
+    Validated,
+)
 
 
 def test_settings_round_trip_and_bad_values() -> None:
@@ -84,3 +102,46 @@ def test_how_many_points_of_a_sweep_at_once(monkeypatch: pytest.MonkeyPatch) -> 
     assert plan(EngineSettings(), 12) == (1, 1)
     with pytest.raises(ValueError, match="jobs"):
         EngineSettings(jobs=-1)
+
+
+def test_the_line_of_a_run_is_in_the_language_in_use() -> None:
+    def said(phase: str, **more: Any) -> str:
+        return progress_text(RunProgress(phase=phase, **more))
+
+    assert said("steady: step 1 of 2 (stationary)") == "steady: step 1 of 2 (stationary)"
+    language.use("pt_BR")
+    try:
+        assert said("steady: step 1 of 2 (stationary)") == "steady: passo 1 de 2 (estacionário)"
+        assert said("heat: t = 0.5 of 2 s") == "heat: t = 0.5 de 2 s"
+        assert said("mesh: 12 cells, 30 vertices") == "malha: 12 células, 30 vértices"
+        assert said("point 3 (0 to 5): failed") == "ponto 3 (de 0 a 5): falhou"
+        assert said("meshing", residual=1.5e-3, iteration=2) == (
+            "gerando a malha; iteração 2, resíduo 0.0015"
+        )
+        assert said("something new") == "something new"
+    finally:
+        language.use(language.ENGLISH)
+
+
+def test_every_line_of_the_runner_is_known() -> None:
+    """Each phase that the runner gives has its sentence; a new one is to be added here."""
+    progress = RunProgress()
+    events = (
+        Validated(elapsed_s=0.0, model="plate", physics=[], studies=[], output_dir="r"),
+        MeshStart(elapsed_s=0.0),
+        MeshEnd(elapsed_s=0.0, cells=12, vertices=30),
+        SweepStart(elapsed_s=0.0, points=6, pending=6, output_dir="r"),
+        PointStart(elapsed_s=0.0, point=3, points=6, folder="p", parameters={}),
+        PointEnd(elapsed_s=0.0, point=3, points=6, folder="p", parameters={}, status="done"),
+        StepStart(elapsed_s=0.0, study="a b", step=1, steps=2, kind="stationary", physics=[]),
+        TimeStep(elapsed_s=0.0, study="a", step=1, index=1, count=4, t=1e-7, dt=1e-7, t_end=2.0),
+        Done(elapsed_s=0.0, ok=True, output_dir="r"),
+    )
+    seen = [progress.phase]
+    for event in events:
+        progress.update(event)
+        seen.append(progress.phase)
+    assert len(set(seen)) == len(events) + 1
+    for phase in (*seen, "failed"):
+        assert any(pattern.fullmatch(phase) for pattern, _ in _PHASES), phase
+        assert progress_text(RunProgress(phase=phase))
