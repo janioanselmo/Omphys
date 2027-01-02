@@ -13,17 +13,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from PySide6.QtCore import (
-    QEvent,
-    QModelIndex,
-    QSettings,
-    QSignalBlocker,
-    QSize,
-    QStandardPaths,
-    Qt,
-    QTimer,
-    QUrl,
-)
+from PySide6.QtCore import QEvent, QModelIndex, QSettings, QSignalBlocker, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QAction,
     QBrush,
@@ -126,7 +116,7 @@ from omphys_gui.model.nodes import Catalog, Offer
 from omphys_gui.model.outline import OutlineNode, find, outline, words_of
 from omphys_gui.model.outline_edit import OUTLINE
 from omphys_gui.model.results import MANIFEST_FILE, SWEEP_FILE, ResultsError, request_vtk
-from omphys_gui.model.run import EngineSettings, progress_text, runner_config, sweep_plan
+from omphys_gui.model.run import EngineSettings, runner_config, sweep_plan
 from omphys_gui.model.run_folders import NotKept
 from omphys_gui.model.run_model_file import model_of
 from omphys_gui.model.schema import SchemaIndex
@@ -1073,54 +1063,22 @@ class MainWindow(QMainWindow):
         self._selected = ()
         self._step = Step.GEOMETRY
         self._seen.clear()
-        self._forget_preview()
-        self._forget_run()
+        self._preview_key = None
         self.builder.hide_shapes(())
         self._show_document()
-        if self._preview_timer.isActive() and document.value(("geometry", "source")):
-            self.view.show_state(self.tr("Building the geometry preview..."))
         self.leave_start()
 
-    def _forget_preview(self) -> None:
-        """Show no geometry: the one in the view is of another model."""
-        self._preview_timer.stop()
-        self._preview_generation += 1  # one going on is of the other model too
-        self._preview_key = None
-        self._preview_problems = None
-        self._last_preview = None
-        self._drawn_shapes = None
-        self.view.clear()
-        self.view.show_state("")
-
-    def _forget_run(self) -> None:
-        """Say nothing of a run that ended: it was of another model. One going on stays."""
-        if not self._run_active:
-            self.run_label.clear()
-            self.progress_bar.setVisible(False)
-
     # ------------------------------------------------------------------ dialogs
-    def _models_folder(self) -> Path:
-        """Return where to open and save: by the model, else the last folder, else Documents."""
-        if self._document.path is not None:
-            return self._document.base_folder
-        last = (each.file.parent for each in _recent_files())
-        documents = QStandardPaths.writableLocation(
-            QStandardPaths.StandardLocation.DocumentsLocation
-        )
-        return next(
-            (folder for folder in (*last, Path(documents)) if folder.is_dir()), Path.home()
-        )
-
     def ask_open_path(self) -> Path | None:
         """Ask for a model file to open (a dialog; tests replace it)."""
         name, _ = QFileDialog.getOpenFileName(
-            self, self.tr("Open model"), str(self._models_folder()), self.tr(MODEL_FILTER)
+            self, self.tr("Open model"), str(self._document.base_folder), self.tr(MODEL_FILTER)
         )
         return Path(name) if name else None
 
     def ask_save_path(self) -> Path | None:
         """Ask where to save the model (a dialog; tests replace it)."""
-        start = self._document.path or self._models_folder() / file_name(self._document)
+        start = self._document.path or self._document.base_folder / file_name(self._document)
         name, _ = QFileDialog.getSaveFileName(
             self, self.tr("Save model"), str(start), self.tr(MODEL_FILTER)
         )
@@ -2820,11 +2778,9 @@ class MainWindow(QMainWindow):
             if focus is not None and (editor is focus or editor.isAncestorOf(focus)):
                 return editor
         order = ("sides", "boundaries", "interfaces", "regions") if pick.facet else ("regions",)
-        if pick.facet and pick.interface and not pick.boundary:
-            order = ("sides", "interfaces", "boundaries", "regions")
         for kind in order:
             for editor in editors:
-                if kind in editor.spec.kinds:
+                if editor.spec.picks == kind:
                     return editor
         return None
 
@@ -2850,7 +2806,7 @@ class MainWindow(QMainWindow):
         if kind == "sides":
             self._pick_sides(editor, pick)
             return
-        name = _name_in(editor, pick)
+        name = pick.name_for(kind)
         if not name and kind == "boundaries" and pick.facet and not pick.interface:
             name = self._name_new_boundary(pick) or ""
             editor = self._pick_target(pick) if name else None  # the form was drawn again
@@ -2919,8 +2875,8 @@ class MainWindow(QMainWindow):
         if kind == "sides":
             self._add_area(editor, picks)
             return
-        editor.add([name for pick in picks if (name := _name_in(editor, pick))])
-        without = [f"#{pick.entity}" for pick in picks if not _name_in(editor, pick)]
+        editor.add([name for pick in picks if (name := pick.name_for(kind))])
+        without = [f"#{pick.entity}" for pick in picks if not pick.name_for(kind)]
         if without:
             text = self.tr("{0} of {1} faces have no name among the {2}: {3}").format(
                 len(without), len(picks), tr(NAMED[kind]), ", ".join(without)
@@ -3030,14 +2986,12 @@ class MainWindow(QMainWindow):
 
     def _highlight_form_names(self) -> None:
         editors = self._pick_editors()
-        preview = self.view.preview
         if editors:
-            editor, names = editors[0], names_of(editors[0].value)
-            if preview is not None:
-                places = ((kind, name) for kind in editor.spec.kinds for name in names)
-                self.view.highlight([c for place in places for c in preview.cells_named(*place)])
+            editor = editors[0]
+            self.view.highlight_names(editor.spec.picks, names_of(editor.value))
             return
         path = self._selected or ()
+        preview = self.view.preview
         if preview is None or path[:-1] not in (builder.SHAPES, builder.REGIONS):
             return
         if path[:-1] == builder.REGIONS:
@@ -3400,7 +3354,7 @@ class MainWindow(QMainWindow):
         if isinstance(item, RunWarning | RunError):
             self.log.write(f"{tr(item.name)}: {of_run(item.message)}")
         self.progress_bar.setValue(round(self.run_progress.fraction * 1000))
-        self.run_label.setText(progress_text(self.run_progress))
+        self.run_label.setText(self.run_progress.text)
         self._show_run_state()
 
     def _run_finished(self, outcome: RunOutcome) -> None:
@@ -3778,11 +3732,6 @@ class MainWindow(QMainWindow):
             event.accept()
         else:
             event.ignore()
-
-
-def _name_in(editor: NamesEditor, pick: Pick) -> str:
-    """Return the name that a pick gives to a field, of any kind that the field takes."""
-    return next(filter(None, map(pick.name_for, editor.spec.kinds)), "")
 
 
 def _titles(form: FormWidget | None) -> tuple[str, ...]:

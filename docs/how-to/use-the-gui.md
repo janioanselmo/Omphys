@@ -31,8 +31,7 @@ What it does now:
   (see [The window](#the-window));
 - shows the model as a tree: the sections of the file, each material, physics, coupling,
   study and probe, each boundary condition, source and study step; the type of what you named
-  is in grey beside the name, and so is the place of a condition, a source or a material (`hot + 2`:
-  three places, the first one is `hot`);
+  is in grey beside the name;
 - **adds, renames, moves and removes** materials, physics, boundary conditions, sources, studies,
   steps, couplings, constraints, probes, variables, events, parameters, and the output,
   verification and co-simulation blocks, without writing YAML
@@ -341,8 +340,7 @@ mesh or the parameters change, or with *Update preview* (F6). It takes a second 
 model that does not validate yet (no material, physics or study, or a wrong one) is shown
 from its `geometry` and `mesh` alone (`omphys mesh --geometry-only`), and the view says
 *geometry only*; when the geometry itself is wrong, the view says why there is no preview,
-with the place in the file in the *Problems* list. A preview that takes more than 300 s, on a computer
-that is busy, is given up with a warning: the model can run all the same. *Colour by*
+with the place in the file in the *Problems* list. *Colour by*
 shows the regions, boundaries or interfaces; cells without a name are grey. *Names in the geometry*, under
 the view, opens the list of names; the line says how many faces have none. The list has every region, boundary and interface, and the outer faces (2D: edges) without a
 boundary name: selecting a name shows it in the view (in 3D the whole face is coloured, with a wide line round it), and Enter with several selected (Ctrl or
@@ -840,8 +838,7 @@ those of the largest displacement, and neither its size nor its speed is the rea
 
 **Save a picture or a video.** *Export...*, over the picture, writes what is shown
 to a file: a picture of it or, for a field with an animation, that animation. Component, section,
-deformation, arrows, streamlines, equal values and point of view are those on the screen. The look and the format are those of the last
-one that you saved:
+deformation, arrows, streamlines, equal values and point of view are those on the screen:
 
 | Setting | What it does |
 | --- | --- |
@@ -1174,8 +1171,9 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
   only them; otherwise each gets its own.
 - **FreeCAD documents:** a click on a face without a name proposes no selector: name it in the
   document, or write a plane or a box in the YAML tab. A label with a comma is edited as YAML.
-- **Building from shapes:** no fillets yet (a later stage of ADR 0066); while a shape waits for a
-  region, the view keeps the geometry before it.
+- **Building from shapes:** no fillets nor drawing outlines with the mouse
+  yet (later stages of ADR 0066); while a shape waits for a region, the view keeps the
+  geometry before it.
 - **Sensitivity studies:** *Undo* is for the model, not for the study's form.
 - **Small screens:** at 1366 × 768 the forms fit without scrolling sideways, up to 125 %
   scaling; at 150 % the widest ones (a list of materials) still scroll, and the *Results* and

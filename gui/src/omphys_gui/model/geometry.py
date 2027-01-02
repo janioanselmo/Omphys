@@ -25,7 +25,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from math import inf
 from pathlib import Path
 from typing import Any
@@ -636,8 +636,6 @@ class PreviewOutcome:
     """Whether only ``geometry`` and ``mesh`` were checked (the whole model does not validate)."""
     report: Mapping[str, Any] = field(default_factory=dict)
     """The cells: ``estimated_cells``, ``level`` and, with the full mesh, ``mesh`` (ADR 0075)."""
-    late: bool = False
-    """Whether it was given up for taking too long, which says nothing against the model."""
 
     @property
     def ok(self) -> bool:
@@ -716,11 +714,7 @@ def run_preview(
                 check=False,
             )
         except subprocess.TimeoutExpired:
-            late = tr(
-                "the preview took longer than {0:g} s and was given up; the model can run all the "
-                "same. Update preview (F6) tries again"
-            ).format(timeout)
-            return replace(_failed(late, start), late=True)
+            return _failed(tr("the preview took longer than {0:g} s").format(timeout), start)
         except OSError as error:
             return _failed(tr("cannot start the preview: {0}").format(error), start)
         if not output.is_file():

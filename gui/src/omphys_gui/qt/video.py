@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QSignalBlocker, Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -44,9 +44,6 @@ from omphys_gui.qt.panels import CompactBox
 
 OTHER = "other"
 """The size that is written by hand."""
-
-LOOK_KEY, FORMAT_KEY = "export/look", "export/format"
-"""Keys of the look and of the format saved last, in the GUI's settings store (QSettings)."""
 
 
 class VideoDialog(QDialog):
@@ -247,15 +244,6 @@ class VideoDialog(QDialog):
             side.valueChanged.connect(self._sized)
         self.path_edit.textChanged.connect(self._check)
         self._size_chosen()
-        self._as_last_time()
-
-    def _as_last_time(self) -> None:
-        """Choose the look and the format saved last, where this field can have them."""
-        kept = QSettings()
-        for box, key in ((self.look_box, LOOK_KEY), (self.format_box, FORMAT_KEY)):
-            place = box.findData(str(kept.value(key, "")))
-            if place >= 0 and (box.itemData(place) != "mp4" or self._ffmpeg):
-                box.setCurrentIndex(place)
 
     def _number(self, low: int, high: int, value: int) -> WholeBox:
         box = WholeBox(self)
@@ -473,9 +461,6 @@ class VideoDialog(QDialog):
         path = Path(self.path_edit.text().strip())
         if path.is_file() and not self.confirm_replace(path):
             return
-        kept = QSettings()
-        kept.setValue(LOOK_KEY, self.look)
-        kept.setValue(FORMAT_KEY, self.format)
         super().accept()
 
 

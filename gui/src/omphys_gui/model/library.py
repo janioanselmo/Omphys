@@ -21,7 +21,6 @@ from omphys_gui.model.language import later, tr
 from omphys_gui.model.library_names import GROUPS, PROPERTY_TITLES
 from omphys_gui.model.search import matches
 from omphys_gui.model.titles import in_words, plain_letters
-from omphys_gui.model.units import unit_sign
 
 _USES = (
     (later("Heat"), ("thermal_conductivity", "density", "heat_capacity")),
@@ -89,7 +88,7 @@ class LibraryMaterial:
         """Return what the file says of the material, as text."""
         uses = tr("For {0}").format(self.uses) if self.uses else ""
         values = [
-            f"{property_title(name)}: {unit_sign(value)}  [{source}]"
+            f"{property_title(name)}: {value}  [{source}]"
             for name, value, source in self.properties
         ]
         sources = [f"[{key}] {text}" for key, text in self.references]

@@ -401,27 +401,6 @@ def test_the_colour_bar_has_its_own_room(size: tuple[int, int], dpi: int) -> Non
     assert starts[1] > height - 90 * dpi / 72
 
 
-@needs_opengl
-def test_a_body_deformed_afterwards_stays_over_the_colour_bar() -> None:
-    import pyvista as pv
-
-    field = _field("cantilever", "displacement")
-    mesh = load_frame(field, field.frames[-1])
-    attach_displacement(mesh, field)
-    plotter = pv.Plotter(off_screen=True, window_size=SIZE)
-    scene = ResultsScene(plotter)
-    scene.show(mesh, field, Display())
-    largest = float(np.abs(mesh[DISPLACEMENT]).max())
-    scene.show(mesh, field, Display(warp=mesh.length / largest), keep_camera=True)
-    half = scene._seen_size(*(one for one in scene.shapes if one.n_points))
-    assert half[1] <= 1.0 - scene._bar_share() + 1e-6
-    plotter.camera.position = tuple(2.0 * np.asarray(plotter.camera.position))
-    mine = plotter.camera.position
-    scene.show(mesh, field, Display(), keep_camera=True)
-    assert plotter.camera.position == pytest.approx(mine), "a point of view that was chosen stays"
-    plotter.close()
-
-
 if __name__ == "__main__":
     from PIL import Image
 

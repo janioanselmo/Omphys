@@ -133,11 +133,6 @@ class JobRow(QWidget):
             self._job.cancellation.cancel()
             self.button.setEnabled(False)
 
-    def forget(self) -> None:
-        """Say nothing of a job that ended; one going on is still followed."""
-        if not self.busy:
-            self.hide()
-
     def shutdown(self) -> None:
         """Stop for good (when the window closes)."""
         self.cancel()

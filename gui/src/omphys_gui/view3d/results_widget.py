@@ -802,10 +802,8 @@ class ResultsView(QWidget):
         return results
 
     def clear(self) -> None:
-        """Show no results, nor what was said of saving them."""
+        """Show no results."""
         self._forget()
-        self.video_row.forget()
-        self.report_row.forget()
         self._show_controls()
 
     def _show_controls(self) -> None:

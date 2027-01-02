@@ -710,7 +710,6 @@ class ResultsScene:
             marks = find_marks(mesh, field, display)
         shown = section(_coloured(mesh, field, display), display.section)
         self._still, self._scale, self._edges = None, 0.0, None
-        grown = display.warp != self._warped and self.camera_moved() is None
         self._whole, self._warped = mesh, display.warp
         self._halves = display.section.kind in ("mirror", "turn")
         self._seen = []
@@ -786,9 +785,6 @@ class ResultsScene:
             self._home = self._seen_from()
             if camera is not None:
                 self._look(camera)
-        elif grown and self._home is not None:  # deformed by another scale: else over the bar
-            self._fill()
-            self._home = self._seen_from()
         if render:
             self.plotter.render()
 

@@ -209,8 +209,6 @@ class FieldSpec:
         expression or a table.
     picks : str, optional
         What names a ``NAMES`` field takes (``regions``, ``boundaries``...; ``sides`` of shapes).
-    also : tuple of str, optional
-        The other names that it takes: a temperature goes on an interface too.
     allows_number : bool, optional
         Whether a ``TEXT`` field may also hold a number (written as a number then).
     fields : tuple of FieldSpec, optional
@@ -255,7 +253,6 @@ class FieldSpec:
     dimension: str = ""
     varies_in: tuple[str, ...] = ()
     picks: str = ""
-    also: tuple[str, ...] = ()
     allows_number: bool = False
     fields: tuple[FieldSpec, ...] = ()
     group: str = ""
@@ -274,11 +271,6 @@ class FieldSpec:
     def say(self, choice: Any) -> str:
         """Return a choice in words."""
         return choice_text(choice, self.titles)
-
-    @property
-    def kinds(self) -> tuple[str, ...]:
-        """Every kind of names that the field takes, the usual one first."""
-        return (self.picks, *self.also) if self.picks else ()
 
     @property
     def in_file(self) -> str:
@@ -1005,8 +997,7 @@ def _field(
         )
     picks = schema.get("x-omphys-picks")
     if picks:
-        first, *others = map(str, picks)
-        return FieldSpec(kind=FieldKind.NAMES, picks=first, also=tuple(others), **common)
+        return FieldSpec(kind=FieldKind.NAMES, picks=str(next(iter(picks))), **common)
     types = _types(index, schema)
     if primitives and types == {"array"}:
         if key in ("points", "segments"):  # lists of lists, which a line cannot hold

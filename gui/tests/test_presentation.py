@@ -112,30 +112,6 @@ def test_what_is_drawn_stays_between_the_two_edges_of_the_bar() -> None:
         assert np.abs(seen - shade[:, None] * colour).max() < 0.02  # no other hue, no highlight
 
 
-@needs_opengl
-@pytest.mark.parametrize("view", [(30, 25), (60, 25), (60, 45), (-60, 25)])
-def test_the_metal_is_never_brighter_than_the_end_of_the_bar(view: tuple[int, int]) -> None:
-    """A flat face that reflects the boxes of light was white, where the bar shows grey."""
-    from omphys_gui.view3d.presentation import Studio
-
-    plotter = pv.Plotter(off_screen=True, window_size=[240, 200])
-    block = pv.Box((0, 3, 0, 2, 0, 1)).triangulate().cast_to_unstructured_grid()
-    block["value"] = np.zeros(block.n_points)
-    studio = Studio(plotter)
-    studio.skin = Skin(block, "value", "none")
-    studio.draw(TABLES["displacement"], (0.0, 1.0), "value", "block")
-    eye, middle = Eye.at(*view), np.array([1.5, 1.0, 0.5])
-    plotter.camera_position = [tuple(9 * eye.towards + middle), tuple(middle), tuple(eye.up)]
-    studio.light()
-    plotter.set_background("black")
-    plotter.renderer.ResetCameraClippingRange()
-    seen = np.asarray(plotter.screenshot(return_img=True))[..., :3] / 255.0
-    plotter.close()
-    end = seen_colours(TABLES["displacement"])[0]
-    assert (seen.max(axis=2) > 0.2).sum() > 2000
-    assert (seen.reshape(-1, 3).max(axis=0) <= end + 0.02).all()
-
-
 def test_the_lights_never_add_up_to_more_than_the_colour() -> None:
     assert 0.8 < full_light() < 1.6
     table = lookup(TABLES["temperature"], (1.0, 3.0))

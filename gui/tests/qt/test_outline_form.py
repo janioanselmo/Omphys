@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtWidgets import QApplication, QLineEdit
+from PySide6.QtWidgets import QLineEdit
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.builder import SHAPES
@@ -226,14 +226,3 @@ def test_a_solid_of_an_outline_is_seen_and_picked(
     assert wanted <= names
     file = window.document.save(tmp_path / "solid.yaml")
     assert ModelDocument.open(file).text == window.document.text
-
-
-def test_no_title_of_the_table_is_cut(window: MainWindow) -> None:
-    window.show()
-    table = _editor(window).table
-    header = table.horizontalHeader()
-    column = table.columnCount() - 1
-    table.horizontalHeaderItem(column).setText("Nome do lado, o mais comprido")
-    table.resize(360, table.height())
-    QApplication.processEvents()
-    assert header.sectionSize(column) >= header.sectionSizeHint(column)

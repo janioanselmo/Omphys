@@ -58,8 +58,6 @@ class OutlineNode:
         A short description (the type of a physics, the boundaries of a condition).
     in_file : str, optional
         The name in the model file of what the label or the detail says in words.
-    place : str, optional
-        Where a condition, a source or a material is, shortened: ``hot + 2``.
     """
 
     label: str
@@ -68,17 +66,13 @@ class OutlineNode:
     children: tuple[OutlineNode, ...] = ()
     detail: str = ""
     in_file: str = ""
-    place: str = ""
 
     @property
     def type_beside(self) -> str:
         """The type of an entry that the user named, to show beside the name.
 
-        Of a shape, a region or a boundary it is what it is made of; of a condition, a source or
-        a material, where it is.
+        Of a shape, a region or a boundary it is what it is made of.
         """
-        if self.place:
-            return self.place
         if self.path[:-1] in (SHAPES, REGIONS, BOUNDARIES):
             return self.detail if self.label != self.detail else ""
         named = self.kind is NodeKind.ENTRY and self.in_file and self.label != self.detail
@@ -313,8 +307,7 @@ def _entry(section: _Section, name: str, value: Any, titles: Titles) -> OutlineN
     title = titles(path)
     label = entry_label(name, entry, title)
     detail = title or _entry_detail(entry)
-    place = _first(entry) if section.key == "materials" else ""
-    return OutlineNode(label, path, NodeKind.ENTRY, groups, detail, _kind(entry), place)
+    return OutlineNode(label, path, NodeKind.ENTRY, groups, detail, _kind(entry))
 
 
 def entry_label(name: str, entry: Any, title: str = "") -> str:
@@ -349,7 +342,6 @@ def _group(
             (),
             _where(item),
             _kind(item),
-            _first(item),
         )
         for index, item in enumerate(items)
     )
@@ -374,22 +366,12 @@ def _item_label(index: int, item: Any, title: str) -> str:
 
 
 def _where(item: Any) -> str:
-    return ", ".join(_places(item))
-
-
-def _first(item: Any) -> str:
-    """Return the first place of an item and how many more it has."""
-    first, *others = _places(item) or ("",)
-    return f"{first} + {len(others)}" if others else first
-
-
-def _places(item: Any) -> tuple[str, ...]:
     if not isinstance(item, Mapping):
-        return ()
+        return ""
     for key in ("boundaries", "regions", "interfaces"):
         names = item.get(key)
         if isinstance(names, str):
-            return (names,)
+            return names
         if isinstance(names, Sequence) and names:
-            return tuple(map(str, names))
-    return ()
+            return ", ".join(str(name) for name in names)
+    return ""

@@ -17,15 +17,13 @@ from PySide6.QtWidgets import QApplication, QMenu, QToolButton
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.document import ModelDocument
-from omphys_gui.model.forms import names_of
-from omphys_gui.model.geometry import Pick
 from omphys_gui.model.library import LibraryMaterial
 from omphys_gui.model.results import open_results
 from omphys_gui.model.run import EngineSettings
 from omphys_gui.model.run_model_file import model_of
 from omphys_gui.model.steps import Step
 from omphys_gui.qt import main_window
-from omphys_gui.qt.forms import FormWidget, NamesEditor, QuantityEditor
+from omphys_gui.qt.forms import FormWidget, QuantityEditor
 from omphys_gui.qt.icon import icon
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.panels import MISSING_ROLE, SEVERITY_MARKS, FieldLabel
@@ -465,42 +463,3 @@ def test_a_material_that_the_library_lacks_can_be_changed(window: MainWindow) ->
     form = window.form
     assert isinstance(form, FormWidget) and form.head is not None
     assert form.head.name.text() == "metals/unobtainium" and "not in" in form.head.hint.text()
-
-
-JOINED = """\
-schema_version: 1
-name: joined
-geometry:
-  space: 2d
-  regions: [left, right]
-  boundaries: [hot]
-  interfaces:
-    joint: {between: [left, right]}
-  source:
-    shapes:
-      a: {primitive: rectangle, size: [1 cm, 1 cm]}
-      b: {primitive: rectangle, size: [1 cm, 1 cm], origin: [1 cm, 0 cm]}
-    regions: {left: a, right: b}
-    boundaries: {hot: a.xmin}
-mesh: {level: normal}
-physics:
-  heat:
-    type: heat_transfer
-    boundary_conditions:
-      - {type: temperature, boundaries: hot, temperature: 300 K}
-      - {type: convection, boundaries: hot}
-"""
-
-
-def test_a_field_takes_an_interface_only_where_the_condition_does(window: MainWindow) -> None:
-    window.set_document(ModelDocument(JOINED))
-    joint = Pick(0, 9, 1, facet=True, interface="joint", between=("left", "right"))
-    for place, taken in ((0, True), (1, False)):
-        path = ("physics", "heat", "boundary_conditions", place)
-        window.select_path(path)
-        assert window.form is not None
-        editor = window.form.editors[*path, "boundaries"]
-        assert isinstance(editor, NamesEditor)
-        assert ("joint" in editor.choices()) is taken and "hot" in editor.choices()
-        window._picked(joint)
-        assert ("joint" in names_of(window.document.value((*path, "boundaries")))) is taken

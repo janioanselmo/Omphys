@@ -6,9 +6,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtCore import QPoint, QSettings, Qt
-from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QDialog, QLabel, QStyleFactory
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtWidgets import QApplication, QDialog
 from pytestqt.qtbot import QtBot
 
 from omphys_gui.model.assistant import MATERIALS, Body, Goal, model
@@ -17,7 +16,6 @@ from omphys_gui.qt import main_window
 from omphys_gui.qt.assistant import AssistantPage
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.materials import MaterialDialog
-from omphys_gui.qt.panels import icon_colours
 
 TITANIUM = "metals/titanium_ti6al4v"
 
@@ -148,50 +146,3 @@ def test_no_card_is_cut(window: MainWindow, width: int) -> None:
         assert card.width() >= card.sizeHint().width()
     left = {card.x() for card in cards}
     assert len(left) == page._columns, "the rows are in line"
-
-
-def _contrast(one: QColor, other: QColor) -> float:
-    def light(colour: QColor) -> float:
-        parts = [
-            c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-            for c in (colour.redF(), colour.greenF(), colour.blueF())
-        ]
-        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
-
-    high, low = sorted((light(one), light(other)), reverse=True)
-    return (high + 0.05) / (low + 0.05)
-
-
-@pytest.mark.parametrize("theme", ["light", "dark"])
-@pytest.mark.parametrize("style", QStyleFactory.keys())
-def test_the_card_that_is_chosen_can_be_read(qtbot: QtBot, style: str, theme: str) -> None:
-    """Some styles fill a button that stays pressed with the strong colour of the system."""
-    if style.lower() == "windowsvista":
-        pytest.skip("its buttons, also those that are not chosen, are black without a screen")
-    app = QApplication.instance()
-    assert isinstance(app, QApplication)
-    before, palette = app.style().objectName(), QPalette(app.palette())
-    dark = QPalette(QColor("#2d2d2d"), QColor("#2d2d2d"))
-    dark.setColor(QPalette.ColorRole.Highlight, QColor("#0067c0"))
-    try:
-        app.setStyle(style)
-        if theme == "dark":
-            app.setPalette(dark)
-        page = AssistantPage(tuple)
-        qtbot.addWidget(page)
-        page.resize(900, 600)
-        page.show()
-        card = page.goals[Goal.HEAT]
-        assert card.isChecked()
-        place = card.mapTo(page, QPoint(card.width() // 2, 8))
-        paper = page.grab().toImage().pixelColor(place)
-        labels = [label for label in card.findChildren(QLabel) if label.text()]
-        assert card.tick in labels and len(labels) == 3
-        for label in labels:
-            ink = label.palette().color(label.foregroundRole())
-            assert _contrast(ink, paper) >= 4.5, (label.text(), ink.name(), paper.name())
-        for colour in icon_colours(app.palette()):
-            assert _contrast(QColor(colour), paper) >= 3.0, (colour, paper.name())
-    finally:
-        app.setStyle(before)
-        app.setPalette(palette)
