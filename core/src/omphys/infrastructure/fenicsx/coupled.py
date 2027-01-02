@@ -100,7 +100,7 @@ temperature) are exact and the convergence is quadratic. Each physics keeps its
 own space and degree; the PETSc matrix and vector are single objects (``kind =
 "mpi"``) and the linear solver is the step's, except that the block Jacobian
 is not symmetric, so the iterative solver's conjugate gradients become GMRES
-(:func:`block_options`); with ``linear_solver: fieldsplit`` the linear
+(:func:`block_options`); with ``linear_solver: fieldsplit`` or ``iterative`` the linear
 systems are solved by flexible GMRES with a field split, one block per
 member (:mod:`~omphys.infrastructure.fenicsx.fieldsplit`). The manifest's
 ``coupling`` entry records the linear solver and its iterations
@@ -1437,9 +1437,11 @@ class _Block:
     ) -> None:
         """Compile the block residual and its Jacobian (every block derived by UFL).
 
-        With ``solver.linear_solver`` fieldsplit, the linear systems are solved
+        With ``solver.linear_solver`` fieldsplit or iterative, the linear systems are solved
         by flexible GMRES with a field split, one block per member
-        (:mod:`~omphys.infrastructure.fenicsx.fieldsplit`).
+        (:mod:`~omphys.infrastructure.fenicsx.fieldsplit`), each on its own scale. One
+        multigrid over all the rows, which ``iterative`` was, mixes the fields on its coarse
+        levels: a field of zeros got a part of the others', too large for its own equations.
         """
         self.members = list(members)
         self._fixed: list[Any] | None = None  # the prescribed values of each member, by place
@@ -1451,8 +1453,10 @@ class _Block:
         self.spaces = [m.u.function_space for m in self.members]
         settings = block_options(options)
         self.split: FieldSplit | None = None
-        if solver.linear_solver is LinearSolver.FIELDSPLIT:
-            self.split = FieldSplit(solver.split, [m.label for m in self.members], self.spaces)
+        if solver.linear_solver is not LinearSolver.DIRECT:
+            self.split = FieldSplit(
+                solver.split, [m.label for m in self.members], self.spaces, self._prescribed()
+            )
             settings = self.split.options(settings)
         self.newton = NewtonSolver(
             [m.residual for m in self.members],
@@ -1470,6 +1474,15 @@ class _Block:
     def labels(self) -> str:
         """The members' labels, for messages."""
         return ", ".join(m.label for m in self.members)
+
+    def _prescribed(self) -> list[Any]:
+        """Return the prescribed values of each member, by their places on this process."""
+        if self._fixed is None:
+            self._fixed = [
+                prescribed(m.forms.bcs, _owned(m.u)) if m.forms is not None else []
+                for m in self.members
+            ]
+        return self._fixed
 
     def row_norms(self, at_zero: bool = False, linearised: bool = False) -> list[float]:
         """Norm of each row (member) of the residual at the current fields, or at zero.
@@ -1523,16 +1536,12 @@ class _Block:
         problem = self.newton.problem
         unknowns = [m.u for m in self.members]
         sizes = [_owned(u) for u in unknowns]
-        if self._fixed is None:
-            self._fixed = [
-                prescribed(m.forms.bcs, n) if m.forms is not None else []
-                for m, n in zip(self.members, sizes, strict=True)
-            ]
+        fixed = self._prescribed()
         saved = [u.x.array.copy() for u in unknowns]
         try:
             assign(unknowns, problem.x)
             recent = problem.solver.getIterationNumber() > 1
-            return row_balances(problem, problem.x, sizes, self._fixed, rtol, recent)
+            return row_balances(problem, problem.x, sizes, fixed, rtol, recent)
         finally:
             for u, values in zip(unknowns, saved, strict=True):
                 u.x.array[:] = values
@@ -2761,18 +2770,16 @@ def solve_cluster(
 def _linear_report(solver: SolverSettings, blocks: Sequence[_Block]) -> dict[str, Any]:
     """Return what the manifest records of the monolithic blocks' linear solver and its work.
 
-    The solver (``direct``: LU with MUMPS; ``iterative``: GMRES with GAMG;
-    ``fieldsplit``: flexible GMRES with the field split and each block's
-    solver), then the Newton iterations of every block system and the linear
-    iterations inside them, in total and per Newton iteration.
+    The solver (``direct``: LU with MUMPS; ``iterative`` and ``fieldsplit``:
+    flexible GMRES with the field split and each block's solver), then the Newton
+    iterations of every block system and the linear iterations inside them, in
+    total and per Newton iteration.
     """
     entry: dict[str, Any] = {"type": solver.linear_solver.value}
     if solver.linear_solver is LinearSolver.DIRECT:
         entry["method"] = "lu (mumps)"
-    elif solver.linear_solver is LinearSolver.ITERATIVE:
-        entry["krylov"], entry["preconditioner"] = "gmres", "gamg"
-        if any(getattr(block, "saddle", None) is not None for block in blocks):  # ADR 0080
-            entry["krylov"], entry["preconditioner"] = "fgmres", "block triangle"
+    elif any(getattr(block, "saddle", None) is not None for block in blocks):  # ADR 0080
+        entry["krylov"], entry["preconditioner"] = "fgmres", "block triangle"
     else:
         entry["krylov"] = "fgmres"
         entry["fieldsplit_type"] = solver.split.type.value

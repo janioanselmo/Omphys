@@ -842,3 +842,25 @@ Editorial note (2026-12-12): product names of commercial reference codes were re
   coupled loop were not verified with them.
 - A table is still in the temperature only; an expression has no ends, so only its `valid_for` gives a warning.
 
+### Note (2027-01-01): each physics of the block system on its own scale
+
+Tickets `FIELDSPLIT_SMALL_ROW` and `ITERATIVE_ZERO_FIELD_GROUP`; changes the note of 2026-12-10.
+
+- **The problem.** GMRES stopped by the residual of all the rows together. The equations of two
+  physics have different units, so those of a small field were left unsolved (the run warned,
+  [ADR 0029](0029-newton-without-default-absolute-tolerance.md)). With `iterative`, one multigrid over
+  all the rows also gave a field of zeros a part of the other one: a transient group stopped with "not
+  every physics' rows converged", although the direct solver solved it.
+- **The stop.** The residual of each physics is divided by its load: the larger of its right-hand side
+  and of what the other fields do to it. Flexible GMRES makes the weighted norm small; the matrix and the
+  preconditioner do not change. The loads are measured again with the solution, and the solve goes on,
+  three times at most, where a physics does not meet the tolerance on them. The check of every physics
+  after Newton's method stays as it was.
+- **`iterative` is now the field split** with its defaults, for a group without a flow or a mixed solid
+  (those have their own, ADR 0080). The balanced stop with a single multigrid over the whole matrix did
+  not converge in 10 000 iterations, and the table of the how-to guide had already shown it some 150
+  times slower than the field split.
+
+Rejected: scaling the matrix itself, which changes what Newton's method measures; a looser check of a
+field that is zero, which would hide one that is wrong.
+

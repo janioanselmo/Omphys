@@ -131,8 +131,14 @@ def test_the_potential_does_not_depend_on_the_size_of_the_conductivity(
 @pytest.mark.parametrize("name", sorted(PHYSICS))
 @pytest.mark.parametrize(
     ("step", "solver"),
-    [(STATIONARY, "direct"), (STATIONARY, "iterative"), (TRANSIENT, "direct")],
-    ids=["direct", "iterative", "transient"],
+    [
+        (STATIONARY, "direct"),
+        (STATIONARY, "iterative"),
+        (STATIONARY, "fieldsplit"),
+        (TRANSIENT, "direct"),
+        (TRANSIENT, "fieldsplit"),
+    ],
+    ids=["direct", "iterative", "fieldsplit", "transient", "transient_fieldsplit"],
 )
 def test_a_small_row_agrees_with_the_segregated_group(
     name: str, step: str, solver: str, solve: Callable[..., list[float]]
@@ -158,10 +164,60 @@ def test_a_small_row_with_adaptive_steps(solve: Callable[..., list[float]]) -> N
     assert abs(ends[0] - 0.75) > 1e-2  # not the potential of a cold plate
 
 
-def test_a_linear_solver_that_leaves_a_small_row_unsolved_warns(
-    solve: Callable[..., list[float]], recwarn: pytest.WarningsRecorder
+@pytest.mark.parametrize("solver", ["iterative", "fieldsplit"])
+@pytest.mark.parametrize("split", ["", "type: schur", "type: additive"])
+def test_the_iterative_solvers_solve_a_small_row(
+    solver: str, split: str, solve: Callable[..., list[float]], recwarn: pytest.WarningsRecorder
 ) -> None:
-    """The field split stops by the residual of all the rows, whose size is that of the heat."""
+    """They stopped by the residual of all the rows, whose size is that of the heat: 2 % off."""
+    if split and solver == "iterative":
+        pytest.skip("only a field split has types")
+    physics, power = PHYSICS["electrostatics"], "4e6[W/m^3]*electric_potential/1[V]"
+    found = {}
+    for name in ("direct", solver):
+        step = STATIONARY.replace("HOW", MONOLITHIC).replace("SOLVER", name)
+        if split and name == solver:
+            step = step.replace(name, f"{name}, fieldsplit: {{{split}}}")
+        [found[name]] = solve(f"with_{name}", _model(physics, 80.0, 1.0, power, step))
+    assert found[solver] == pytest.approx(found["direct"], rel=1e-8)
+    assert not [w for w in recwarn if "the equations of some physics" in str(w.message)]
+
+
+@pytest.mark.parametrize("solver", ["iterative", "fieldsplit"])
+@pytest.mark.parametrize("name", ["currents", "electrostatics"])
+@pytest.mark.parametrize("value", ["0[V]", "if(t < 800[s], 1[V], 0[V])"], ids=["zero", "pulse"])
+def test_a_field_that_is_zero_or_goes_back_to_zero(
+    value: str, name: str, solver: str, solve: Callable[..., list[float]]
+) -> None:
+    """One multigrid over both fields gave that of zeros a part of the other: the run stopped."""
+    physics, size = (ELECTRIC, 1e-6) if name == "currents" else (PHYSICS[name], 80.0)
+    power, reference = "4e6[W/m^3]", "direct"
+    if name == "electrostatics":  # the heat reads the potential, for the two to be a group
+        power += "*(1 + electric_potential/1[V])"
+        reference = "segregated"  # direct may stop there: round-off of the heat in the zeros
+    found = {}
+    for way in (solver,) if value == "0[V]" else (reference, solver):
+        how = SEGREGATED if way == "segregated" else MONOLITHIC
+        step = TRANSIENT.replace("HOW", how).replace("SOLVER", way)
+        text = _model(physics, size, 7.0, power, step)
+        text = text.replace("7.0 V", f'{{expression: "{value}"}}')
+        found[way] = solve(f"{name}_{way}", text)
+    if value == "0[V]":
+        assert found[solver] == [0.0] * len(found[solver])
+    else:
+        assert found[solver] == pytest.approx(found[reference], rel=1e-7, abs=1e-10)
+
+
+def test_a_linear_solver_that_leaves_a_small_row_unsolved_warns(
+    solve: Callable[..., list[float]],
+    recwarn: pytest.WarningsRecorder,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without the scale of each physics, whose rows are then measured together."""
+    from omphys.infrastructure.fenicsx.balanced import BalancedSolver
+
+    monkeypatch.setattr(BalancedSolver, "_loads", lambda *_: [1.0, 1.0])
+    monkeypatch.setattr(BalancedSolver, "_mean_diagonals", lambda *_: [1.0, 1.0])
     physics, power = PHYSICS["electrostatics"], "4e6[W/m^3]*electric_potential/1[V]"
     found = {}
     for solver in ("direct", "fieldsplit"):
