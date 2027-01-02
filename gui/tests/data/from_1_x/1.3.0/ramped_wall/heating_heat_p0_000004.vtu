@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<VTKFile type="UnstructuredGrid" version="2.2">
+  <UnstructuredGrid>
+    <Piece NumberOfPoints="21" NumberOfCells="20">
+      <Points>
+        <DataArray type="Float64" NumberOfComponents="3" format="ascii">0 0 0 0.0009999999999980118 0 0 0.00199999999999639 0 0 0.00299999999999406 0 0 0.003999999999991045 0 0 0.004999999999988165 0 0 0.005999999999985251 0 0 0.006999999999982302 0 0 0.007999999999979423 0 0 0.008999999999976235 0 0 0.009999999999973931 0 0 0.01099999999997637 0 0 0.01199999999997901 0 0 0.01299999999998192 0 0 0.01399999999998443 0 0 0.0149999999999868 0 0 0.01599999999998917 0 0 0.01699999999999323 0 0 0.01799999999999499 0 0 0.01899999999999594 0 0 0.02 0 0 </DataArray>
+      </Points>
+      <Cells>
+        <DataArray type="Int32" Name="connectivity" format="ascii">0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9 10 10 11 11 12 12 13 13 14 14 15 15 16 16 17 17 18 18 19 19 20 </DataArray>
+        <DataArray type="Int32" Name="offsets" format="ascii">2 4 6 8 10 12 14 16 18 20 22 24 26 28 30 32 34 36 38 40 </DataArray>
+        <DataArray type="Int8" Name="types" format="ascii">68 68 68 68 68 68 68 68 68 68 68 68 68 68 68 68 68 68 68 68 </DataArray>
+      </Cells>
+      <CellData>
+        <DataArray type="UInt8" Name="vtkGhostType" format="ascii" RangeMin="0" RangeMax="1">0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 </DataArray>
+        <DataArray type="Int64" IdType="1" Name="vtkOriginalCellIds" format="ascii" RangeMin="0" RangeMax="19">0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 </DataArray>
+      </CellData>
+      <PointData Scalars="temperature">
+        <DataArray type="Int64" IdType="1" Name="vtkOriginalPointIds" format="ascii" RangeMin="0" RangeMax="20">0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 </DataArray>
+        <DataArray type="UInt8" Name="vtkGhostType" format="ascii" RangeMin="0" RangeMax="0">0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 </DataArray>
+        <DataArray type="Float64" Name="temperature" format="ascii">313.15 312.7180849136462 312.3083831118178 311.9208857311909 311.5555840536268 311.2124695707705 310.8915340411219 310.5927695395233 310.316168499912 310.0617237526615 309.8294285579428 309.6192766363826 309.4312621979733 309.2653799697975 309.1216252227578 308.9999937971589 308.9004821267327 308.8230872605348 308.7678068820545 308.7346393248881 308.7235835843957 </DataArray>
+      </PointData>
+    </Piece>
+  </UnstructuredGrid>
+</VTKFile>

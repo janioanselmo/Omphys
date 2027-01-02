@@ -1,0 +1,37 @@
+{"progress":1,"event":"start","elapsed_s":0.003078,"file":"/tmp/tmp2ya9xjmd/model.yaml"}
+{"progress":1,"event":"sweep_start","elapsed_s":0.148992,"points":4,"pending":4,"output_dir":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed"}
+{"progress":1,"event":"point_start","elapsed_s":0.15005,"point":0,"points":4,"folder":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_000","parameters":{"k":{"value":14.9,"unit":"W/(m*K)"},"L":{"value":0.1,"unit":"m"}}}
+{"progress":1,"event":"start","elapsed_s":0.163348,"file":"/tmp/tmp2ya9xjmd/model.yaml","point":0}
+{"progress":1,"event":"validated","elapsed_s":0.190098,"model":"wall_sweep_failed","physics":["heat"],"studies":[{"name":"steady","steps":1}],"output_dir":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_000","point":0}
+{"progress":1,"event":"mesh_start","elapsed_s":0.191206,"point":0}
+{"progress":1,"event":"mesh_end","elapsed_s":0.266091,"cells":10,"vertices":11,"point":0}
+{"progress":1,"event":"error","elapsed_s":0.268049,"message":"solving: probe points outside the mesh: probe deep: (x = 0.15 m); probes must lie inside or on the geometry (coordinates in the model's units, converted to m)","point":0}
+{"progress":1,"event":"done","elapsed_s":0.269464,"ok":false,"output_dir":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_000","manifest":null,"point":0}
+{"progress":1,"event":"point_end","elapsed_s":0.270946,"point":0,"points":4,"folder":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_000","parameters":{"k":{"value":14.9,"unit":"W/(m*K)"},"L":{"value":0.1,"unit":"m"}},"status":"failed","problems":["solving: probe points outside the mesh: probe deep: (x = 0.15 m); probes must lie inside or on the geometry (coordinates in the model's units, converted to m)"]}
+{"progress":1,"event":"point_start","elapsed_s":0.272192,"point":1,"points":4,"folder":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001","parameters":{"k":{"value":14.9,"unit":"W/(m*K)"},"L":{"value":0.2,"unit":"m"}}}
+{"progress":1,"event":"start","elapsed_s":0.273346,"file":"/tmp/tmp2ya9xjmd/model.yaml","point":1}
+{"progress":1,"event":"validated","elapsed_s":0.297351,"model":"wall_sweep_failed","physics":["heat"],"studies":[{"name":"steady","steps":1}],"output_dir":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001","point":1}
+{"progress":1,"event":"mesh_start","elapsed_s":0.301402,"point":1}
+{"progress":1,"event":"mesh_end","elapsed_s":0.391491,"cells":10,"vertices":11,"point":1}
+{"progress":1,"event":"step_start","elapsed_s":0.403109,"study":"steady","step":1,"steps":1,"kind":"stationary","physics":["heat"],"point":1}
+{"progress":1,"event":"step_end","elapsed_s":0.49729,"study":"steady","step":1,"files":["/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001/steady_heat_probes.csv","/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001/steady_heat.pvd","/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001/steady_heat000000.pvtu","/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001/steady_heat_p0_000000.vtu"],"point":1}
+{"progress":1,"event":"done","elapsed_s":0.578685,"ok":true,"output_dir":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001","manifest":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001/manifest.json","elapsed":0.207,"point":1}
+{"progress":1,"event":"point_end","elapsed_s":0.579623,"point":1,"points":4,"folder":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_001","parameters":{"k":{"value":14.9,"unit":"W/(m*K)"},"L":{"value":0.2,"unit":"m"}},"status":"done"}
+{"progress":1,"event":"point_start","elapsed_s":0.580463,"point":2,"points":4,"folder":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_002","parameters":{"k":{"value":50.0,"unit":"W/(m*K)"},"L":{"value":0.1,"unit":"m"}}}
+{"progress":1,"event":"start","elapsed_s":0.581288,"file":"/tmp/tmp2ya9xjmd/model.yaml","point":2}
+{"progress":1,"event":"validated","elapsed_s":0.605136,"model":"wall_sweep_failed","physics":["heat"],"studies":[{"name":"steady","steps":1}],"output_dir":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_002","point":2}
+{"progress":1,"event":"mesh_start","elapsed_s":0.606063,"point":2}
+{"progress":1,"event":"mesh_end","elapsed_s":0.668758,"cells":10,"vertices":11,"point":2}
+{"progress":1,"event":"error","elapsed_s":0.670292,"message":"solving: probe points outside the mesh: probe deep: (x = 0.15 m); probes must lie inside or on the geometry (coordinates in the model's units, converted to m)","point":2}
+{"progress":1,"event":"done","elapsed_s":0.671132,"ok":false,"output_dir":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_002","manifest":null,"point":2}
+{"progress":1,"event":"point_end","elapsed_s":0.672193,"point":2,"points":4,"folder":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_002","parameters":{"k":{"value":50.0,"unit":"W/(m*K)"},"L":{"value":0.1,"unit":"m"}},"status":"failed","problems":["solving: probe points outside the mesh: probe deep: (x = 0.15 m); probes must lie inside or on the geometry (coordinates in the model's units, converted to m)"]}
+{"progress":1,"event":"point_start","elapsed_s":0.673288,"point":3,"points":4,"folder":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_003","parameters":{"k":{"value":50.0,"unit":"W/(m*K)"},"L":{"value":0.2,"unit":"m"}}}
+{"progress":1,"event":"start","elapsed_s":0.674205,"file":"/tmp/tmp2ya9xjmd/model.yaml","point":3}
+{"progress":1,"event":"validated","elapsed_s":0.698795,"model":"wall_sweep_failed","physics":["heat"],"studies":[{"name":"steady","steps":1}],"output_dir":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_003","point":3}
+{"progress":1,"event":"mesh_start","elapsed_s":0.699844,"point":3}
+{"progress":1,"event":"mesh_end","elapsed_s":0.761398,"cells":10,"vertices":11,"point":3}
+{"progress":1,"event":"step_start","elapsed_s":0.768254,"study":"steady","step":1,"steps":1,"kind":"stationary","physics":["heat"],"point":3}
+{"progress":1,"event":"step_end","elapsed_s":0.858639,"study":"steady","step":1,"files":["/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_003/steady_heat_probes.csv","/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_003/steady_heat.pvd","/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_003/steady_heat000000.pvtu","/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_003/steady_heat_p0_000000.vtu"],"point":3}
+{"progress":1,"event":"done","elapsed_s":0.951161,"ok":true,"output_dir":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_003","manifest":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_003/manifest.json","elapsed":0.17,"point":3}
+{"progress":1,"event":"point_end","elapsed_s":0.952227,"point":3,"points":4,"folder":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/point_003","parameters":{"k":{"value":50.0,"unit":"W/(m*K)"},"L":{"value":0.2,"unit":"m"}},"status":"done"}
+{"progress":1,"event":"done","elapsed_s":0.977207,"ok":false,"output_dir":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed","summary":"/tmp/tmp2ya9xjmd/results/wall_sweep_failed/sweep.json"}

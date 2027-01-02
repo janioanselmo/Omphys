@@ -1,0 +1,95 @@
+{
+  "omphys_version": "1.0.0",
+  "model": {
+    "name": "cantilever_modes",
+    "file": "/tmp/tmpzah4kf6n/model.yaml",
+    "sha256": "fd0df511ed1cd1fbb8b89ce0ecf13c5755cb1b95a975c5c9ae20b8c806d650ad"
+  },
+  "started": "2027-01-02T03:52:51.738628+00:00",
+  "finished": "2027-01-02T03:53:13.290683+00:00",
+  "elapsed_s": 21.552,
+  "python": "3.12.16",
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "mesh": {
+    "cells": 408,
+    "vertices": 168
+  },
+  "physics": {
+    "solid": {
+      "type": "solid_mechanics",
+      "discretization": {
+        "degree": 2
+      },
+      "options": {
+        "material_model": "linear_elastic",
+        "formulation": "displacement",
+        "stress_field": "continuous"
+      }
+    }
+  },
+  "engine": {
+    "engine": "fenicsx",
+    "dolfinx": "0.11.0",
+    "petsc": "3.25.6",
+    "processes": 1,
+    "unknowns": 2721,
+    "solve_s": 21.476
+  },
+  "fields": [],
+  "modes": [
+    {
+      "study": "modes",
+      "step": 1,
+      "physics": "solid",
+      "field": "displacement",
+      "kind": "eigenfrequency",
+      "mode": 1,
+      "eigenvalue": 65922.46115102246,
+      "eigenvalue_unit": "1/s^2",
+      "frequency": 40.863620105289336,
+      "frequency_unit": "Hz",
+      "rigid": false,
+      "residual": 1.776914947461396e-09,
+      "file": "/tmp/tmpzah4kf6n/results/cantilever_modes/modes_solid.pvd"
+    },
+    {
+      "study": "modes",
+      "step": 1,
+      "physics": "solid",
+      "field": "displacement",
+      "kind": "eigenfrequency",
+      "mode": 2,
+      "eigenvalue": 65933.67673464632,
+      "eigenvalue_unit": "1/s^2",
+      "frequency": 40.86709608182858,
+      "frequency_unit": "Hz",
+      "rigid": false,
+      "residual": 1.6392534573541987e-09,
+      "file": "/tmp/tmpzah4kf6n/results/cantilever_modes/modes_solid.pvd"
+    },
+    {
+      "study": "modes",
+      "step": 1,
+      "physics": "solid",
+      "field": "displacement",
+      "kind": "eigenfrequency",
+      "mode": 3,
+      "eigenvalue": 2534897.8421465876,
+      "eigenvalue_unit": "1/s^2",
+      "frequency": 253.3963544423539,
+      "frequency_unit": "Hz",
+      "rigid": false,
+      "residual": 4.549603988398607e-11,
+      "file": "/tmp/tmpzah4kf6n/results/cantilever_modes/modes_solid.pvd"
+    }
+  ],
+  "files": [
+    "/tmp/tmpzah4kf6n/results/cantilever_modes/modes_solid.pvd",
+    "/tmp/tmpzah4kf6n/results/cantilever_modes/modes_solid000000.pvtu",
+    "/tmp/tmpzah4kf6n/results/cantilever_modes/modes_solid_p0_000000.vtu",
+    "/tmp/tmpzah4kf6n/results/cantilever_modes/modes_solid000001.pvtu",
+    "/tmp/tmpzah4kf6n/results/cantilever_modes/modes_solid_p0_000001.vtu",
+    "/tmp/tmpzah4kf6n/results/cantilever_modes/modes_solid000002.pvtu",
+    "/tmp/tmpzah4kf6n/results/cantilever_modes/modes_solid_p0_000002.vtu"
+  ]
+}
