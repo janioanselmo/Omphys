@@ -492,7 +492,7 @@ renames one (`field`, ADR 0035).
 A parallel-plate capacitor with a PTFE dielectric:
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: capacitor
 geometry:
   space: 2d

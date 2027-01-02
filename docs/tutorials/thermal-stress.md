@@ -50,7 +50,7 @@ $\varepsilon_{yy} = \alpha\Delta T - \nu\sigma_{xx}/E = (1+\nu)\alpha\Delta T$:
 ## 1. Read the model
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: thermal_stress_bar
 description: Steel bar 1 m x 50 mm between rigid walls, heated from 20 degC to 120 degC.
 

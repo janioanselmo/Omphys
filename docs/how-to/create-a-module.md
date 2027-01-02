@@ -117,17 +117,19 @@ with the English text of each title and description as the key (ADR 0073):
 }
 ```
 
-Save it as `src/omphys_<name>/locales/pt_BR.json` and name the folder in the manifest:
+Save it as `src/omphys_<name>/locales/pt_BR.json` (`es.json` for Spanish) and name the folder in the manifest:
 `ModuleManifest(..., locales="omphys_<name>:locales")`. What is not in the file is shown in English,
 so it can be filled in little by little. Keep names in double backquotes as they are. For Portuguese, use
 the [terms of the project](../reference/portuguese-terms.md). In this repository,
 
 ```bash
-uv run python scripts/translations.py                 # how much of each file is translated
+uv run python scripts/translations.py                 # how much of each file is translated, by language
 uv run python scripts/translations.py --missing heat  # the texts that are left, ready to fill in
+uv run python scripts/translations.py --language es   # only one language
 ```
 
-When you change an English text, change it in the file too: the tests refuse a translation whose
+A module of this repository has a file for each language of the interface: the tests ask for all of them.
+When you change an English text, change it in the files too: the tests refuse a translation whose
 English text is gone.
 
 The messages of your checks go in a file of their own, `locales/pt_BR.messages.json`, one line for
@@ -171,6 +173,9 @@ uses all of them):
   below it in the solution (ADR 0090). Give none to a property that may be negative;
 - `result_rules`: what the solved field may not look like, for a note of the run (`ResultRule`,
   `SolvedField`): the limits of your model, with a margin. Say nothing where it is not certain;
+- `total_of` on a condition type that gives a total over its boundaries (a force in N): the type that
+  gives the same per unit area. The core refuses the two on one boundary, and
+  `FenicsxContext.spread` divides the total by the measured area (ADR 0092);
 - `with_essential=True` on a non-essential condition type that may share a
   boundary with a fixed value;
 - `unsolved="..."` on a condition type that `omphys validate` checks before
@@ -183,6 +188,8 @@ uses all of them):
   [interface](use-the-gui.md) offers them where a co-simulation sends a flux (ADR 0053). It is
   optional and nothing is checked against it; without it the name is free text. A physics
   configured by the model has the same field in `ConfigurablePhysics`;
+- `boundary_integrals`: the names of what else it reports on its boundaries (`BoundaryIntegrand`), such as
+  `enthalpy_flow`. An integral of `output.boundary_integrals` cannot take a name of either list (ADR 0093);
 - `parameters`: values that belong to the physics as a whole, written once under
   the physics' `parameters` block (a tuple of `ParameterSpec`, ADR 0027 section
   2; e.g. the blood properties of a bioheat physics). The core checks names,
@@ -286,7 +293,7 @@ given is the total the equations receive. A type that only knows boundaries must
 
 A change that would break existing model files (a key of its blocks renamed or removed, a
 default that changes the result) raises `schema_version` in the manifest and comes with a
-migrator from the version before (ADR 0056). No module needs it yet. The migrator changes only
+migrator from the version before (ADR 0056; `omphys_solid.migrations` is an example). The migrator changes only
 the blocks whose `type` is of the module, and does not set the version:
 
 ```python
@@ -309,6 +316,10 @@ mine = "omphys_mine.migrations:MIGRATORS"
 ```
 
 Test every step with `check_examples`. `omphys modules` reports a version with a missing step.
+
+A model then needs `schemas: {mine: 2}` for the new version; without it, it is read as the old one.
+A step released together with a new `schema_version` of the core says so (`core=3` in the `Migrator`),
+and the files of that version need nothing more (ADR 0091).
 
 ## 5. Register it in the workspace
 

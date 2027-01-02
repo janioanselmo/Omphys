@@ -17,7 +17,7 @@ from omphys_gui.model.validation import validate
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: k
 description: $k is not read here, k neither   # k
 parameters:

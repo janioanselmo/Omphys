@@ -116,7 +116,7 @@ def test_malformed_amplitudes_are_refused(rows: list[str]) -> None:
 
 def test_dump_yaml_round_trips_through_pyyaml() -> None:
     data = {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "plate",
         "flag": True,
         "nothing": None,

@@ -32,6 +32,7 @@ def test_conditions_sources_and_properties() -> None:
         "fixed": BoundaryConditionKind.DIRICHLET,
         "prescribed_displacement": BoundaryConditionKind.DIRICHLET,
         "traction": BoundaryConditionKind.NEUMANN,
+        "total_force": BoundaryConditionKind.NEUMANN,
         "pressure": BoundaryConditionKind.NEUMANN,
         "elastic_interface": BoundaryConditionKind.CONTACT,
     }
@@ -262,6 +263,20 @@ ROLLER = "{type: prescribed_displacement, boundaries: b, displacement_y: 0 m}"
         ("{type: traction, boundaries: b, traction_x: 1 Pa}", None),
         ("{type: traction, boundaries: b, traction_x: 1 Pa, traction_y: 2 Pa}", None),
         ("{type: pressure, boundaries: b, pressure: 1 Pa}", None),
+        ("{type: total_force, boundaries: b, force_y: 1 N}", None),
+        (
+            "{type: total_force, boundaries: b, force_y: 1 N}\n"
+            "      - {type: traction, boundaries: b, traction_y: 1 Pa}",
+            "boundary b has total_force and also traction; give the total or the value per unit "
+            "area, not both",
+        ),
+        ("{type: total_force, boundaries: b}", "total_force gives no component"),
+        ("{type: total_force, boundaries: b, force_z: 1 N}", "total_force gives force_z"),
+        ("{type: total_force, boundaries: b, force_y: 1 Pa}", "force_y must have the dimension"),
+        (
+            "{type: total_force, boundaries: b, force_y: {expression: '1[N/m] * x'}}",
+            "force_y cannot vary in space",
+        ),
         ("{type: fixed, boundaries: b}", "has the essential condition"),
         (
             "{type: prescribed_displacement, boundaries: b, displacement_x: 0 m}",
@@ -290,7 +305,7 @@ def test_a_load_may_share_a_boundary_with_a_prescribed_displacement(
         assert report.ok, messages
     else:
         assert any(problem in m for m in messages), messages
-    for name in ("traction", "pressure"):
+    for name in ("traction", "total_force", "pressure"):
         assert SOLID_MECHANICS.boundary_condition_type(name).with_essential
 
 
@@ -677,6 +692,7 @@ FIXED = "{type: fixed, boundaries: b}\n      - "
             FIXED + "{type: pressure, boundaries: b, pressure: 1 Pa}",
             True,
         ),
+        (FIXED + "{type: total_force, boundaries: b, force_x: 1 N}", True),
         (
             "{type: prescribed_displacement, boundaries: b, displacement_x: 0 m, "
             "displacement_y: 0 m}\n      - {type: traction, boundaries: b, traction_y: 1 Pa}",

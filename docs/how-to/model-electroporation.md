@@ -16,7 +16,7 @@ conductivity.
 The cross-section of a tissue with two needles, at 500 V and then at 200 V:
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: two_needles
 description: Cross-section of a tissue between two needles, at 500 V and then at 200 V.
 

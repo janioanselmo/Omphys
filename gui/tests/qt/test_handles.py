@@ -21,7 +21,7 @@ PREVIEW_TIMEOUT_MS = 180_000
 HOLE = (*SHAPES, "hole")
 
 PLATE = """\
-schema_version: 1
+schema_version: 2
 name: plate   # with a hole
 geometry:
   space: 3d
@@ -36,7 +36,7 @@ geometry:
     boundaries: {}
 """
 FLAT = """\
-schema_version: 1
+schema_version: 2
 name: flat
 geometry:
   space: 2d

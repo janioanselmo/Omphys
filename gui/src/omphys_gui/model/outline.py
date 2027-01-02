@@ -138,7 +138,10 @@ _SECTIONS = (
         later("Output"),
         always=False,
         named=False,
-        groups=(("region_integrals", later("Region integrals")),),
+        groups=(
+            ("region_integrals", later("Region integrals")),
+            ("boundary_integrals", later("Boundary integrals")),
+        ),
     ),
     _Section("verification", later("Expected value"), always=False, named=False),
     _Section("views", later("Saved views"), always=False, named=True),

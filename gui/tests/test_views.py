@@ -17,7 +17,7 @@ from omphys_gui.model.schema import SchemaIndex
 DATA = Path(__file__).parent / "data"
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: wall
 geometry: {space: 1d, regions: [wall], boundaries: [front]}
 materials: {}

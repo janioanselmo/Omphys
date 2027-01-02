@@ -35,7 +35,7 @@ $$
 ## 1. Read the model
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: busbar
 description: Copper busbar, 100 mm x 10 mm x 5 mm, with 10 mV between its ends.
 ```

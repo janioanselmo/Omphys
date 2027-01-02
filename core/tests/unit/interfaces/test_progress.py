@@ -33,7 +33,7 @@ SCHEMA_FILE = Path(__file__).resolve().parents[4] / "docs" / "reference" / "prog
 REGENERATE = "uv run omphys schema --progress -o docs/reference/progress.schema.json"
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: slab
 parameters:
   k: 16 W/(m*K)

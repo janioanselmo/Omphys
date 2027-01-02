@@ -466,7 +466,11 @@ def quantity_tables(
         for e in _entries(manifest, "region_quantities")
     ]
     modes = _entries(manifest, "modes")
-    boundaries, boundary_units = _valued(_entries(manifest, "boundary_quantities"), units)
+    faces: Sequence[Mapping[str, Any]] = [
+        {**e, "boundary": EVERY_REGION if e.get("boundary") is None else e["boundary"]}
+        for e in _entries(manifest, "boundary_quantities")
+    ]
+    boundaries, boundary_units = _valued(faces, units)
     regions, region_units = _valued(regions, units)
     probes = _entries(manifest, "probes")
     reported = tuple(dict.fromkeys(name for mode in modes for name in _reported(mode)))

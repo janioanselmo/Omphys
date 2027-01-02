@@ -33,8 +33,8 @@ than the cells, or a corner where the field has no limit. Run the next level and
 you need: if it changes too much, the mesh is not fine enough. [ADR 0075](../adr/0075-automatic-mesh-levels.md)
 has the errors measured on examples with a known solution.
 
-- **Bending and thin layers need elements of degree 2** (`discretization: {degree: 2}` in the physics). With
-  degree 1, which is what a solid has without it, the deflection of a slender beam was 11 % too small at `normal`, against
+- **Bending and thin layers need elements of degree 2**, the default of a solid
+  (`discretization: {degree: 2}` in the others). With degree 1 the deflection of a slender beam was 11 % too small at `normal`, against
   0.1 % with degree 2.
 - `level` replaces `max_size` and `min_size`: a file with both is refused. Without `level` the mesh
   is the same as before.
@@ -310,8 +310,9 @@ given: allow about 2 more than on straight cells. A geometry without curves gain
   cells), a curved cell may fold over itself. Omphys has Gmsh repair such cells
   (`geometry.repaired_cells` in `manifest.json`) and, if some remain, stops with
   their place: use smaller cells there.
-- Probes find the cell from its curved shape. A probe exactly on a curved
-  boundary may still fall just outside the mesh; put it slightly inside.
+- Probes find the cell from its curved shape. A probe on a curved boundary may
+  fall just outside the mesh: the nearest cell takes it, up to 1 µm or 5 % of
+  the cell's height away, whichever is less. Farther than that it is an error.
 - The files hold second-order cells (`Triangle_6`, `Tetrahedron_10`): XDMF and VTK
   then keep a P2 field without loss, and only higher degrees need the `.bp` folder.
 - The preview is drawn with straight cells in both cases.

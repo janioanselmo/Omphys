@@ -3,7 +3,7 @@
 # running this model needs neither Cantera nor the module omphys-chemistry.
 # Run it with:  omphys run examples/multiphysics/exothermic_slab/model.yaml
 # What to expect is in README.md: 511.82 K at the centre.
-schema_version: 1
+schema_version: 2
 name: exothermic_slab
 description: Porous slab 2 mm deep with a reversible exothermic reaction written from a mechanism.
 

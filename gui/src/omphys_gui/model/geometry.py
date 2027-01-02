@@ -24,7 +24,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field, replace
 from math import inf
 from pathlib import Path
@@ -326,6 +326,28 @@ class FaceSides:
 
 
 @dataclass(frozen=True, slots=True)
+class Seen:
+    """What is drawn of a geometry when some of it is hidden or see-through.
+
+    Parameters
+    ----------
+    hidden : tuple of int
+        The cells left out.
+    faint : tuple of int
+        Those that let what is behind them be seen.
+    inner : tuple of int
+        Those between two regions drawn whole: the body hides them.
+    region : tuple of int
+        The tag of the region each cell is drawn as: for a face between two, one that is seen.
+    """
+
+    hidden: tuple[int, ...]
+    faint: tuple[int, ...]
+    inner: tuple[int, ...]
+    region: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Preview:
     """A coarse tessellation of the model's geometry with the solver's names.
 
@@ -496,6 +518,70 @@ class Preview:
             if d == self.dimension - 1 and e in held
         )
 
+    def around(
+        self, between: Mapping[str, Sequence[str]] | None = None
+    ) -> tuple[tuple[str, ...], ...]:
+        """Return, for each cell, the regions that it is of or lies between.
+
+        Parameters
+        ----------
+        between : Mapping, optional
+            The two regions of each interface of the model: only for shapes do the faces of the
+            preview say it.
+        """
+        names = {tag: name for name, tag in self.region_tags.items()}
+        faces = {face.entity: face.regions for face in self.faces if face.regions}
+        pairs = {
+            tag: tuple((between or {}).get(name, ())) for name, tag in self.interface_tags.items()
+        }
+        touching = {cell: pair.between for pair in self.touching for cell in pair.cells}
+        found = []
+        for cell, (entity, size) in enumerate(zip(self.entity, self.cell_dimension, strict=True)):
+            own = names.get(self.region[cell])
+            regions: tuple[str, ...] = (own,) if own else ()
+            if size == self.dimension - 1:
+                regions = (
+                    faces.get(entity)
+                    or pairs.get(self.interface[cell])
+                    or touching.get(cell)
+                    or regions
+                )
+            found.append(regions)
+        return tuple(found)
+
+    def seen(
+        self,
+        shapes: Iterable[str] = (),
+        hidden: Collection[str] = (),
+        faint: Collection[str] = (),
+        between: Mapping[str, Sequence[str]] | None = None,
+    ) -> Seen:
+        """Return what is drawn with some shapes and regions hidden, and others see-through.
+
+        A face between two regions is drawn as the one of the two that is seen most, so that
+        without a region the faces of those it touches are there.
+        """
+        out = set(self.cells_only_of(shapes))
+        pale, inner, drawn = [], [], list(self.region)
+        for cell, regions in enumerate(self.around(between)):
+            whole = [r for r in regions if r not in hidden and r not in faint]
+            pales = [r for r in regions if r in faint and r not in hidden]
+            if len(whole) > 1:
+                inner.append(cell)
+            elif regions and not whole and not pales:
+                out.add(cell)
+            elif pales and not whole:
+                pale.append(cell)
+            left = whole or pales
+            if left and self.name_of("regions", self.region[cell]) not in left:
+                drawn[cell] = self.region_tags.get(left[0], self.region[cell])
+        return Seen(
+            tuple(sorted(out)),
+            tuple(cell for cell in pale if cell not in out),
+            tuple(inner),
+            tuple(drawn),
+        )
+
     def tags(self, kind: str) -> Mapping[str, int]:
         """Return the tags by name of ``regions``, ``boundaries`` or ``interfaces``."""
         return {
@@ -513,6 +599,16 @@ class Preview:
     def name_of(self, kind: str, tag: int) -> str:
         """Return the name of a tag of ``kind`` (empty for :data:`NO_TAG` or an unknown tag)."""
         return next((name for name, value in self.tags(kind).items() if value == tag), "")
+
+    def regions_beside(self, kind: str) -> dict[str, set[str]]:
+        """Return the regions that each name of ``kind`` bounds, where its cells say it."""
+        regions = {tag: name for name, tag in self.region_tags.items()}
+        names = {tag: name for name, tag in self.tags(kind).items()}
+        found: dict[str, set[str]] = {}
+        for tag, region in {*zip(self.column(kind), self.region, strict=True)}:
+            if tag in names and region in regions:
+                found.setdefault(names[tag], set()).add(regions[region])
+        return found
 
     def cells_named(self, kind: str, name: str) -> tuple[int, ...]:
         """Return the cells that carry ``name`` as their region, boundary or interface.

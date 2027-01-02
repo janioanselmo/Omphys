@@ -21,6 +21,7 @@ def test_variables_conditions_and_properties() -> None:
     assert kinds == {
         "temperature": BoundaryConditionKind.DIRICHLET,
         "heat_flux": BoundaryConditionKind.NEUMANN,
+        "total_power": BoundaryConditionKind.NEUMANN,
         "convection": BoundaryConditionKind.ROBIN,
         "radiation": BoundaryConditionKind.ROBIN,
         "surface_to_surface": BoundaryConditionKind.ROBIN,
@@ -50,6 +51,7 @@ def test_varies_in_follows_adr_0015() -> None:
     assert declared == {
         ("temperature", "temperature"): {space, time},
         ("heat_flux", "heat_flux"): {space, time, field},
+        ("total_power", "power"): {time},  # a total has no value at a point
         ("heat_source", "power_density"): {space, time, field},
         ("convection", "heat_transfer_coefficient"): {space, time, field},
         ("convection", "external_temperature"): {space, time, field},
@@ -75,6 +77,7 @@ def test_placements_follow_adr_0020() -> None:
     assert placements == {
         "temperature": Placement.ANY,
         "heat_flux": Placement.OUTER,
+        "total_power": Placement.OUTER,
         "convection": Placement.OUTER,
         "radiation": Placement.OUTER,
         "surface_to_surface": Placement.OUTER,

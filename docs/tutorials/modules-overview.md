@@ -60,7 +60,7 @@ Conduction with convection and radiation at boundaries, in solids (no flow).
 | | |
 | --- | --- |
 | Material properties | `thermal_conductivity` (W/(m·K)); for transient steps `density` (kg/m³) and `heat_capacity` (J/(kg·K)); constants or tables in temperature |
-| Boundary conditions | `temperature`, `heat_flux` (W/m², inward positive), `convection` (h, T∞), `radiation` to the surroundings (`emissivity`, `ambient_temperature`); no condition = insulated |
+| Boundary conditions | `temperature`, `heat_flux` (W/m², inward positive) or `total_power` (W), `convection` (h, T∞), `radiation` to the surroundings (`emissivity`, `ambient_temperature`); no condition = insulated |
 | Interfaces | surface heat source, fixed temperature, thermal contact resistance |
 | Sources | `heat_source` (`power_density`, W/m³) |
 | Boundary quantity | `heat_flow` (W, positive leaving) |
@@ -77,7 +77,7 @@ plus sources.
 | | |
 | --- | --- |
 | Material property | `electrical_conductivity` (S/m), constant or tabulated |
-| Boundary conditions | `electric_potential`, `ground`, `normal_current_density` (A/m²); no condition = insulated |
+| Boundary conditions | `electric_potential`, `ground`, `normal_current_density` (A/m²) or `total_current` (A); no condition = insulated |
 | Interfaces | fixed potential or ground, contact resistance (`electrical_contact`, Ω·m²), thin resistive layer |
 | Sources | `current_source` (A/m³) |
 | Boundary quantity | `current` (A, positive leaving); `contact_power` (W) on contact interfaces |
@@ -96,7 +96,7 @@ frequencies and elastodynamics.
 | --- | --- |
 | Physics | `solid_mechanics` (3D, axisymmetric, plane strain in `2d`), `solid_mechanics_plane_stress` (plane stress in `2d`) |
 | Material properties | `youngs_modulus` (Pa), `poissons_ratio` (below 0.5), `density` (kg/m³, for gravity, eigenfrequency and dynamic steps) |
-| Boundary conditions | `fixed`, `prescribed_displacement` (by component), `traction` (Pa, by component), `pressure` (Pa, positive pushes); no condition = free |
+| Boundary conditions | `fixed`, `prescribed_displacement` (by component), `traction` (Pa, by component) or `total_force` (N, by component), `pressure` (Pa, positive pushes); no condition = free |
 | Sources | `body_force` (N/m³), `gravity` (m/s², with the density) |
 | Outputs | `displacement`, `von_mises_stress` (Pa); `reaction_force_<axis>` per boundary (N, or N/m in plane 2D); in dynamic steps the velocity (and the acceleration on request) and the energies |
 | Studies | `stationary`; `eigenfrequency` (natural frequencies in Hz and mode shapes); `transient` with `dynamics: dynamic` (generalized-α, Rayleigh damping, initial displacement and velocity) or quasi-static (the default) |

@@ -34,7 +34,7 @@ def test_a_steady_analysis_becomes_a_complete_model(fc: Any) -> None:
     assert result.ok, result.errors
     assert result.warnings == ()
     model = result.model
-    assert model["schema_version"] == 1
+    assert model["schema_version"] == 2
     assert model["name"] == "Plate_analysis"
     assert "Plate analysis" in model["description"]
     assert model["geometry"] == {

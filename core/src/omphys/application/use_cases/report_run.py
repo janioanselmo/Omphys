@@ -512,6 +512,10 @@ def _series_sections(
         table = _read(tables, folder, recorded)
         if table is not None:
             plots.extend(region_plots(PurePath(recorded).stem, *table))
+    for recorded in _series_files(manifest, "_boundary_integrals.csv"):
+        table = _read(tables, folder, recorded)
+        if table is not None:
+            plots.extend(region_plots(PurePath(recorded).stem, *table))
     if not plots:
         return []
     lines = ("Probes against time (points) or along the line, and region series against time.",)
@@ -583,6 +587,8 @@ def region_plots(
     stem: str, header: tuple[str, ...], rows: tuple[tuple[str, ...], ...]
 ) -> list[Plot]:
     """Plot a region series CSV (ADR 0041): each quantity in time, one curve per region.
+
+    Or one of boundary integrals (ADR 0093), which has boundaries in the place of regions.
 
     The columns are ``time [s], quantity, region, unit, value`` (an empty region
     is the total). A quantity written at one instant only gets no plot.

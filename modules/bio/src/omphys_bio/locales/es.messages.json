@@ -1,0 +1,14 @@
+{
+  "specific absorption rate": "tasa de absorción específica",
+  "lesion volume": "volumen de la lesión",
+  "perfusion_damage needs the damage on the field": "perfusion_damage necesita el daño en el campo",
+  "unknown perfusion_damage model {0}": "modelo de perfusion_damage desconocido {0}",
+  "parameter {0} is missing": "falta el parámetro {0}",
+  "metabolic_heat varies": "metabolic_heat varía",
+  "the bioheat physics needs it constant": "la física de biocalor lo necesita constante",
+  "specific_absorption_rate needs the density of its material": "specific_absorption_rate necesita la densidad de su material",
+  "specific_absorption_rate needs a constant density": "specific_absorption_rate necesita una densidad constante",
+  "the specific absorption rate needs its electrical_conductivity": "la tasa de absorción específica necesita electrical_conductivity",
+  "no thermal damage in {0:names} (the material gives no damage_frequency_factor and damage_activation_energy)": "sin daño térmico en {0} (el material no da damage_frequency_factor ni damage_activation_energy)",
+  "specific_absorption_rate of the Joule heating is not written: it needs a constant density in the material of every heated region, and there is none in {0:names}": "no se escribe specific_absorption_rate del calentamiento de Joule: necesita una densidad constante en el material de cada región calentada, y no la hay en {0}"
+}

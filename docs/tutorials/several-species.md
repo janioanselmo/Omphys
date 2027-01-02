@@ -53,7 +53,7 @@ $$
 ## 1. Read the model
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: consecutive_reactions
 description: Catalyst slab 1 mm deep, A -> B -> products, A fed and B removed at the surface.
 

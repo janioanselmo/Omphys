@@ -43,16 +43,19 @@ def said(code: run_messages.Code) -> dict[str, list[run_messages.Message]]:  # t
     return run_messages.by_package(code.messages())
 
 
+@pytest.mark.parametrize("language", translations.LANGUAGES)
 @pytest.mark.parametrize("name", run_messages.packages())
 def test_every_message_of_a_run_is_translated(
     name: str,
+    language: str,
     said: dict[str, list[run_messages.Message]],  # type: ignore[name-defined]
 ) -> None:
-    left = run_messages.untranslated(said[name], run_messages.known(name))
+    left = run_messages.untranslated(said[name], run_messages.known(name, language))
     if left:
+        file = translations.message_file(name, language).relative_to(ROOT).as_posix()
         pytest.fail(
             "Messages of a run that the window shows in English. To pass, put each sentence in\n"
-            f"{translations.message_file(name).relative_to(ROOT).as_posix()}, or correct its\n"
+            f"{file}, or correct its\n"
             "places ({0:names}, {1:said}...: see omphys_gui/model/messages.py):\n"
             + "\n".join(f"{m.file}:{m.line}\n    {m.shape}\n    {m.example}" for m in left),
             pytrace=False,
@@ -65,11 +68,13 @@ def test_the_messages_are_found(said: dict[str, list[run_messages.Message]]) -> 
     assert all(said[name] for name in said if name != "chemistry")
 
 
+@pytest.mark.parametrize("language", translations.LANGUAGES)
 def test_no_text_of_the_engine_is_forgotten(
+    language: str,
     code: run_messages.Code,  # type: ignore[name-defined]
     said: dict[str, list[run_messages.Message]],  # type: ignore[name-defined]
 ) -> None:
-    left = run_messages.unseen(code, [m for messages in said.values() for m in messages])
+    left = run_messages.unseen(code, [m for messages in said.values() for m in messages], language)
     if left:
         pytest.fail(
             "Texts of the engine that no translation has. To pass, translate each, or add it to\n"

@@ -20,7 +20,7 @@ from omphys.interfaces import api
 from omphys.interfaces.cli.main import app
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: part
 geometry:
   space: {space}
@@ -221,7 +221,7 @@ RING = DISKS + "regions:\n  a: {difference: [big, hole]}\n"
         ),
         ("cad: gone.stl  # <-\nunit: mm", {"space": "3d"}, "cad", "file not found"),
         (
-            "cad: part.stl\nunit: mm\nfeature_angle: 200  # <-",
+            "cad: part.stl\nunit: mm\nfeature_angle: 200 deg  # <-",
             {"space": "3d"},
             "feature_angle",
             "must lie between 0 and 180 deg",

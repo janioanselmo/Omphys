@@ -248,7 +248,7 @@ def test_an_imported_file_is_written_relative_to_the_model(tmp_path: Path) -> No
 
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: part   # a comment that stays
 geometry:
   space: 3d
@@ -286,7 +286,7 @@ def test_a_side_goes_under_sides_and_names_do_not_clash() -> None:
 
 
 def test_a_primitive_source_sets_the_space_of_a_model_without_one() -> None:
-    document = ModelDocument("schema_version: 1\n")
+    document = ModelDocument("schema_version: 2\n")
     set_source(document, {"primitive": "sphere", "radius": "5 cm"})
     assert document.value(("geometry", "space")) == "3d"
     assert "primitive: sphere" in document.text
@@ -394,7 +394,7 @@ def test_pick_a_face_of_the_example_cad_and_get_its_boundary(examples: Path) -> 
 
 
 DRAFT = """\
-schema_version: 1
+schema_version: 2
 name: draft
 geometry:
   space: 2d

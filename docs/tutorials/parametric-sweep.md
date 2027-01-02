@@ -46,7 +46,7 @@ base temperature to one whose tip is close to the air.
 ## 1. Turn the data into parameters
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: fin_sweep
 description: Aluminium fin 100 mm long and 2 mm thick, base at 100 degC, air at 20 degC, five h.
 

@@ -3,7 +3,7 @@
 # 5 s step; to watch the warm-up use span: {end: 2 s, step: 20 ms} (see the tutorial).
 # Check it with:  omphys validate examples/thermal/copper_slab/model.yaml
 # Run it with:    omphys run examples/thermal/copper_slab/model.yaml   (needs the FEM engine)
-schema_version: 1
+schema_version: 2
 name: copper_slab
 description: Copper slab held at 100 degC on one side and cooled by air on the other.
 

@@ -1,0 +1,5 @@
+point,folder,status,k [W/(m*K)],L [m],probe.cooled.heat.temperature [K],probe.deep.heat.temperature [K],boundary.heat.heat_flow.hot_face [W/m^2],boundary.heat.heat_flow.cooled_face [W/m^2]
+0,point_000,failed,14.9,0.1,,,,
+1,point_001,done,14.9,0.2,400.8608433734932,418.9331325301198,-5385.542168674935,5385.542168674661
+2,point_002,failed,50.0,0.1,,,,
+3,point_003,done,50.0,0.2,443.15000000000185,450.65000000000146,-7499.99999999921,7500.000000000093
