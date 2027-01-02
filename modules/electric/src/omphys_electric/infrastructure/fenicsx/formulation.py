@@ -478,7 +478,7 @@ def project(context: FenicsxContext, expression: Any, element: Any, prefix: str)
             "ksp_type": "cg",
             "pc_type": "jacobi",
             "ksp_rtol": 1e-12,
-            "ksp_atol": 1e-30,
+            "ksp_atol": 0.0,  # the energy density of a weak field in a small part is below 1e-30
             "ksp_max_it": 2000,
         },
         petsc_options_prefix=prefix,

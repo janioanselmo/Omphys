@@ -37,6 +37,11 @@ OVERLAP_SLACK = 2e-7
 curve that only touches a face is not taken for one that lies on it."""
 OVERLAP_TOLERANCE = 1e-4
 """The same relative to the size of the face, for small ones."""
+SMALL_SIZE = 0.05
+"""Most that a point may be off a side, relative to the size of the face compared with it."""
+PRECISION = 2e-7
+"""Least that a point may be off a side, in m: OpenCASCADE takes points 1e-7 m outside a face
+as inside it, whatever the size of the face."""
 _FLAT = ("Line", "Plane")
 _CURVED = ("Circle", "Ellipse", "Cylinder", "Sphere", "Cone", "Torus")
 """Gmsh's names of curves and surfaces; the others may be either."""
@@ -152,6 +157,15 @@ class Sides:
     joint: bool = True
 
 
+def _closeness(entity: _Entity, tol: float) -> float:
+    """Return the distance, in m, within which the points of this entity lie on a side.
+
+    That of the model, ``tol``, is at least 1e-6 m: as long as the side of a hole of 1 um,
+    whose four sides then all lay on each other.
+    """
+    return min(tol, max(PRECISION, SMALL_SIZE * entity.size))
+
+
 def find_sides(
     gmsh: Any,
     dim: int,
@@ -173,7 +187,8 @@ def find_sides(
     shapes, boundaries : mapping
         The shapes, and the sides each boundary lists.
     tol : float
-        Distance, in m, within which a point lies on a side.
+        Distance, in m, within which a point lies on a side; less for a small face
+        (:func:`_closeness`).
     """
     found = Sides(chosen={name: [] for name in boundaries}, inner=dict.fromkeys(boundaries, 0))
     sides = {
@@ -187,14 +202,15 @@ def find_sides(
         if len(above) > 1 and len(set(above)) == 1:
             continue  # a seam between two pieces of one region
         entity = _entity(gmsh, dim - 1, int(tag))
+        near = _closeness(entity, tol)
         covering: dict[str, list[Reference]] = {}
         touching: dict[str, list[Reference]] = {}
         for name, references in boundaries.items():
             for reference in references:
                 side = sides[reference]
-                if not side.meets(entity, tol):
+                if not side.meets(entity, near):
                     continue
-                if _covers(entity, [side], tol):
+                if _covers(entity, [side], near):
                     covering.setdefault(name, []).append(reference)
                 elif _overlaps(gmsh, entity, side):
                     touching.setdefault(name, []).append(reference)
@@ -216,7 +232,7 @@ def find_sides(
         found.unclear.extend((entity.tag, name, refs[0]) for name, refs in unclear.items())
         [name, *others] = unclear
         together = [sides[reference] for reference in unclear[name]]
-        if first is None and not others and _covers(entity, together, tol):
+        if first is None and not others and _covers(entity, together, near):
             found.chosen[name].append(entity.tag)
         else:
             found.joint = False
@@ -264,8 +280,9 @@ def list_sides(
         if len(above) > 1 and len(regions) == 1:
             continue  # a seam between two pieces of one region
         entity = _entity(gmsh, dim - 1, int(tag))
-        near = [(name, side) for name, side in every if side.meets(entity, tol)]
-        whole = [(name, side) for name, side in near if _covers(entity, [side], tol)]
+        close = _closeness(entity, tol)
+        near = [(name, side) for name, side in every if side.meets(entity, close)]
+        whole = [(name, side) for name, side in near if _covers(entity, [side], close)]
         part = [
             (name, side)
             for name, side in near
@@ -278,7 +295,7 @@ def list_sides(
                 regions=regions,
                 size=float(gmsh.model.occ.getMass(dim - 1, tag)) if dim > 1 else 1.0,
                 partial=tuple(name for name, _ in part),
-                joint=not whole and _covers(entity, [side for _, side in part], tol),
+                joint=not whole and _covers(entity, [side for _, side in part], close),
             )
         )
     return tuple(listed)

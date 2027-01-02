@@ -568,3 +568,37 @@ def test_heated_plate_example_matches_the_closed_form_solution(shared_dir: Path)
     # Consistent flows: the prescribed flux in, and the same out (energy balance).
     assert flows["cooled_face"] == pytest.approx(q0 * width, rel=1e-9)
     assert flows["heated_face"] == pytest.approx(-q0 * width, rel=1e-9)
+
+
+def test_an_external_temperature_that_reads_the_temperature(
+    write_model: Callable[[str, str], Path], shared_dir: Path
+) -> None:
+    """With T_ext = (T + 400 K)/2, h (T_ext - T) is h/2 (400 K - T): Newton's start stopped it."""
+    path = write_model(
+        "external",
+        """\
+schema_version: 1
+name: external
+geometry:
+  space: 1d
+  regions: [bar]
+  boundaries: [left, right]
+  source: {primitive: interval, size: [1 m], sides: {left: xmin, right: xmax}}
+mesh: {max_size: 0.5 m}
+materials:
+  m: {regions: bar, properties: {thermal_conductivity: 2 W/(m*K)}}
+physics:
+  heat:
+    type: heat_transfer
+    boundary_conditions:
+      - {type: temperature, boundaries: left, temperature: 300 K}
+      - type: convection
+        boundaries: right
+        heat_transfer_coefficient: 4 W/(m^2*K)
+        external_temperature: {expression: "0.5*temperature + 200[K]"}
+studies: {main: {steps: [{type: stationary}]}}
+""",
+    )
+    report = run(path, shared_dir / "out")
+    assert not report.problems
+    assert report.result.fields[0].maximum == pytest.approx(350)  # 2 (T - 300) = 4/2 (400 - T)
