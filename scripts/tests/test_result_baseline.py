@@ -408,6 +408,81 @@ def test_a_result_that_does_not_say_the_size_has_no_zeros() -> None:
     assert len(_differences(_record(old), _record(new))) == 2
 
 
+def test_the_size_that_a_record_keeps_says_which_forces_are_zeros() -> None:
+    old = {f"{REACTION}_x [middle]": [5e-6, "N/m"], f"{REACTION}_y [end]": [3e-5, "N/m"]}
+    new = {f"{REACTION}_x [middle]": [8e-6, "N/m"], f"{REACTION}_y [end]": [-2e-6, "N/m"]}
+    loaded = new | {f"{REACTION}_y [end]": [5.0, "N/m"]}
+    size = {"scales": {"main.1.solid.reaction_force": [7e6, "N/m"]}}
+
+    assert _differences(_record(old) | size, _record(new) | size) == []
+    assert len(_differences(_record(old) | size, _record(new))) == 2  # both have to say it
+    [found] = _differences(_record(old) | size, _record(loaded) | size)
+    assert "_y [end]" in found.what
+
+
+def test_a_record_keeps_the_mass_of_a_body_and_the_force_of_a_held_one() -> None:
+    mode = {"study": "notes", "step": 1, "physics": "solid", "mode": 7, "eigenvalue": 3e7}
+    manifest = {"modes": [mode | {"total_mass": 0.168, "mass_unit": "kg"}]}
+    mass = baseline.manifest_scales(manifest)
+    assert mass == {"notes.1.solid.effective_mass": [0.168, "kg"]}
+
+    path = "benchmarks/validation/thermal_stress_reference/strip.yaml"
+    run = baseline._Solved("done", 1.0, scales=mass)
+    kept = baseline.record(_case(path=path), [run], {})["scales"]
+
+    assert kept["notes.1.solid.effective_mass"] == [0.168, "kg"]
+    # 210 GPa x 1.248e-5 1/K x 280 K over 10 mm
+    assert kept["main.1.solid.reaction_force"] == pytest.approx([7.33824e6, "N/m"])
+    assert "scales" not in baseline.record(_case(), [baseline._Solved("done", 1.0)], {})
+
+
+def test_a_series_of_one_step_has_the_size_of_that_step() -> None:
+    def record(value: float) -> dict[str, Any]:
+        across = {"history.shedding_step2_flow.velocity [back, 1, max]": [value, "m/s"]}
+        return _record(across | {"field.shedding.2.flow.velocity [max]": [2.0, "m/s"]})
+
+    assert _differences(record(4e-15), record(1e-17)) == []
+    assert len(_differences(record(4e-3), record(1e-17))) == 1
+
+
+@pytest.mark.parametrize(
+    ("model", "what", "size"),
+    [
+        ("cylinder_vortex_shedding@1.6.0", "history.shedding_step1_flow.velocity", 2.15),
+        ("cylinder_vortex_shedding@1.6.0", "history.shedding_step2_flow.velocity", 2.15),
+        ("solid.glockenspiel_bar@1.6.0", "mode.notes.1.solid.effective_mass", None),
+        ("thermal_stress_reference.joint@1.6.0", "boundary.main.1.solid.reaction_force", None),
+        ("thermal_stress_reference.pad@1.6.0", "boundary.main.1.solid.reaction_force", None),
+        ("thermal_stress_reference.strip@1.6.0", "boundary.main.1.solid.reaction_force", None),
+        ("multiphysics.thermal_stress_bar@1.0.0", "boundary.steady.1.heat.heat_flow", None),
+    ],
+)
+def test_a_real_change_of_a_millionth_is_seen_where_the_saved_numbers_are_zeros(
+    model: str, what: str, size: float | None
+) -> None:
+    file = baseline.STORE / "1.6.1" / f"{model}.json"
+    old = json.loads(file.read_text(encoding="utf-8"))
+    size = size or next(iter(old["scales"].values()))[0]
+    zeros = [n for n in baseline.zeros(old["numbers"], old.get("scales")) if n.startswith(what)]
+    assert zeros
+
+    def found(before: float, now: float) -> list[bool]:
+        """Whether each zero is seen to go from one value to another, one at a time."""
+        seen = []
+        for name in zeros:
+            unit = old["numbers"][name][1]
+            records = [
+                old | {"numbers": old["numbers"] | {name: [v, unit]}} for v in (before, now)
+            ]
+            seen.append(any(d.what.startswith(name) for d in _differences(*records)))
+        return seen
+
+    assert not any(found(0.0, 1e-10 * size))  # rounding
+    assert all(found(0.0, 1.5e-6 * size))  # a force, a mass or a flow appears
+    assert all(found(1.5e-6 * size, 0.0))  # or goes
+    assert all(found(size, size * (1 + 1.5e-6)))  # one as large as the size changes
+
+
 def test_the_largest_difference_is_a_part_of_the_size_of_its_quantity() -> None:
     old = _record({"flow [hot]": [100.0, "W"], "flow [side]": [0.0, "W"], "zero": [0.0, "K"]})
     new = _record({"flow [hot]": [101.0, "W"], "flow [side]": [2.0, "W"], "zero": [0.0, "K"]})
