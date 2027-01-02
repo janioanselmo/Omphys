@@ -404,13 +404,13 @@ class PhysicsInterface:
     buckling: bool = False
     preferred_degree: int | None = None
     boundary_flows: tuple[Identifier, ...] = ()
-    boundary_integrals: tuple[Identifier, ...] = ()
     iterative_fields: bool = False
     picard: bool = False
     title: str = ""
     area: str = ""
     synonyms: tuple[str, ...] = ()
     may_read: PropertyRule | None = None
+    boundary_integrals: tuple[Identifier, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
