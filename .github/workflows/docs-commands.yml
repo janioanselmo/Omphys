@@ -1,0 +1,84 @@
+# The tutorials and guides do what they say (tests D1, D2 and D4 of
+# docs/explanation/validation-plan-2-0.md): every block of commands ends with 0 in a new folder,
+# every complete model is solved and no outside link is gone. What does not run is in
+# benchmarks/docs_commands/table.yaml, with the reason; the unit tests compare that table with the
+# pages on every PR (scripts/tests/test_docs_commands.py). Weekly and by hand; not a required
+# check. The script gives no text of a page to a shell and starts only the programs it knows; the
+# job has no secret and a token that only reads.
+name: Docs commands
+
+on:
+  schedule:
+    - cron: "37 8 * * 1" # Mondays, 08:37 UTC
+  workflow_dispatch:
+  pull_request: # temporary, to prove the job before it is on main
+    paths:
+      - ".github/workflows/docs-commands.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  UCX_TLS: self,sm,tcp # see ci.yml (MPICH and the runners' RDMA card)
+
+jobs:
+  commands:
+    name: Commands and models, ${{ matrix.part }} of 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Omphys engine (locked environment)
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-file: conda-lock.yml
+          environment-name: omphys
+          cache-environment: true
+      - run: pip install -e "./core[uq]" -e ./modules/heat -e ./modules/electric -e ./modules/solid -e ./modules/species -e ./modules/flow -e ./modules/pde -e ./modules/multiphysics -e ./modules/bio -e ./modules/cosim -e ./modules/chemistry -e ./modules/battery -e ./modules/rf
+      - name: The optional packages that the guides install
+        # The versions of uv.lock. --no-deps: NumPy comes from conda, and pip must not replace it.
+        run: |
+          pip install --no-deps cantera==3.2.0 ruamel.yaml==0.19.1 coolprop==8.1.0
+          python -c "import cantera, CoolProp, dolfinx"
+      - name: Run the blocks and solve the models
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          python scripts/docs_commands.py run --work "$RUNNER_TEMP/work" --part "$PART/4" \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+  links:
+    name: Outside links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: "3.14" # as in docs.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked --group docs
+      - name: Ask each site, up to three times
+        # It ends with 1 for a site that is down or refuses robots too: the next step judges.
+        run: |
+          uv run sphinx-build -q -b linkcheck -D linkcheck_anchors=0 -D linkcheck_retries=3 \
+            -D linkcheck_timeout=30 -D linkcheck_rate_limit_timeout=60 docs docs/_build/linkcheck ||
+            test -s docs/_build/linkcheck/output.json
+      - name: Judge the answers
+        run: |
+          uv run python scripts/docs_commands.py links docs/_build/linkcheck/output.json \
+            --summary "$GITHUB_STEP_SUMMARY"

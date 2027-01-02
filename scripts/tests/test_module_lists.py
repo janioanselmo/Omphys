@@ -26,6 +26,7 @@ MODULES = {p.parent.name: tomllib.loads(p.read_text(encoding="utf-8"))["project"
     "file",
     [
         ".github/workflows/ci.yml",
+        ".github/workflows/docs-commands.yml",
         ".github/workflows/freecad.yml",
         ".github/workflows/lock-refresh.yml",
         "scripts/setup-wsl.sh",
