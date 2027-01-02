@@ -2,7 +2,7 @@
 # is warm and rich in vapour, the opposite one cold and poor in it. Both make the air lighter, so
 # the flow reads the temperature and the concentration (body_force, Boussinesq), and both read
 # the velocity (advection): one coupled group of three physics. See README.md.
-schema_version: 1
+schema_version: 2
 name: thermosolutal_cavity
 description: Natural convection of air in a square cavity, driven by heat and by water vapour.
 

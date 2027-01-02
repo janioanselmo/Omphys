@@ -2,7 +2,7 @@
 # orientations (ADR 0048).
 # Run it with:  omphys run examples/thermal/angle_ply_laminate/model.yaml
 # README.md gives the closed form of the effective conductivity and of the edge effect.
-schema_version: 1
+schema_version: 2
 name: angle_ply_laminate
 description: Upper half of a [+45/-45]s carbon/epoxy strip, conduction along x.
 

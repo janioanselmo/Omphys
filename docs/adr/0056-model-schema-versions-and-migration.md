@@ -90,7 +90,9 @@ keep the line marks of the keys they move when the reader provides them.
   inside the function, as for the other heavy libraries); it is pure Python and is
   already a dependency of the GUI. The application layer keeps reading through the
   `DocumentReader`/`DocumentParser` ports and never imports it.
-- The GUI offers the same on opening an old file (one dialog, then the same function).
+- The GUI offers the same on opening an old file (one dialog, then the same function). *Changed by
+  [ADR 0091](0091-schema-version-2.md) (the author, 2027-01-01): it updates the model without asking, and a line
+  over the model says so.*
 
 ### 5. Module schema versions
 
@@ -161,7 +163,9 @@ tests run everything end to end with a version 2 that exists only in them. What 
   its closest parent in the file as written.
 - `rename_key` renames a key in its place with its comment, which `pop` and set would lose.
 
-Left for the first real version: the GUI's dialog on opening an old file (section 4).
+Left for the first real version: the GUI's dialog on opening an old file (section 4). That version is the 2
+of [ADR 0091](0091-schema-version-2.md), which has a line over the model in place of the dialog, and changes
+section 5: a file of version 2 implies the version of a module that was released with it.
 
 ## Alternatives considered
 

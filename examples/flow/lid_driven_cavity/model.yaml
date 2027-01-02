@@ -1,5 +1,5 @@
 # Lid-driven cavity at Re = rho U L / mu = 100: see README.md
-schema_version: 1
+schema_version: 2
 name: lid_driven_cavity
 parameters:
   viscosity: 1 mPa*s          # 0.25 mPa*s gives Re = 400

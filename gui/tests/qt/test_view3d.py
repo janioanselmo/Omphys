@@ -337,7 +337,7 @@ def test_import_a_cad_file_and_build_another(
 
 
 def test_without_a_source_the_view_says_what_to_do(window: MainWindow) -> None:
-    window.set_document(ModelDocument("schema_version: 1\ngeometry: {space: 3d}\n"))
+    window.set_document(ModelDocument("schema_version: 2\ngeometry: {space: 3d}\n"))
     window.update_preview()
     assert "no geometry yet" in window.view.status.text()
 
@@ -346,7 +346,7 @@ def test_without_a_source_the_view_says_what_to_do(window: MainWindow) -> None:
 def test_a_model_that_does_not_validate_says_why_there_is_no_preview(
     window: MainWindow, qtbot: QtBot
 ) -> None:
-    window.set_document(ModelDocument(f"schema_version: 1\ngeometry: {{space: 3d, {BOX}}}\n"))
+    window.set_document(ModelDocument(f"schema_version: 2\ngeometry: {{space: 3d, {BOX}}}\n"))
     before = window.last_preview
     window.update_preview()
     qtbot.waitUntil(lambda: window.last_preview is not before, timeout=PREVIEW_TIMEOUT_MS)
@@ -364,7 +364,7 @@ def test_a_model_that_does_not_validate_shows_its_geometry(
     """ADR 0036, addendum of 2026-12-13: no physics or study yet, and the view shows the box."""
     window.set_document(
         ModelDocument(
-            f"schema_version: 1\nname: draft\ngeometry: {{space: 3d, regions: [block], {BOX}}}\n"
+            f"schema_version: 2\nname: draft\ngeometry: {{space: 3d, regions: [block], {BOX}}}\n"
         )
     )
     before = window.last_preview
@@ -381,7 +381,7 @@ def test_a_problem_of_the_geometry_shows_among_the_problems(
     window: MainWindow, qtbot: QtBot
 ) -> None:
     text = (
-        "schema_version: 1\nname: plate\ngeometry:\n  space: 2d\n  regions: [plate]\n"
+        "schema_version: 2\nname: plate\ngeometry:\n  space: 2d\n  regions: [plate]\n"
         "  boundaries: [hot]\n  source:\n    primitive: rectangle\n    size: [1 m, 1 m]\n"
         "    sides:\n      hot: top\n"
     )
@@ -540,7 +540,7 @@ def test_a_click_on_a_face_of_shapes_names_its_side(
     main.show()
     main.set_document(
         ModelDocument(
-            "schema_version: 1\nname: drilled\ngeometry:\n  space: 3d\n  regions: [body]\n"
+            "schema_version: 2\nname: drilled\ngeometry:\n  space: 3d\n  regions: [body]\n"
             "  boundaries: []\n  source:\n    shapes:\n"
             "      block: {primitive: box, size: [4 cm, 4 cm, 1 cm]}\n"
             "      hole: {primitive: cylinder, radius: 5 mm, height: 1 cm,"
@@ -621,7 +621,7 @@ def test_a_click_tells_the_copies_apart(tmp_path: Path) -> None:
     from omphys_gui.view3d.scene import Scene
 
     text = (
-        "schema_version: 1\nname: pins\ngeometry:\n  space: 3d\n  regions: [plate]\n"
+        "schema_version: 2\nname: pins\ngeometry:\n  space: 3d\n  regions: [plate]\n"
         "  boundaries: []\n  source:\n    shapes:\n"
         "      block: {primitive: box, size: [8 cm, 2 cm, 1 cm]}\n"
         "      pin: {primitive: cylinder, radius: 3 mm, height: 3 cm,"

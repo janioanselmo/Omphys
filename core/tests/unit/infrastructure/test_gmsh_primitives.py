@@ -19,7 +19,7 @@ from omphys.infrastructure.gmsh.primitives import (
 from omphys.interfaces.api import validate
 
 TEMPLATE = """\
-schema_version: 1
+schema_version: 2
 name: part
 geometry: {{space: {space}, regions: {regions}, boundaries: [hot, cold]}}
 {mesh}
@@ -140,7 +140,7 @@ def test_primitive_sizes_must_be_positive(tmp_path: Path, size: list[str]) -> No
 # ------------------------------------------------------------- interval layers (ADR 0020, 6)
 
 LAYERED = """\
-schema_version: 1
+schema_version: 2
 name: wall
 geometry:
   space: 1d

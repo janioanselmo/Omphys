@@ -28,7 +28,7 @@ from omphys.interfaces.api import progress_stream, run
 pytestmark = pytest.mark.integration
 
 WALL = """\
-schema_version: 1
+schema_version: 2
 name: {name}
 geometry:
   space: 1d

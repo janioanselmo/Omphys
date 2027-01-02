@@ -109,7 +109,7 @@ MODELS = (
 """Models that between them have every kind of node and field."""
 
 SHAPES = """\
-schema_version: 1
+schema_version: 2
 name: plate
 geometry:
   space: 3d

@@ -27,7 +27,7 @@ pytest.importorskip("dolfinx")
 pytest.importorskip("gmsh")
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: body
 geometry:
   space: {space}

@@ -31,7 +31,7 @@ def physics_types(index: SchemaIndex) -> tuple[str, ...]:
 
 def model_with(kind: str, lists: dict[str, list[Any]] | None = None) -> dict[str, Any]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "m",
         "geometry": {"space": "3d", "regions": ["a"], "boundaries": ["left", "right"]},
         "physics": {"p": {"type": kind, **(lists or {})}},

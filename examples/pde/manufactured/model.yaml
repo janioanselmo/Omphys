@@ -5,7 +5,7 @@
 # for P2). Every coefficient of the coefficient form is used, one depends on the
 # gradient of the field (diff), and a flux condition is given on one side.
 # `omphys run` ignores the verification block and solves the model as written.
-schema_version: 1
+schema_version: 2
 name: manufactured
 description: A coefficient-form equation with every term, checked by omphys verify.
 

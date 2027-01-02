@@ -36,7 +36,7 @@ def _report(
     **physics: Any,
 ) -> Any:
     data = {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "wall",
         "geometry": {
             "space": "1d",

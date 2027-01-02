@@ -45,7 +45,7 @@ from omphys.infrastructure.plugins.physics_catalog import EntryPointPhysicsCatal
 from omphys.infrastructure.uq.salib_engine import SalibSensitivityEngine
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: closed_form
 parameters: {a: 0, b: 0, c: 0, T: 20 degC}
 geometry:

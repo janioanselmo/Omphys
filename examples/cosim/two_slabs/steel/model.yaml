@@ -1,7 +1,7 @@
 # The hot half of the wall in two_slabs: steel, held at 380 K on its left face.
 # It takes the temperature of the joint from the other half and gives the heat flow.
 # Start both halves together (see ../README.md); this one alone waits for the other.
-schema_version: 1
+schema_version: 2
 name: two_slabs_steel
 description: Steel half of a two-layer wall, co-simulated with the aluminium half.
 

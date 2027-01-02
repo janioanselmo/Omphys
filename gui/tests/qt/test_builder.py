@@ -25,7 +25,7 @@ from omphys_gui.qt.panels import BESIDE_ROLE
 PREVIEW_TIMEOUT_MS = 180_000
 
 INCLUSION = """\
-schema_version: 1
+schema_version: 2
 name: inclusion   # a pin in a plate
 geometry:
   space: 2d

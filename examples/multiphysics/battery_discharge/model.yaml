@@ -3,7 +3,7 @@
 # reads the other at every step. Needs the module omphys-battery and PyBaMM.
 # Run it with:  omphys run examples/multiphysics/battery_discharge/model.yaml
 # What to expect, and where each number comes from, is in README.md.
-schema_version: 1
+schema_version: 2
 name: battery_discharge
 description: LG M50 cell discharged at 5 A with convection, coupled to its electrochemistry.
 

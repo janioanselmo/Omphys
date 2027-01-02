@@ -2,7 +2,7 @@
 # when the heater is switched on, followed for two hours.
 # Run it with:  omphys run examples/thermal/radiant_oven/warm_up.yaml   (needs the FEM engine)
 # The radiation enters both time levels of the Crank-Nicolson step with the exact Jacobian.
-schema_version: 1
+schema_version: 2
 name: radiant_oven_warm_up
 description: The radiant oven warming up from 20 degC for two hours after the heater is switched on.
 

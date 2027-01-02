@@ -18,7 +18,7 @@ DATA = Path(__file__).resolve().parents[2] / "core" / "tests" / "data" / "freeca
 SOURCE = freecad.SOURCE
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: part
 geometry:
   space: 3d
