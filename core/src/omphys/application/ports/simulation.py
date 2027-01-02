@@ -407,7 +407,7 @@ class RangeWarning:
 
 @dataclass(frozen=True, slots=True)
 class PropertyWarning:
-    """A property given by an expression went below the least value its physics takes (ADR 0090).
+    """A property given by an expression left the values its physics takes (ADR 0090).
 
     The run goes on, but its result may not be that of the problem: where a conductivity is
     negative the equations may have several solutions, or none.
@@ -421,26 +421,30 @@ class PropertyWarning:
     physics : str
         Label of the physics setup.
     material : str
-        Material that gives the property; empty if a source does.
+        Material that gives the property; empty if a source or a condition does.
     property : str
         Property name (e.g. ``thermal_conductivity``); ``thermal_conductivity[2]`` is the second
-        principal value of an anisotropic one.
+        principal value of an anisotropic one. Or a parameter of a source or a condition.
     regions : tuple of str
-        Regions where it went below.
+        Regions where it went past the bound; boundaries, of a condition.
     unit : str
         SI unit of ``bound`` and ``lowest``.
     bound : float
-        The least value that the physics declares for the property.
+        The least value that the physics declares for the property; the greatest, with ``above``.
     lowest : float
-        The lowest value, over ``regions`` and the whole step.
+        The lowest value, over ``regions`` and the whole step; the highest, with ``above``.
     point : tuple of (str, float)
         Where ``lowest`` is: each coordinate by name, in m.
     time : float or None
         When, in s; ``None`` unless the step is transient.
     since : float or None
-        The first instant at which the property was below, in s; ``None`` with ``time``.
+        The first instant at which the property was past the bound, in s; ``None`` with ``time``.
     source : str, optional
         The source that gives the property in place of the material.
+    condition : str, optional
+        The boundary condition that gives it, by type.
+    above : bool, optional
+        Whether it went above its greatest value, and not below its least.
     """
 
     study: str
@@ -456,9 +460,13 @@ class PropertyWarning:
     time: float | None = None
     since: float | None = None
     source: str = ""
+    condition: str = ""
+    above: bool = False
 
     def owner(self) -> str:
         """Who gives the property, for messages: ``material steel``, ``source diffusion``."""
+        if self.condition:
+            return f"boundary condition {self.condition}"
         return f"source {self.source}" if self.source else f"material {self.material}"
 
 

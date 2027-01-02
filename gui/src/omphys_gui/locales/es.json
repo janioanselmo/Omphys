@@ -1212,6 +1212,8 @@
   "About this report": "Acerca de este informe",
   "The {0} falls to {1} in {2}, and it may not be less than {3}: with such a value the equations may have another solution, and this one may be wrong.": "{0}: el valor baja a {1} en {2}, y no puede ser menor que {3}: con un valor así las ecuaciones pueden tener otra solución, y esta puede ser incorrecta.",
   "The lowest value is at {0} s.": "El valor más bajo está en {0} s.",
+  "The {0} rises to {1} in {2}, and it may not be more than {3}: with such a value the equations may have another solution, and this one may be wrong.": "{0}: el valor sube a {1} en {2}, y no puede ser mayor que {3}: con un valor así las ecuaciones pueden tener otra solución, y esta puede ser incorrecta.",
+  "The highest value is at {0} s.": "El valor más alto está en {0} s.",
   "Beyond it the last value of the table was used.": "Fuera de él se usó el último valor de la tabla.",
   "Calculated with Omphys {0} on {1}.": "Calculado con Omphys {0} el {1}.",
   "Checks": "Comprobaciones",

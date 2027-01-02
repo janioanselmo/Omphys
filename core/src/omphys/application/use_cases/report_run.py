@@ -45,7 +45,7 @@ from omphys.application.private import Private
 from omphys.application.use_cases.elements import element_lines
 from omphys.application.use_cases.mesh_quality import quality_lines
 from omphys.application.use_cases.package_versions import package_label
-from omphys.application.use_cases.run_model import BELOW_MINIMUM, MODAL_MASS_COLUMNS
+from omphys.application.use_cases.run_model import ABOVE_MAXIMUM, BELOW_MINIMUM, MODAL_MASS_COLUMNS
 
 MANIFEST_FILE = "manifest.json"
 LINE_INSTANTS = 5
@@ -456,12 +456,16 @@ def _notes_section(manifest: Mapping[str, Any], private: Private) -> list[Sectio
     tables = []
     warnings = [w for w in manifest.get("warnings", ()) if isinstance(w, Mapping)]
     low = [w for w in warnings if w.get("kind") == BELOW_MINIMUM]
-    if outside := [w for w in warnings if w.get("kind") != BELOW_MINIMUM]:
+    high = [w for w in warnings if w.get("kind") == ABOVE_MAXIMUM]
+    if outside := [w for w in warnings if w.get("kind") not in (BELOW_MINIMUM, ABOVE_MAXIMUM)]:
         title = "Fields that left the range of material data"
         tables.append(records_table(outside, title=title))
     if low:
         title = "Properties below the least value they may have"
         tables.append(records_table(low, title=title))
+    if high:
+        title = "Properties above the greatest value they may have"
+        tables.append(records_table(high, title=title))
     if not lines and not tables:
         return []
     return [Section("Warnings and notes", tuple(lines), tuple(tables))]

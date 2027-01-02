@@ -210,6 +210,18 @@ def test_range_lines_say_where_and_when_a_property_is_below_its_least_value() ->
             f"heat.thermal_conductivity {below} material m (regions a, b) at x = 0 m and "
             f"t = 5 s, {least}",
         ),
+        (
+            PropertyWarning("s", 1, "heat", "", *what, condition="convection"),
+            f"heat.thermal_conductivity {below} boundary condition convection (boundaries a, b) "
+            f"at x = 0 m, {least}",
+        ),
+        (
+            PropertyWarning(
+                "s", 1, "p", "m", "nu", ("a",), "", 0.5, 0.6, (("x", 0.0),), 5.0, 2.0, above=True
+            ),
+            "p.nu rises to 0.6 in material m (regions a) at x = 0 m and t = 5 s, above its "
+            "greatest value, 0.5; it is above since t = 2 s",
+        ),
     ):
         assert _range_lines([warning]) == [said + advice]
 

@@ -1,9 +1,9 @@
-"""Whether a property given by an expression falls below the least value it may have (ADR 0090).
+"""Whether a property given by an expression leaves the values it may have (ADR 0090).
 
-A constant or a table below the ``minimum`` that a physics declares for a property is refused by
-``omphys validate``; an expression is not, since what it gives depends on the solution. With a
-conductivity that is linear in the temperature, Newton's method may then converge to another
-solution, where the conductivity is negative, and nothing tells.
+A constant or a table below the ``minimum`` that a physics declares for a property, or above its
+``maximum``, is refused by ``omphys validate``; an expression is not, since what it gives depends
+on the solution. With a conductivity that is linear in the temperature, Newton's method may then
+converge to another solution, where the conductivity is negative, and nothing tells.
 
 :class:`PropertySigns` evaluates those expressions in the solved fields, at the nodes of each
 cell, for every state that the monitor of the tables sees
@@ -18,24 +18,40 @@ its tensor is positive definite if they are all positive. Nothing is compiled
 (:mod:`~omphys.infrastructure.fenicsx.pointwise`), and nothing is evaluated in a model whose
 properties are constants and tables.
 
+The parameters of the boundary conditions and of the sources that have a bound (a film
+coefficient, an emissivity, a rate constant) are looked at in the same way, those of a condition
+at the nodes of its faces.
+
 dolfinx and numpy are imported inside the functions.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from omphys.application.ports.simulation import PropertyWarning, SimulationError
 from omphys.domain.expressions import Dependence, Expression
 from omphys.domain.materials import ExpressionModel, PrincipalModel
-from omphys.domain.physics import ParameterSpec
-from omphys.domain.shared import si_symbol
+from omphys.domain.physics import (
+    BoundaryCondition,
+    BoundaryConditionType,
+    ParameterSpec,
+    Source,
+    SourceType,
+)
+from omphys.domain.shared import Identifier, si_symbol
 from omphys.domain.study import Transient
 from omphys.infrastructure.fenicsx.components import components_over
 from omphys.infrastructure.fenicsx.context import FenicsxContext
-from omphys.infrastructure.fenicsx.pointwise import NotReadError, PointValues, lattice, span
+from omphys.infrastructure.fenicsx.pointwise import (
+    NotReadError,
+    PointValues,
+    lattice,
+    nodes_of_facets,
+    span,
+)
 
 __all__ = ["CELL_RIPPLE", "MARGIN", "NODE_RIPPLE", "PropertyDeparture", "PropertySigns", "below"]
 
@@ -66,9 +82,26 @@ def below(lowest: float, largest: float) -> bool:
     return lowest < 0 and lowest < -MARGIN * largest
 
 
+def _has_bound(spec: ParameterSpec) -> bool:
+    return spec.minimum is not None or spec.maximum is not None
+
+
+def _bounded(declared: BoundaryConditionType | SourceType) -> list[ParameterSpec]:
+    """Return the parameters of a type of condition or source that have a bound."""
+    return [spec for spec in declared.parameters if _has_bound(spec)]
+
+
+def _expression(item: BoundaryCondition | Source, spec: ParameterSpec) -> Expression | None:
+    """Return the expression that gives a parameter; ``None`` for a constant or without one."""
+    if str(spec.name) not in item.parameters:
+        return None
+    given = item.parameters.value(spec.name)
+    return given if isinstance(given, Expression) else None
+
+
 @dataclass(frozen=True, slots=True)
 class PropertyDeparture:
-    """A property that went below its bound; see :class:`PropertyWarning` for the fields."""
+    """A property that went past its bound; see :class:`PropertyWarning` for the fields."""
 
     material: str
     source: str
@@ -80,6 +113,8 @@ class PropertyDeparture:
     point: tuple[tuple[str, float], ...]
     time: float | None
     since: float | None
+    condition: str = ""
+    above: bool = False
 
     def warning(self, study: str, step: int, physics: str) -> PropertyWarning:
         """Label it with its study, step and physics."""
@@ -97,16 +132,19 @@ class PropertyDeparture:
             self.time,
             self.since,
             self.source,
+            self.condition,
+            self.above,
         )
 
 
 @dataclass(slots=True)
 class _Part:
-    """The cells of a region and the lowest value found in them."""
+    """The cells of a region, or those at a boundary, and the lowest value found in them."""
 
-    region: str
+    region: str  # or boundary
     cells: Any
-    lowest: float = 0.0  # less the bound, over every process
+    nodes: Any = None  # of a boundary: by cell and node, whether the node is on its face
+    lowest: float = 0.0  # distance to the bound, negative past it, over every process
     place: tuple[int, int] | None = None  # cell and node, on the processes that have it
     time: float = 0.0
     since: float = 0.0
@@ -115,21 +153,43 @@ class _Part:
 
 @dataclass(slots=True)
 class _Value:
-    """An expression that gives a property, and the regions where it does."""
+    """An expression that gives a property, and the regions or boundaries where it does."""
 
     material: str
     source: str
+    condition: str
     name: str
     spec: ParameterSpec
     bound: float
+    above: bool  # the bound is the greatest value, not the least
     expression: Expression
     parts: list[_Part] = field(default_factory=list)
     values: PointValues | None = None
     done: bool = False  # it reads only the coordinates: once is enough
 
+    def distances(
+        self, part: _Part, moved: tuple[Any, Any] | None = None, *, whole: bool = False
+    ) -> Iterator[tuple[Any, Any]]:
+        """Yield some cells of a part and how far from the bound it is there, negative past it.
+
+        At a boundary, not a number at the nodes that are not on it, unless the ``whole``
+        cells are asked for.
+        """
+        import numpy as np
+
+        assert self.values is not None
+        start = 0
+        for cells, found in self.values(part.cells, moved):
+            distance = self.bound - found if self.above else found - self.bound
+            if part.nodes is not None and not whole:
+                on = part.nodes[start : start + len(cells)]
+                distance = np.where(on, distance, np.nan)
+            start += len(cells)
+            yield cells, distance
+
 
 class PropertySigns:
-    """Follow the properties given by expressions that have a least value.
+    """Follow the properties given by expressions that have a least or a greatest value.
 
     Every method is collective. The values looked at are those at the nodes of a Lagrange
     element of the degree of the physics, in each cell on its own, so a property that jumps
@@ -176,9 +236,8 @@ class PropertySigns:
         places: list[tuple[int, int] | None] = []
         for column, (value, part) in enumerate(parts):
             places.append(None)
-            assert value.values is not None
-            for cells, found in value.values(part.cells):
-                above = np.where(np.isfinite(found), found - value.bound, np.inf)
+            for cells, found in value.distances(part):
+                above = np.where(np.isfinite(found), found, np.inf)
                 known = above[above < np.inf]
                 if not len(known):
                     continue
@@ -204,7 +263,11 @@ class PropertySigns:
             value.done = not value.expression.depends_on() - {Dependence.SPACE}
 
     def _is_ripple(self, value: _Value, part: _Part, largest: float) -> bool:
-        """Whether a ripple of the fields it reads may be all that puts a property below."""
+        """Whether a ripple of the fields it reads may be all that puts a property below.
+
+        At a boundary the whole cells are those next to it, since the ripples were measured
+        over cells.
+        """
         import numpy as np
         from mpi4py import MPI
 
@@ -219,9 +282,9 @@ class PropertySigns:
         for ripple, whole in ((CELL_RIPPLE, True), (NODE_RIPPLE, False)):
             tries = [(f, sign * ripple * size) for f, size in spans for sign in (1, -1)]
             lowest = np.zeros(1)
-            groups = [value.values(part.cells), *(value.values(part.cells, t) for t in tries)]
+            groups = [value.distances(part, t, whole=whole) for t in (None, *tries)]
             for some in zip(*groups, strict=True):
-                found = np.array([values for _, values in some]) - value.bound
+                found = np.array([values for _, values in some])
                 best = np.where(np.isfinite(found), found, -np.inf).max(axis=0)
                 best[~np.isfinite(found[0])] = np.nan  # it has no value there
                 seen = best[~np.isnan(best).all(axis=1)]
@@ -234,7 +297,7 @@ class PropertySigns:
         return True
 
     def departures(self) -> list[PropertyDeparture]:
-        """Return the properties that went below their bound, on all processes."""
+        """Return the properties that went past their bound, on all processes."""
         timed = isinstance(self._context.step, Transient)
         found = []
         for value in self._watched or []:
@@ -250,10 +313,12 @@ class PropertySigns:
                     tuple(part.region for part in left),
                     si_symbol(value.spec.unit),
                     value.bound,
-                    worst.lowest + value.bound,
+                    value.bound + (-worst.lowest if value.above else worst.lowest),
                     self._position(value, worst.place),
                     worst.time if timed else None,
                     min(part.since for part in left) if timed else None,
+                    value.condition,
+                    value.above,
                 )
             )
         return found
@@ -269,20 +334,50 @@ class PropertySigns:
         return tuple(zip(self._context.coordinates, at, strict=False))
 
     def _values(self) -> list[_Value]:
-        """Return the expressions that give a property with a least value, by region."""
+        """Return the expressions that give a property with a bound, by region or boundary."""
         context = self._context
         found: dict[Any, _Value] = {}
 
         def add(
-            key: Any, names: tuple[str, str, str], spec: ParameterSpec, given: Any, region: Any
+            key: Any,
+            names: tuple[str, str, str, str],
+            spec: ParameterSpec,
+            given: Any,
+            part: _Part,
         ) -> None:
-            assert spec.minimum is not None
-            if key not in found:
-                found[key] = _Value(*names, spec, spec.minimum.si_value, given)
-            cells = context.region_cells(region)
-            found[key].parts.append(_Part(str(region), cells[cells < self._cells()]))
+            for bound in (spec.minimum, spec.maximum):
+                if bound is None:
+                    continue
+                above = bound is spec.maximum
+                if (key, above) not in found:
+                    value = _Value(*names, spec, bound.si_value, above, given)
+                    found[key, above] = value
+                found[key, above].parts.append(replace(part))
 
-        for name, spec in self._specs().items():
+        def inside(region: Any) -> _Part:
+            cells = context.region_cells(region)
+            return _Part(str(region), cells[cells < self._cells()])
+
+        setup = context.setup
+        specs = self._specs()
+        for number, condition in enumerate(setup.boundary_conditions, start=1):
+            kind = str(condition.type)
+            for spec in _bounded(setup.interface.boundary_condition_type(condition.type)):
+                if (law := _expression(condition, spec)) is None:
+                    continue
+                for boundary in condition.boundaries:
+                    names = ("", "", kind, str(spec.name))
+                    part = self._beside(boundary)
+                    add(("condition", number, str(spec.name)), names, spec, law, part)
+        for number, source in enumerate(setup.sources, start=1):
+            for spec in _bounded(setup.interface.source_type(source.type)):
+                name = str(spec.name)
+                if name in specs or (law := _expression(source, spec)) is None:
+                    continue  # in place of a property of the material: below
+                for region in source.regions or context.regions():
+                    names = ("", str(source.type), "", name)
+                    add(("source", number, name), names, spec, law, inside(region))
+        for name, spec in specs.items():
             replaced = {  # by the last source with a parameter of this name
                 region: (number, source)
                 for number, source in enumerate(context.setup.sources, start=1)
@@ -297,7 +392,8 @@ class PropertySigns:
                     number, source = replaced[region]
                     given = source.parameters.value(name)
                     if isinstance(given, Expression):
-                        add((number, name), ("", str(source.type), name), spec, given, region)
+                        names = ("", str(source.type), "", name)
+                        add(("source", number, name), names, spec, given, inside(region))
                     continue
                 material = context.model.material_of(region)
                 if material is None or not material.has_property(name):
@@ -309,12 +405,23 @@ class PropertySigns:
                 )
                 for number, one in enumerate(models, start=1):
                     if isinstance(one, ExpressionModel):
-                        names = (str(material.id), "", f"{name}[{number}]" if several else name)
-                        add(names, names, spec, one.expression, region)
+                        part_of = f"{name}[{number}]" if several else name
+                        names = (str(material.id), "", "", part_of)
+                        add(names, names, spec, one.expression, inside(region))
         return list(found.values())
 
+    def _beside(self, boundary: Identifier) -> _Part:
+        """Return the cells with a face on a boundary, once for each face, and its nodes."""
+        faces = self._context.faces(boundary)
+        on = nodes_of_facets(self._context.mesh, self._points())
+        return _Part(str(boundary), faces[:, 0], on[faces[:, 1]])
+
+    def _points(self) -> Any:
+        """Return the points of each cell where the expressions are evaluated."""
+        return lattice(self._context.mesh, self._context.degree)
+
     def _specs(self) -> dict[str, ParameterSpec]:
-        """Return what is declared of the properties the forms read that have a least value.
+        """Return what is declared of the properties the forms read that have a bound.
 
         By the physics or, for one that it does not declare, by a coupling it takes part in; not
         if another physics declares it too, since that one is told of it.
@@ -333,7 +440,7 @@ class PropertySigns:
         return {
             name: declared[name]
             for name in context.used_properties
-            if name in declared and declared[name].minimum is not None
+            if name in declared and _has_bound(declared[name])
         }
 
     def _cells(self) -> int:
@@ -352,7 +459,7 @@ class PropertySigns:
             return []
         context = self._context
         mesh = context.mesh
-        points = lattice(mesh, context.degree)
+        points = self._points()
         fields: dict[str, Any] = {}
         if state is not None and any(v.expression.fields for v in values):
             # A copy: what observe is given may be another function each time.

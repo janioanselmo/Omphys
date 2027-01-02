@@ -297,7 +297,11 @@ The run still succeeds, and the entry in `warnings` has the `kind` `below_minimu
 
 `lowest` is the lowest value and `at_m` is where it is. A transient step also gives `time_s`, when that was, and
 `since_s`, the first instant below. A diffusion coefficient given by a source has `source` in place
-of `material`. A principal value is named by its number, `thermal_conductivity[2]`. Ahead of a steep front
+of `material`. The same is done for the greatest value, such as 0.5 for a Poisson's ratio: the `kind` is
+then `above_maximum`, with `greatest_allowed` and `highest`. The parameters of boundary conditions and of
+sources that have such a limit are looked at too: a film coefficient or a rate constant below zero, an
+emissivity outside 0 to 1. Those of a condition are evaluated on its faces, and the entry has `condition`, its
+type, and `boundaries`. A principal value is named by its number, `thermal_conductivity[2]`. Ahead of a steep front
 a field may be slightly below zero at some nodes, and the property with it: that gives no warning. To be rid of
 a warning, give an expression that holds over every value of the field, such as
 `max(..., 0.01[W/(m*K)])`, or start from values near the solution you want.

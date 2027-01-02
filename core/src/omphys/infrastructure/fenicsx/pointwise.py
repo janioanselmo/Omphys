@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterator, Mapping
 from functools import cached_property, lru_cache
 from typing import Any
 
-__all__ = ["CHUNK", "NotReadError", "PointValues", "lattice", "span"]
+__all__ = ["CHUNK", "NotReadError", "PointValues", "lattice", "nodes_of_facets", "span"]
 
 CHUNK = 2000
 """Cells taken at once: the memory is that of the values of every operation on them."""
@@ -34,6 +34,24 @@ def lattice(mesh: Any, degree: int) -> Any:
 
     family, variant = basix.ElementFamily.P, basix.LagrangeVariant.gll_warped
     return basix.create_element(family, mesh.basix_cell(), max(degree, 1), variant).points
+
+
+def nodes_of_facets(mesh: Any, points: Any) -> Any:
+    """Return, by facet of the reference cell and point, whether the point is on the facet."""
+    import basix
+    import numpy as np
+
+    cell = mesh.basix_cell()
+    corners = basix.geometry(cell)
+    found = []
+    for facet in basix.topology(cell)[-2]:
+        start, *others = corners[facet]
+        away = points - start
+        if others:  # less its part in the plane of the facet
+            plane = np.array(others) - start
+            away = away - away @ np.linalg.pinv(plane) @ plane
+        found.append(np.abs(away).max(axis=1) < 1e-9)
+    return np.array(found)
 
 
 class PointValues:

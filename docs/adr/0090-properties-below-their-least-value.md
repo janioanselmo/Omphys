@@ -64,7 +64,22 @@ of the language with the compiled value, on straight and curved cells, to 1e-10.
 
 - No result changes. A model with constants and tables only does no extra work.
 - A property that is below only where the field is within 0.1 of its range of a right value is not told.
-- Not covered: the parameters of boundary conditions (a film coefficient, an emissivity) and of sources and
-  couplings other than the property itself; upper bounds, such as a Poisson's ratio near 0.5; in an
-  eigenvalue step, a property that reads the field of the modes.
+- Not covered: the parameters of couplings other than the property itself; in an eigenvalue step, a property that reads the field of the modes.
 - An expression that reads what the walk does not know is left out, with no warning: none of the language does today.
+
+## Addendum (2027-01-02, `NEGATIVE_BOUNDARY_PARAMETER`)
+
+The same check now also looks at:
+
+- **the greatest value** (`maximum`): a Poisson's ratio above 0.5, an emissivity above 1. The distance to the bound
+  takes the other sign, and the rest is the same. A value near the bound but on its right side says nothing;
+- **the parameters of boundary conditions and sources** with a `minimum` or a `maximum`, such as a film coefficient,
+  a contact resistance or a rate constant. As before, one with no bound (a heat flux, an external
+  temperature) is never looked at.
+
+A parameter of a condition counts only at the nodes of its faces: a film coefficient may be negative at the temperatures of
+the inside. The ripples of the table above were measured over cells, so the test of the whole cell (0.1) takes the
+cell next to the face, and that of one node (0.42) the nodes of the face.
+
+The parameters of couplings (`duty_factor`, the temperature of `reactions`) stay out: they belong to no physics,
+and the check follows one physics at a time.

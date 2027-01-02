@@ -366,6 +366,11 @@ def test_a_property_below_its_least_value_is_told_beside_the_fields_of_its_physi
         "0 W/(m·K): with such a value the equations may have another solution, and this one may "
         "be wrong. The lowest value is at 5 s."
     )
+    above = {**entry, "kind": "above_maximum", "property": "emissivity", "unit": ""}
+    above |= {"greatest_allowed": 1.0, "highest": 1.5, "boundaries": ["hot"], "regions": []}
+    (text,) = field_warnings({"warnings": [above]}, field)
+    assert text.startswith("The emissivity rises to 1.5 in hot, and it may not be more than 1:")
+    assert text.endswith("The highest value is at 5 s.")
     good, _ = checks({"warnings": [entry]}, Private([]))
     assert not any("warned of no field" in line for line in good)
 

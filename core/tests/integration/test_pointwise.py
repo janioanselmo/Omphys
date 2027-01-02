@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -120,3 +121,32 @@ def test_what_it_does_not_know_is_refused() -> None:
     for expression in (ufl.div(ufl.grad(u)), edges[0], other + 1, ufl.CellVolume(domain) * u):
         with pytest.raises(NotReadError):
             PointValues(expression, domain, points)
+
+
+@pytest.mark.parametrize(
+    ("shape", "facets", "nodes"),
+    [
+        ("interval", 2, 1),
+        ("triangle", 3, 3),
+        ("quadrilateral", 4, 3),
+        ("tetrahedron", 4, 6),
+        ("hexahedron", 6, 9),
+    ],
+)
+def test_the_nodes_of_each_facet_are_those_of_its_closure(
+    shape: str, facets: int, nodes: int
+) -> None:
+    """At degree 2, against the numbering of the element itself."""
+    import basix
+    import numpy as np
+
+    from omphys.infrastructure.fenicsx.pointwise import nodes_of_facets
+
+    cell = getattr(basix.CellType, shape)
+    mesh = SimpleNamespace(basix_cell=lambda: cell)
+    on = nodes_of_facets(mesh, lattice(mesh, 2))
+    assert on.shape[0] == facets and (on.sum(axis=1) == nodes).all()
+    variant = basix.LagrangeVariant.gll_warped
+    element = basix.create_element(basix.ElementFamily.P, cell, 2, variant)
+    for facet, closure in enumerate(element.entity_closure_dofs[-2]):
+        assert sorted(closure) == list(np.flatnonzero(on[facet]))
