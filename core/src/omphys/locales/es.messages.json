@@ -13,6 +13,11 @@
   "parameter {0}: {1:said}": "parámetro {0}: {1}",
   "probe {0}: {1:said}": "sonda {0}: {1}",
   "region integral {0}: {1:said}": "integral de región {0}: {1}",
+  "boundary integral {0}: {1:said}": "integral en el contorno {0}: {1}",
+  "physics {0} already reports {1} on its boundaries; give the integral another name": "la física {0} ya informa {1} en sus contornos; dé otro nombre a la integral",
+  "boundary {0} has no face on {1:names}": "el contorno {0} no tiene ninguna cara en {1}",
+  "{0:names} has no area to take the mean over; a boundary on the axis of revolution has none: ask for max or min, or put a line probe on it": "{0} no tiene área para la media; un contorno en el eje de revolución no tiene ninguna: pida max o min, o ponga en él una sonda de línea",
+  "boundary integrals ({0:names}) are not evaluated on a field that jumps on an interface ({1:names}) yet; leave them out, or mesh the layer that the condition stands for (ADR 0093)": "las integrales en contornos ({0}) todavía no se calculan en un campo que salta en una interfaz ({1}); quítelas, o ponga en la malla la capa que la condición representa (ADR 0093)",
   "column {0}: {1:said}": "columna {0}: {1}",
   "invalid YAML: {0:said}": "YAML no válido: {0}",
   "Value error, {0:said}": "valor no válido: {0}",
@@ -1140,7 +1145,7 @@
   "regions {0:names} have no cell in the mesh": "las regiones {0} no tienen ninguna celda en la malla",
   "boundary {0} does not touch its regions ({1:names})": "el contorno {0} no toca sus regiones ({1})",
   "boundary {0} touches its regions ({1:names}) on only {2} % of its area": "el contorno {0} toca sus regiones ({1}) solo en el {2} % de su área",
-  "a condition applies to a whole boundary: restrict it with a selector in geometry.source or split it": "una condición se aplica a un contorno entero: restrínjalo con un selector en geometry.source o divídalo",
+  "a condition or an integral applies to a whole boundary: restrict it with a selector in geometry.source or split it": "una condición o una integral se aplica al contorno entero: restrínjalo con una selección en geometry.source o divídalo",
   "{0:all}: the displacement is undetermined and the matrix singular, even if the loads balance": "{0}: el desplazamiento es indeterminado y la matriz singular, aunque las cargas se equilibren",
   "{0:all} until the load has turned it: the first iterations are singular, and the solution, if it converges, depends on them": "{0} hasta que la carga la haya girado: las primeras iteraciones son singulares, y la solución, si converge, depende de ellas",
   "{0:all} against almost no resistance (below {1} of the stiffness of the solid): the displacement may be large and is less accurate": "{0} casi sin resistencia (por debajo de {1} de la rigidez del sólido): el desplazamiento puede ser grande y es menos exacto",
@@ -1322,5 +1327,9 @@
   "the residual left in the equations is above that of a field of zeros, or of the start, though the steps of Newton's method are tiny: the field found is no solution": "el residuo que queda en las ecuaciones es mayor que el de un campo de ceros, o que el del inicio, aunque los pasos del método de Newton son minúsculos: el campo encontrado no es una solución",
   "look for a source, a property or a rate that takes huge values between the nodes of an element": "busque una fuente, una propiedad o una tasa que tome valores enormes entre los nodos de un elemento",
   "make that change more gradual, or try a smaller time step, a finer mesh or discretization.degree: 1": "haga ese cambio más gradual, o pruebe un paso de tiempo menor, una malla más fina o discretization.degree: 1",
-  "the two residuals are {0} and {1}": "los dos residuos son {0} y {1}"
+  "the two residuals are {0} and {1}": "los dos residuos son {0} y {1}",
+  "{0} on {1:names}: no area to spread it over; a boundary on the axis of revolution has none": "{0} en {1}: no hay área en que repartirlo; un contorno en el eje de revolución no tiene ninguna",
+  "{0} on {1:names}: spread evenly over {2} m^2": "{0} en {1}: repartido por igual en {2} m^2",
+  "{0} on {1:names}: spread evenly over {2} m; it is per metre of depth": "{0} en {1}: repartido por igual en {2} m; el valor es por metro de profundidad",
+  "{0} on {1:names}: spread evenly over {2} point(s); it is per square metre": "{0} en {1}: repartido por igual en {2} punto(s); el valor es por metro cuadrado"
 }

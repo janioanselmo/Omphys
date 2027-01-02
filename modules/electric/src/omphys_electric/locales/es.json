@@ -1,4 +1,5 @@
 {
+  "A value with its unit, e.g. '1 A'.": "Un valor con su unidad, por ejemplo '1 A'.",
   "A value with its unit, e.g. '1 A/m**2'.": "Un valor con su unidad, por ejemplo '1 A/m**2'.",
   "A value with its unit, e.g. '1 A/m**3'.": "Un valor con su unidad, por ejemplo '1 A/m**3'.",
   "A value with its unit, e.g. '1 C'.": "Un valor con su unidad, por ejemplo '1 C'.",
@@ -13,6 +14,7 @@
   "Conductors": "Conductores",
   "Contact resistance": "Resistencia de contacto",
   "Contact resistance between two regions: the normal current density is continuous and equals (V_first - V_second)/R_c; the potential jumps.": "Resistencia de contacto entre dos regiones: la densidad de corriente normal es continua e igual a (V_first - V_second)/R_c; el potencial salta.",
+  "Current": "Corriente",
   "Current density": "Densidad de corriente",
   "Current injected per unit volume.": "Corriente inyectada por unidad de volumen.",
   "Current source": "Fuente de corriente",
@@ -57,6 +59,9 @@
   "Thin resistive layer": "Capa resistiva delgada",
   "Thin resistive layer between two regions (an oxide, a coating, a glue): a contact resistance R_c = d/sigma_l; the potential jumps across it.": "Capa resistiva delgada entre dos regiones (un óxido, un recubrimiento, un adhesivo): una resistencia de contacto R_c = d/sigma_l; el potencial salta a través de ella.",
   "Total charge Q of the floating conductor (C; C/m per unit depth in plane 2D, C/m^2 per unit area in 1D); it may vary in time.": "Carga total Q del conductor flotante (C; C/m por unidad de profundidad en 2D plano, C/m^2 por unidad de área en 1D); puede variar en el tiempo.",
+  "Total current": "Corriente total",
+  "Total current into the body through the boundaries given, together; negative leaves it. In plane 2D, per metre of depth; in 1D, per square metre.": "Corriente total que entra en el cuerpo por los contornos dados, en conjunto; si es negativa, sale. En 2D plano, por metro de profundidad; en 1D, por metro cuadrado.",
+  "Total current, spread evenly over the boundaries given: the current density is the current divided by their area together, measured on the mesh. The potential may vary over them: this is not an electrode at one potential. Instead of normal_current_density.": "Corriente total, repartida por igual en los contornos dados: la densidad de corriente es la corriente dividida por el área conjunta, medida en la malla. El potencial puede variar en ellos: no es un electrodo a un solo potencial. En lugar de normal_current_density.",
   "Volumetric charge rho_v, e.g. fixed ions or a manufactured source.": "Carga volumétrica rho_v, por ejemplo iones fijos o una fuente manufacturada.",
   "Volumetric current source Q_j (mainly for manufactured solutions).": "Fuente de corriente volumétrica Q_j (sobre todo para soluciones manufacturadas).",
   "Zero charge": "Carga nula",
