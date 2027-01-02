@@ -34,18 +34,20 @@ All notable changes to this project are documented here. The format follows
 - GUI: a model of an earlier version is brought to the present format when it is opened. A line over the model says so, and
   where saving keeps the file as it was (`<name>.bak`). A model that uses a module that is not installed stays in its version,
   and the line says which type is missing (#823).
+- For a monolithic group without a flow or a mixed solid, `linear_solver: iterative` is now the field split with its defaults. The
+  manifest says `fgmres` and lists the blocks (#842).
 - The FreeCAD add-on writes `schema_version: 2`, always with the element degree of a solid. A new solver object has
   `ElementDegree` 2; a saved document keeps its own. It warns of a solid in `ExtraYaml` without an element degree (#823).
 
 ### Fixed
 
-- A coupled group solved by an iterative solver stops by the scale of each physics, and not by that of the largest one: a small
-  field beside a large one was left unsolved, with a warning or an error (ADR 0018, #842).
-- A coupled group converges when a field goes back to zero, or is zero and another physics reads it: nothing drives it, and it
-  is set to zero (ADR 0018, #842).
+- `linear_solver: fieldsplit` solves each physics of a monolithic group on its own scale. The equations of a small field could
+  stay unsolved, with only a warning: the potential was wrong by 4 % in one case (ADR 0018, #842).
+- A coupled group, monolithic or segregated, no longer stops when a field is zero or goes back to zero and another physics
+  reads it: nothing drives it, and it is set to zero (ADR 0018, #842).
 - The iterative solver of a monolithic group reports loads that are not finite as a failed solve (#842).
-- Long studies with MPI give back the communicators of each linear solver: a run of many steps or values could stop for lack
-  of them (#840).
+- Runs with MPI give back the communicators of every solver. A process that ran many models ended without a message: after some
+  90 flows with `linear_solver: iterative`, later with coupled groups, eigenvalue steps and the multigrid of a solid (#840).
 - `omphys migrate` accepts a map taken with `<<` that is empty or that a migration changes (#823).
 
 ## [1.7.0] - 2027-01-02
