@@ -345,7 +345,7 @@ def test_after_a_failure_this_version_goes_on(
     assert window.save()
 
 
-@pytest.mark.parametrize("which", ["en", "pt_BR"])
+@pytest.mark.parametrize("which", ["en", "es", "pt_BR"])
 def test_each_problem_has_its_words(make: Make, which: str) -> None:
     window = make()
     language.use(which)

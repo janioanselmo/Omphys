@@ -1181,8 +1181,8 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
 - **Small screens:** at 1366 × 768 the forms fit without scrolling sideways, up to 125 %
   scaling; at 150 % the widest ones (a list of materials) still scroll, and the *Results* and
   *Sweep* tabs scroll down with the window. The panels can be closed (*View*) or made narrower.
-- **Language:** the interface follows the language of the system, English or Portuguese; *Edit → Preferences...* chooses
-  one, from the next start, and also light or dark colours. In Portuguese, the guide and a few messages of *Problems* are still in English; the tooltip of a translated one has what
+- **Language:** the interface follows the language of the system, English, Spanish or Portuguese; *Edit → Preferences...* chooses
+  one, from the next start, and also light or dark colours. In Spanish and Portuguese, the guide and a few messages of *Problems* are still in English; the tooltip of a translated one has what
   the check said in English, the same as in `omphys validate`. The YAML text, the units and the way
   of writing numbers are the same in every language. The search finds a title in both.
 - **Installer:** the Windows `.exe` comes with 1.3.0, unsigned for now
