@@ -257,7 +257,12 @@ from omphys.infrastructure.fenicsx.state_elimination import (
     eliminate_states,
     stand_in,
 )
-from omphys.infrastructure.fenicsx.state_failure import newton_failed, with_state_faults
+from omphys.infrastructure.fenicsx.state_failure import (
+    PhysicsFailedError,
+    failed_physics,
+    newton_failed,
+    with_state_faults,
+)
 from omphys.infrastructure.fenicsx.streamline import TakesStreamlineTest
 from omphys.infrastructure.fenicsx.supports import RigidMotions, SupportCheck, supports_of_one
 from omphys.infrastructure.fenicsx.table_range import (
@@ -1652,7 +1657,8 @@ class _Block:
                 except SimulationError as error:
                     if not retry:
                         msg = f"physics {self.labels} (monolithic): {error}"
-                        raise SimulationError(msg, error.location) from error
+                        labels = [m.label for m in self.members]
+                        raise PhysicsFailedError(msg, labels, error.location) from error
                     stuck = True  # the accepted fields are left as they were
                 norms = self.row_norms()
                 relative = [n / scale for n, scale in zip(norms, scales, strict=True)]
@@ -2626,7 +2632,9 @@ def solve_cluster(
         except SimulationError as error:
             said = with_state_faults(error, [m.context for m in members.values()])
             if newton_failed(error):  # on every process
-                reasons = [text for one in weak if (text := one.explain())]
+                failed = failed_physics(error) or labels  # the contrast of another is no reason
+                blamed = [one for one in weak if one.label in failed]
+                reasons = [text for one in blamed if (text := one.explain())]
                 said = "; ".join([str(said), *reasons])
             raise SimulationError(
                 f"coupled physics {', '.join(labels)}: {said}", error.location
@@ -2817,7 +2825,8 @@ def _solve_member(member: _Member, relaxation: float) -> None:
     try:
         member.solve(relaxation)
     except SimulationError as error:
-        raise SimulationError(f"physics {member.label}: {error}", error.location) from error
+        msg = f"physics {member.label}: {error}"
+        raise PhysicsFailedError(msg, [member.label], error.location) from error
 
 
 @contextmanager
@@ -2888,7 +2897,7 @@ def _unsolved(label: str, left: float, data: float) -> NewtonFailedError:
         f"physics {label}: {NO_SOLUTION}; {ADVICE_UNSOLVED}; the two residuals are "
         f"{left:.3g} and {data:.3g}"
     )
-    return NewtonFailedError(msg)
+    return NewtonFailedError(msg, physics=(label,))
 
 
 def _refuse_unsolved(
@@ -3381,6 +3390,7 @@ class _MemberParts:
         from omphys.infrastructure.fenicsx.mixed_member import MixedMember
 
         self._member = member
+        self.label = member.label
         self._parts: FloatingParts | None = None
         self._has = False
         self._looked = False
