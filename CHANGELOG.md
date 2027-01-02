@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Accuracy page: what was verified from 1 nm to 1 km with loads from 1e-12 to 1e12, and the limits (#834).
 - A flow with inertia whose mesh is too coarse for it gets a note, with the share of the volume, the region, a place and what
   to do; and one when fluid comes back in through an outlet, where the equations may have more than one solution
   (ADR 0086, addendum, #826).
@@ -169,6 +170,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Parts of some micrometres: each side of a hole or a cylinder of 1 um is found alone (the `bottom` of a cylinder also took
+  its other faces, and the result was wrong), and a probe reads the cell that holds its point. A cavity that the CAD kernel
+  loses is now an error, and shapes too small for it, or too large for Gmsh, say what to do (#834).
+- Periodic sides work in meshes of nanometres; the energy density of weak electric fields in small parts is no longer 0;
+  events in steps shorter than 1e-12 s come at their time (#834).
+- An `external_temperature` that reads the temperature or a global variable no longer stops the run with a traceback (#834).
 - A run no longer ends in PETSc's own error (code 101) after a matrix that the direct solver finds singular: the next solve
   starts with a new factorisation, an adaptive step is tried again, smaller, and a run that cannot go on says when, which
   physics and what to do (ADR 0029, #831).
