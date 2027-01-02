@@ -18,7 +18,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_chemistry-${{ version }}.tar.gz
-  sha256: b1ef6bcbd791e898a680aa98959b1f134ec812e89f080a5650b73d9581bf53bf
+  sha256: 464ffdcf63bd33168faaa42926e77402cf2f7c9da9fb8748797c4943e9632f3a
 
 build:
   noarch: python

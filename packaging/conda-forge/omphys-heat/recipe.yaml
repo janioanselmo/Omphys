@@ -16,7 +16,7 @@ package:
 
 source:
   url: https://files.pythonhosted.org/packages/source/o/${{ name }}/omphys_heat-${{ version }}.tar.gz
-  sha256: d95bfcde7b87cb215e3e6f6ea0d2d26053a5383bcd8f0b191e9fb1916913ea06
+  sha256: 538f3c6c72a6115b0f82b889d62e4305cbe3e6c8546e484c943f4197bcb9afb8
 
 build:
   noarch: python
