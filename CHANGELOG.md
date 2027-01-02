@@ -16,6 +16,11 @@ All notable changes to this project are documented here. The format follows
   and the window. On an interface between two regions, `side` says which one is read. An integral cannot take the name of a
   quantity that the physics reports on its boundaries, as `heat_flow` (ADR 0093, #843).
 - GUI: the window, its forms and the messages of a run in Spanish, in *Edit → Preferences...* (ADR 0073).
+- GUI: the menu of a field of names gives all the boundaries or regions at once, or those that nothing else has yet.
+- GUI: a region takes its material from its right-click menu, and *Colour by* shows the geometry by material, with a legend.
+- GUI: a region is hidden, or made see-through, from its right-click menu, to reach the faces inside; *Show all* brings back
+  everything.
+- GUI: a property that changes with a quantity is a table: typed, pasted from a spreadsheet or read from a CSV file.
 - `rotation.angle` of periodic sides takes a constant expression of the parameters, as `{expression: 2*pi/n}` (#823).
 - A migrator of a module may say with which version of the core it was released (`Migrator(core=...)`, #823).
 
