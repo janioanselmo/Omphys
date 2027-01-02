@@ -39,6 +39,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A coupled group solved by an iterative solver stops by the scale of each physics, and not by that of the largest one: a small
+  field beside a large one was left unsolved, with a warning or an error (ADR 0018, #842).
+- A coupled group converges when a field goes back to zero, or is zero and another physics reads it: nothing drives it, and it
+  is set to zero (ADR 0018, #842).
+- The iterative solver of a monolithic group reports loads that are not finite as a failed solve (#842).
+- Long studies with MPI give back the communicators of each linear solver: a run of many steps or values could stop for lack
+  of them (#840).
 - `omphys migrate` accepts a map taken with `<<` that is empty or that a migration changes (#823).
 
 ## [1.7.0] - 2027-01-02
