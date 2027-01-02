@@ -25,6 +25,7 @@ from omphys.infrastructure.fenicsx.coupled import (
     _row_scales,
     reported_residuals,
 )
+from omphys.infrastructure.fenicsx.fields_block import _GroupTest
 
 
 class _Newton:
@@ -171,6 +172,31 @@ def test_only_the_accepted_rows_above_the_tolerance_are_reported_anew() -> None:
     relative, norms, scales = [1e3, 1e3, 1e3], [1e-9] * 3, [1e-12] * 3
     shown = reported_residuals(relative, norms, scales, 1e-8, lambda: [1e-3, 1e-15, NAN])
     assert shown == [pytest.approx(1e-6), 1e3, 1e3]  # smaller data, or none: as it was
+
+
+def test_a_group_with_a_flow_reports_its_rows_in_the_same_way() -> None:
+    """Its test of each iteration is another one (``fields_block._GroupTest``)."""
+
+    class Member:
+        levels = (0,)
+
+        def __init__(self, label: str, data: float) -> None:
+            self.label, self.data = label, data
+
+        def judged(self, scale: float, floor: float) -> tuple[float, float]:
+            return scale, floor
+
+        def residual_norm(self, linearised: bool = False) -> float:
+            assert linearised
+            return self.data
+
+    members: Any = [Member("product", 0.018), Member("heat", 7.0)]
+    unknowns = [SimpleNamespace(function_space=None)] * 2
+    test = _GroupTest(members, unknowns, [1.0, 1.0])
+    test._rtol, test._scales = 1e-8, [3.4e-29, 1.0]
+    test._judge([5.2e-14, 1e-12], [9e-12, 0.0])
+    assert test.solved
+    assert test.reported() == pytest.approx({"product": 5.2e-14 / 0.018, "heat": 1e-12})
 
 
 def test_a_small_row_is_solved_without_an_absolute_tolerance() -> None:
