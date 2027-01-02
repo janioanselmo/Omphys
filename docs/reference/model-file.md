@@ -1,4 +1,4 @@
-# Model file (`schema_version: 1`)
+# Model file (`schema_version: 2`)
 
 A model is one YAML file. This page has the rules for all of it and an example with its keys; each
 block is explained in a page of its own:
@@ -37,7 +37,7 @@ in space, time or the solved field: see [Values that vary](model-materials.md#va
 Any value may refer to a model parameter as `$name` or `$(expression)`: see
 [Parameters and sweeps](model-materials.md#parameters-and-sweeps).
 
-`schema_version` is the version of this format, an integer; 1 is the only one so far. A file
+`schema_version` is the version of this format, an integer; 2 is the present one. A file
 of an older version is read with a warning and `omphys migrate` rewrites it; one of a newer
 version is refused: see [Update files of an older schema
 version](../how-to/update-older-model-files.md).
@@ -45,8 +45,8 @@ version](../how-to/update-older-model-files.md).
 ## The keys of a file
 
 ```yaml
-schema_version: 1                 # required
-schemas: {}                       # optional; {<module>: <version>} for modules not at version 1
+schema_version: 2                 # required
+schemas: {}                       # optional; {<module>: <version>} where schema_version does not say it
 name: copper_slab                 # letters, digits, _ - . ; starts with a letter
 description: Free text.
 
@@ -99,7 +99,7 @@ physics:
   heat:                           # setup label
     type: heat_transfer           # a physics published by an installed module
     regions: [slab]               # optional; default: every region
-    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default; 2 for laminar_flow, electromagnetic_waves and cavity_modes), 2, 3
+    discretization: {degree: 2}   # optional; Lagrange elements of degree 1 (default; 2 for solids, laminar_flow, electromagnetic_waves and cavity_modes), 2, 3
     # options: {material_model: neo_hookean}   # choices a physics offers (ADR 0034); see below
     boundary_conditions:
       - {type: temperature, boundaries: hot_face, temperature: 100 degC}

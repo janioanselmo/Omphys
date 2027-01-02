@@ -17,6 +17,7 @@ import io
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,7 @@ KeyPath = tuple[str | int, ...]
 
 
 NEW_MODEL = """\
-schema_version: 1
+schema_version: 2
 name: untitled
 description: ''
 
@@ -124,6 +125,22 @@ class ScalarEdit:
     key: bool = False
 
 
+def _same_file(one: Path, other: Path) -> bool:
+    """Whether two paths are of the same file, however each is written."""
+    try:
+        return one.samefile(other)
+    except OSError:  # one of them does not exist
+        return one.resolve() == other.resolve()
+
+
+@lru_cache(maxsize=4)
+def _earlier(text: str) -> bool:
+    """Whether a text is of an earlier version of the format."""
+    from omphys.interfaces.api import earlier_version
+
+    return earlier_version(text)
+
+
 class ModelDocument:
     r"""A model file being edited.
 
@@ -149,6 +166,7 @@ class ModelDocument:
         self.path = path
         self._saved_text = text if path is not None else ""
         self._offered = NEW_MODEL
+        self._held = ""
         self._text = ""
         self._data: Any = None
         self._problem: SyntaxProblem | None = None
@@ -228,10 +246,58 @@ class ModelDocument:
                     line
                 )
             ) from error
+        if self.path is not None and _same_file(target, self.path):
+            backup = self.backup
+            if backup is not None and not backup.exists():
+                write_whole(backup, self._saved_text.encode("utf-8"))
         write_whole(target, content)
         self.path = target
         self._saved_text = self._text
         return target
+
+    @property
+    def backup(self) -> Path | None:
+        """Where saving keeps the file of an earlier version as it was; ``None`` without one.
+
+        ``<name>.bak``, or ``<name>.2.bak`` and so on when another text has that name. It is told
+        by the two texts, so a model recovered after a crash, or one that Undo took back and Redo
+        brought again, has its copy too.
+        """
+        if self.path is None or not _earlier(self._saved_text) or _earlier(self._text):
+            return None
+        kept = self._saved_text.encode("utf-8")
+        place, number = self.path.with_name(f"{self.path.name}.bak"), 1
+        while place.exists() and not (place.is_file() and place.read_bytes() == kept):
+            number += 1
+            place = self.path.with_name(f"{self.path.name}.{number}.bak")
+        return place
+
+    def update(self) -> tuple[str, ...] | None:
+        """Bring a model of an earlier version of Omphys to the present format (ADR 0091).
+
+        The results stay the same. Its file changes only when the model is saved, and is then
+        kept at :attr:`backup`.
+
+        Returns
+        -------
+        tuple of str or None
+            What was written in another way, in English, perhaps nothing but the version; ``None``
+            for a model of this version, or one that cannot be brought: :attr:`held` or its check
+            then tells why.
+        """
+        from omphys.interfaces.api import migrate_text
+
+        report = migrate_text(self._text)
+        self._held = report.problems[0].message if report.needed and not report.ok else ""
+        if not report.ok or not report.needed:
+            return None
+        self.set_text(report.after)
+        return tuple(note for result in report.results for note in result.notes)
+
+    @property
+    def held(self) -> str:
+        """Why :meth:`update` left the model in the format of its version, in English."""
+        return self._held
 
     @property
     def modified(self) -> bool:

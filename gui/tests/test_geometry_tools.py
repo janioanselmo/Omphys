@@ -9,7 +9,7 @@ from omphys_gui.model.document import ModelDocument
 from omphys_gui.model.geometry_tools import CREATE, DRAW, IMPORT, TRANSFORMS, start, tools
 
 PLATE = """\
-schema_version: 1
+schema_version: 2
 name: plate
 geometry:
   space: 2d
@@ -25,7 +25,7 @@ geometry:
       left: block.xmin
 """
 ONE = """\
-schema_version: 1
+schema_version: 2
 name: one
 geometry:
   space: 3d

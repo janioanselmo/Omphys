@@ -52,8 +52,8 @@ Natural frequencies and mode shapes come from ``eigenfrequency`` steps (ADR 0028
 mass of the density, which the material then needs.
 
 A model chooses Lagrange elements of degree 1 or 2 for the displacement
-(``discretization: {degree: 2}``, ADR 0017); each is verified by MMS. P1
-elements are stiff in bending (shear locking): use P2 for beams and plates.
+(``discretization: {degree: 1}``, ADR 0017); each is verified by MMS. P2 is the
+default (ADR 0091): P1 elements are stiff in bending (shear locking).
 
 Both interfaces are quasi-static (no inertia, ADR 0018): in a transient step
 the displacement is the stationary solution at each instant, with that
@@ -1073,6 +1073,7 @@ SOLID_MECHANICS = PhysicsInterface(
     source_types=SOURCES,
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
+    preferred_degree=2,
     quasi_static=True,
     rules=(solid_rules, mixed_rules, elastic_interface_rules, pressure_direction_rules),
     step_rules=(mixed_buckling_rule,),
@@ -1106,6 +1107,7 @@ SOLID_MECHANICS_PLANE_STRESS = PhysicsInterface(
     source_types=SOURCES,
     material_properties=MATERIAL_PROPERTIES,
     degrees=(1, 2),
+    preferred_degree=2,
     quasi_static=True,
     rules=(solid_rules, elastic_interface_rules, pressure_direction_rules),
     static_rules=(support_rules,),

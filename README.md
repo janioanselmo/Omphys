@@ -23,7 +23,7 @@ It is built on proven open-source tools ([FEniCSx](https://fenicsproject.org/),
 physics-agnostic core.
 
 > **Status: in beta, with stable releases since 1.0.0 (13 December 2026).** The core, the model file
-> (`schema_version: 1`), the Gmsh and FEniCSx adapters and every module below run end to
+> (`schema_version: 2`), the Gmsh and FEniCSx adapters and every module below run end to
 > end, are verified (manufactured and analytical solutions) and agree with an independent
 > reference solution in the validation cases. From 1.0 on, the model file and the public API change only in a backward-compatible
 > way within 1.x (Semantic Versioning). The paper is out as a
@@ -178,7 +178,7 @@ units; `omphys validate` checks it anywhere and `omphys run` solves it
 (`examples/thermal/layered_plate`):
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: layered_plate
 geometry:
   space: 3d

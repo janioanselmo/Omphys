@@ -150,8 +150,8 @@ materials:
   axisymmetric models; `{axes: {e1: [...], e2: [...]}}` (recommended; normalised,
   `e3 = e1 x e2`; constant axes must be orthogonal within 1e-8 rad) or
   `{angles: [alpha, beta, gamma]}` (intrinsic rotations about z, then the new y,
-  then the new x: Z-Y'-X'') in 3D. Angles in any pint unit (a bare number is in
-  rad; one above 2π, or a whole number other than zero, gets a warning: write `45 deg`). Components and angles may be expressions of the coordinates and
+  then the new x: Z-Y'-X'') in 3D. Angles in any pint unit, always given (`45 deg`; a number
+  alone is refused). Components and angles may be expressions, in rad, of the coordinates and
   parameters only (no field, variable or `t`); varying axes are normalised by the
   solver and keeping them orthogonal is the model's responsibility (a run note
   says so). Without `orientation` the local axes are the model's axes.

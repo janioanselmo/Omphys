@@ -46,7 +46,7 @@ from omphys.infrastructure.material_db.yaml_library import YamlMaterialLibrary
 from omphys.infrastructure.plugins.physics_catalog import EntryPointPhysicsCatalog
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: bar
 parameters:
   k: 16 W/(m*K)

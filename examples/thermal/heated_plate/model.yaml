@@ -3,7 +3,7 @@
 # The solution is known in closed form (see README.md): 322.013 K (48.86 degC) at the
 # bottom-left corner, 304.287 K at the bottom-right one, and 2000 W per metre of depth
 # leaving through the cooled top face.
-schema_version: 1
+schema_version: 2
 name: heated_plate
 description: Plate 10 cm x 2 cm, heated from below by q(x) = 20 + 10 cos(pi x / 10 cm) kW/m^2.
 

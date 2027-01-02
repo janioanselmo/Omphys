@@ -31,7 +31,7 @@ from omphys_gui.model.outline import outline
 from omphys_gui.model.schema import SchemaIndex
 
 PLATE = """\
-schema_version: 1
+schema_version: 2
 name: plate
 geometry:
   space: 2d
@@ -73,7 +73,7 @@ def _geometry(document: ModelDocument) -> Any:
 
 
 def test_what_is_built_is_what_would_be_written_by_hand(index: SchemaIndex) -> None:
-    document = ModelDocument("schema_version: 1\nname: p\ngeometry:\n  space: 3d\n")
+    document = ModelDocument("schema_version: 2\nname: p\ngeometry:\n  space: 3d\n")
     assert add_shape(document, "box") == "box"
     assert _geometry(document)["source"]["regions"] == {"box": "box"}  # something to see
     assert add_shape(document, "cylinder") == "cylinder"
@@ -82,7 +82,7 @@ def test_what_is_built_is_what_would_be_written_by_hand(index: SchemaIndex) -> N
     combine(document, index, "difference", selection, "plate")
     add_sides(document, "bore", ["cylinder.outer"])
     assert document.text == (
-        "schema_version: 1\n"
+        "schema_version: 2\n"
         "name: p\n"
         "geometry:\n"
         "  space: 3d\n"

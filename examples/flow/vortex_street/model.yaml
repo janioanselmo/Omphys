@@ -1,7 +1,7 @@
 # A vortex street: a fluid that flows past a round post swings from side to side behind it.
 # Run it with:  omphys run examples/flow/vortex_street/model.yaml
 # The channel, the fluid and the speed are those of a published benchmark (README.md), Reynolds number 100.
-schema_version: 1
+schema_version: 2
 name: vortex_street
 description: Flow past a cylinder at Reynolds number 100, whose wake sheds vortices, one side after the other.
 parameters:

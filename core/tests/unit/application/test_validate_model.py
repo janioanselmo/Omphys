@@ -141,7 +141,7 @@ class FakeReader:
 
 def base() -> dict[str, Any]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "slab",
         "geometry": {"space": "3d", "regions": ["slab"], "boundaries": ["hot", "cold"]},
         "materials": {"copper": {"library": "metals/copper", "regions": "slab"}},

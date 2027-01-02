@@ -38,7 +38,7 @@ only in a 1 mm layer at the outlet. At the outlet $c(L) = 0.36861$ mol/m³.
 ## 1. Read the model
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: reactive_channel
 description: Channel 1 m x 10 cm, plug flow at 1 mm/s, dispersion 1e-6 m^2/s, decay 1e-3 1/s.
 ```

@@ -109,11 +109,11 @@ def choice(document: ModelDocument) -> MeshChoice:
 
 
 def _stiff_solid(document: ModelDocument) -> bool:
-    """Whether a solid has elements of degree 1, the degree of one that gives none."""
+    """Whether a solid has elements of degree 1."""
     physics = document.value(("physics",))
     return any(
         str(setup.get("type", "")).startswith("solid_mechanics")
-        and document.value(("physics", str(name), "discretization", "degree")) in (None, 1)
+        and document.value(("physics", str(name), "discretization", "degree")) == 1
         for name, setup in (physics.items() if isinstance(physics, Mapping) else ())
         if isinstance(setup, Mapping)
     )

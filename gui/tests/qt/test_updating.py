@@ -34,7 +34,7 @@ from .. import release_server as rs
 from ..update_world import NEW, NEW_ENGINE, OLD, World
 
 BRING = install_files._bring
-MODEL = "schema_version: 1\nname: plate\n"
+MODEL = "schema_version: 2\nname: plate\n"
 
 
 class Pc(World):

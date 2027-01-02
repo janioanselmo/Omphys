@@ -88,7 +88,7 @@ def test_the_first_tool_used_on_a_primitive_makes_it_a_shape(
     window: MainWindow, qtbot: QtBot
 ) -> None:
     text = (
-        "schema_version: 1\nname: one\ngeometry:\n  space: 3d\n  regions: [steel]\n"
+        "schema_version: 2\nname: one\ngeometry:\n  space: 3d\n  regions: [steel]\n"
         "  boundaries: [base]\n  source: {primitive: box, size: [4 cm, 2 cm, 1 cm], "
         "sides: {base: zmin}}\n"
     )

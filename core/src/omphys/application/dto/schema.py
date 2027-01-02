@@ -1,4 +1,4 @@
-"""Pydantic v2 schema of the model and material files, ``schema_version: 1`` (ADR 0004).
+"""Pydantic v2 schema of the model and material files (ADR 0004).
 
 These classes only describe the shape of the files. Units, names and
 cross-references are checked when the documents are converted into domain
@@ -69,8 +69,11 @@ def _not_a_flag(value: Any) -> Any:
 WholeNumber = Annotated[int, BeforeValidator(_not_a_flag)]
 """A whole number; ``true`` is not one."""
 
-SchemaVersion = Annotated[Literal[1], BeforeValidator(_not_a_flag)]
-"""The version of the format of the file."""
+SchemaVersion = Annotated[Literal[2], BeforeValidator(_not_a_flag)]
+"""The version of the format of a model file."""
+
+MaterialSchemaVersion = Annotated[Literal[1], BeforeValidator(_not_a_flag)]
+"""The version of the format of a material file."""
 
 
 NameList = Annotated[list[str], BeforeValidator(_as_list), OneOrList]
@@ -211,8 +214,8 @@ class OrientationDoc(_Strict):
     - ``angles`` (3D): ``[alpha, beta, gamma]``, intrinsic rotations about z, then
       the new y, then the new x (Z-Y'-X'', "yaw, pitch, roll").
 
-    Angles are quantities (``"30 deg"``, ``"0.5 rad"``) or expressions of the
-    coordinates (in rad); they may not read fields, variables or ``t``.
+    Angles are quantities, always with their unit (``"30 deg"``, ``"0.5 rad"``), or
+    expressions of the coordinates (in rad); they may not read fields, variables or ``t``.
     """
 
     angle: QuantityText | ExpressionDoc | None = None
@@ -312,7 +315,7 @@ class PropertyDoc(_Strict):
 class MaterialFileDoc(_Strict):
     """A material library file (``data/materials/<field>/<name>.yaml``)."""
 
-    schema_version: SchemaVersion
+    schema_version: MaterialSchemaVersion
     id: str
     name: str
     description: str = ""
@@ -448,12 +451,12 @@ class MeshDoc(_Strict):
 class RotationDoc(_Strict):
     """Rotation of a periodic constraint (ADR 0052): ``x_target = R (x_source - center) + center``.
 
-    ``angle`` has a unit (``"30 deg"``; a bare number is in rad); ``center`` has
-    lengths, one per coordinate. ``axis`` (three numbers) only in 3D; a 2D
-    rotation is about the out-of-plane axis.
+    ``angle`` has a unit (``"30 deg"``), or is an expression of the parameters, in rad
+    (``{expression: 2*pi/n}``); ``center`` has lengths, one per coordinate. ``axis`` (three
+    numbers) only in 3D; a 2D rotation is about the out-of-plane axis.
     """
 
-    angle: QuantityText
+    angle: QuantityText | ExpressionDoc
     center: list[QuantityText] = Field(min_length=2, max_length=3)
     axis: list[float] | None = Field(default=None, min_length=3, max_length=3)
 

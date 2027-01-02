@@ -4,7 +4,7 @@
 # thermal_expansion turns it into the strain alpha (T - T_ref) of the solid (one-way).
 # A long pipe in plane strain: the ends are held axially (u_z = 0). See README.md for
 # the closed form (Timoshenko and Goodier) the results match.
-schema_version: 1
+schema_version: 2
 name: thermal_stress_pipe
 description: Steel pipe, bore 100 mm, outside 200 mm radius, 100 K across the wall.
 

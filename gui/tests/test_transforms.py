@@ -34,7 +34,7 @@ from omphys_gui.model.schema import SchemaIndex
 from omphys_gui.model.transforms import AROUND, LINE, starting
 
 HOLES = """\
-schema_version: 1
+schema_version: 2
 name: plate
 geometry:
   space: 3d

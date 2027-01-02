@@ -9,7 +9,7 @@ import pytest
 from omphys.interfaces.api import validate
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: cavity
 geometry:
   space: 3d

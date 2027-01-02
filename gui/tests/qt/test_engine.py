@@ -100,7 +100,7 @@ def test_a_sweep_from_the_window_with_two_points_at_once(
 
 
 HEATED = """\
-schema_version: 1
+schema_version: 2
 name: heated_wall
 geometry:
   space: 1d
@@ -127,7 +127,7 @@ output:
 and their integral lacks 10 h^2: 0.1 with cells of 0.1 m."""
 
 CORNER = """\
-schema_version: 1
+schema_version: 2
 name: corner
 geometry:
   space: 2d

@@ -190,7 +190,7 @@ def test_a_finding_keeps_what_the_check_said() -> None:
 @pytest.mark.usefixtures("portuguese")
 def test_real_errors_are_told_and_many_of_them_quickly() -> None:
     wrong = "".join(f"  p{n}: {{type: nope{n}, regions: [r{n}]}}\n" for n in range(300))
-    result = validate(f"schema_version: 1\nname: m\nmeshx: 1\nphysics:\n{wrong}")
+    result = validate(f"schema_version: 2\nname: m\nmeshx: 1\nphysics:\n{wrong}")
     assert len(result.findings) >= 2
     start = time.perf_counter()
     told = translated(result.findings)
@@ -206,7 +206,7 @@ def test_what_is_missing_is_still_found_in_a_translated_check() -> None:
     from omphys_gui.model.schema import SchemaIndex
 
     data = {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "m",
         "geometry": {"space": "2d", "regions": ["wall"], "boundaries": ["hot"]},
         "physics": {"heat": {"type": "heat_transfer"}},

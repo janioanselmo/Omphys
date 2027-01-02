@@ -204,7 +204,7 @@ _CONDITIONS: Mapping[Goal, str] = {
 
 # A thin wall makes small cells: at the level "normal" the pipe has 38 000, at "coarse" 6 000.
 _MODEL = """\
-schema_version: 1
+schema_version: 2
 name: {name}
 description: {description}
 

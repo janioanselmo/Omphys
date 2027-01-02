@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from ruamel.yaml import YAML
-from ruamel.yaml.comments import CommentedMap
+from ruamel.yaml.comments import CommentedMap, merge_attrib
 from ruamel.yaml.constructor import RoundTripConstructor
 from ruamel.yaml.representer import RoundTripRepresenter
 
@@ -62,6 +62,13 @@ class MergingMap(CommentedMap):  # type: ignore[misc,unused-ignore]
         for referent in self._ref:
             referent.update_key_value(key)
 
+    def stand_alone(self) -> None:
+        """Write in the map the keys that it takes with ``<<``, and take them no more."""
+        if self.merge:
+            for key in list(self):
+                self._ok.add(key)
+            setattr(self, merge_attrib, [])
+
     def rename_key(self, old: Any, new: Any) -> None:
         """Rename a key in its place, with its comments; one taken with ``<<`` where it is."""
         if old not in self._ok:
@@ -97,6 +104,18 @@ class _Representer(RoundTripRepresenter):  # type: ignore[misc,unused-ignore]
 
 _Constructor.add_constructor("tag:yaml.org,2002:map", _Constructor.construct_yaml_map)
 _Representer.add_representer(MergingMap, _Representer.represent_dict)
+
+
+def set_apart(node: Any, seen: set[int] | None = None) -> None:
+    """Make every map in a document stand alone (:meth:`MergingMap.stand_alone`)."""
+    seen = set() if seen is None else seen
+    if id(node) in seen or not isinstance(node, MergingMap | list):
+        return
+    seen.add(id(node))
+    for value in list(node.values() if isinstance(node, MergingMap) else node):
+        set_apart(value, seen)
+    if isinstance(node, MergingMap):
+        node.stand_alone()
 
 
 def round_trip_yaml() -> YAML:

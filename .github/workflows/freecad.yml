@@ -8,7 +8,9 @@
 # large (about 4.4 GB, 7 to 8 min to install), so this job runs weekly, by hand and on PRs
 # that touch the add-on or the FreeCAD documents, and it is not a required check.
 # Last, the same add-on reaches the engine in its docker mode, with the published image: cases of
-# freecad_smoke.py, then runner/tests/test_docker.py (owner of the files, MPI, cancelling).
+# freecad_smoke.py, then runner/tests/test_docker.py (owner of the files, MPI, cancelling). If that
+# image does not read the version of the files that this checkout writes (ADR 0091), the packages
+# of the checkout replace its own in a layer over it: no build of the whole image, which is long.
 # It also runs the tests of the cells of a document (ADR 0067 §2), which call this FreeCADCmd.
 name: FreeCAD
 
@@ -111,10 +113,42 @@ jobs:
           docker pull -q "$ENGINE_IMAGE"
           docker run --rm "$ENGINE_IMAGE" omphys --version
           id
+      - name: The same image with the packages of this checkout, if it cannot read its files
+        id: engine
+        run: |
+          reads='from omphys.application.dto import migration as m; print(m.CORE_SCHEMA_VERSION)'
+          here=$(python -c "$reads")
+          there=$(docker run --rm "$ENGINE_IMAGE" python -c "$reads")
+          echo "schema_version: $here in this checkout, $there in the image"
+          if [ "$here" = "$there" ]; then
+            echo "image=$ENGINE_IMAGE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          folders=()
+          for name in $(docker run --rm "$ENGINE_IMAGE" python -m pip list --format=freeze |
+            sed -n 's/^\(omphys[a-z_-]*\)==.*/\1/p' | tr _ -); do
+            case $name in
+              omphys) folders+=(./core) ;;
+              omphys-runner) folders+=(./runner) ;;
+              *) folders+=("./modules/${name#omphys-}") ;;
+            esac
+          done
+          wheels="$RUNNER_TEMP/wheels"
+          python -m pip wheel -q --no-deps -w "$wheels" "${folders[@]}"
+          docker build -t omphys:checkout -f - "$wheels" <<END
+          FROM $ENGINE_IMAGE
+          USER root
+          COPY *.whl /tmp/wheels/
+          RUN /opt/omphys/bin/python -m pip install --no-cache-dir --no-deps --no-index \
+                --force-reinstall /tmp/wheels/*.whl && rm -rf /tmp/wheels
+          USER omphys
+          END
+          test "$(docker run --rm omphys:checkout python -c "$reads")" = "$here"
+          echo "image=omphys:checkout" >> "$GITHUB_OUTPUT"
       - name: Smoke test in docker mode (FreeCADCmd, folder with spaces and accents)
         env:
           OMPHYS_SMOKE_MODE: docker
-          OMPHYS_SMOKE_DOCKER_IMAGE: ${{ env.ENGINE_IMAGE }}
+          OMPHYS_SMOKE_DOCKER_IMAGE: ${{ steps.engine.outputs.image }}
           OMPHYS_SMOKE_FOLDER: ${{ runner.temp }}/Simulação em Docker
           QT_QPA_PLATFORM: offscreen
         run: |
@@ -126,5 +160,5 @@ jobs:
           grep -q "Omphys runs in docker mode" smoke_docker.log
       - name: Runner in docker mode (owner of the files, MPI, cancelling)
         env:
-          OMPHYS_TEST_DOCKER: ${{ env.ENGINE_IMAGE }}
+          OMPHYS_TEST_DOCKER: ${{ steps.engine.outputs.image }}
         run: python -m pytest -m integration -q -rP --durations=0 runner/tests/test_docker.py

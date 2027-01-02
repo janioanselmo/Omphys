@@ -758,8 +758,8 @@ constraints:
 ```
 
 - Give exactly one of `translation` (lengths, one per coordinate) or `rotation`
-  (`angle`, with a unit, counter-clockwise about the axis; a number without one is in rad, with
-  the same warning as in `orientation`; `center`, lengths;
+  (`angle`, with a unit, counter-clockwise about the axis, or `{expression: 2*pi/n}`, of the
+  parameters, in rad; `center`, lengths;
   `axis`, three numbers, only in 3D, where it is required; a 2D rotation is about
   the out-of-plane axis). A 1D model takes only a translation; a
   `2d_axisymmetric` model only a translation along the axis (`[0 m, h]`).

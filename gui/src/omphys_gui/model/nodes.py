@@ -922,7 +922,7 @@ def _sample_model(
     space: str, physics: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]
 ) -> dict[str, Any]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "sample",
         "geometry": {
             "space": space,
@@ -988,8 +988,8 @@ def change_material(document: ModelDocument, path: KeyPath, library: str) -> Key
 def add_physics(document: ModelDocument, kind: str) -> KeyPath:
     """Add a physics, named after its type, on every region.
 
-    A solid gets elements of degree 2, written in the model: those of degree 1, the default of
-    the file, are too stiff where it bends (ADR 0075).
+    A solid gets elements of degree 2, written in the model: those of degree 1 are too stiff
+    where it bends (ADR 0075).
     """
     entry = CommentedMap({"type": kind})
     if kind.startswith("solid_mechanics"):

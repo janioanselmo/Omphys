@@ -190,8 +190,8 @@ their quality. Choose another level while you see it and it is made again; *See 
 inside it. After the run, *Check mesh...* in the results runs the model on a finer mesh and says how much the
 numbers change ([Check the mesh](#guide-mesh-check)).
 
-A solid that bends also needs elements of degree 2, whatever the level. A solid added in the window has them; in
-a model that has degree 1, or says none, the line above the view says to change it: *Discretization* in its physics.
+A solid that bends also needs elements of degree 2, whatever the level. A solid has them by itself; in
+a model that asks for degree 1, the line above the view says to change it: *Discretization* in its physics.
 
 *By hand* gives the sizes to you: *Max size* is the largest cell. Typing one in the settings does the same.
 
