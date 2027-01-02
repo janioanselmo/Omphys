@@ -169,6 +169,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A run no longer ends in PETSc's own error (code 101) after a matrix that the direct solver finds singular: the next solve
+  starts with a new factorisation, an adaptive step is tried again, smaller, and a run that cannot go on says when, which
+  physics and what to do (ADR 0029, #831).
+- When a coupled group fails, the message says that only far weaker surroundings hold a region only if that physics is the one
+  whose solve failed; in a monolithic group, any of its physics (#831).
+- Updating from a release candidate to its release removes only the engine of a candidate: the engine of a final version that
+  the candidate was using stays. `Install-Omphys.ps1 -Uninstall -Version` of the engine in use now goes back to the newest
+  final engine that stays, instead of leaving none set (#832).
 - An eigenvalue, buckling or damped step whose solver fails always gives the error of that failure. Now and then, mostly under
   MPI, a body without supports gave instead a raw PETSc error 58, from freeing the solver (ADR 0051, #830).
 - Updating: an uninstaller of the old version that stands still is given up after 1 minute instead of 10, and tried again at
