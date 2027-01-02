@@ -37,6 +37,7 @@ QUICK = (
     ("joule", 35),  # monolithic and iterative, two layers
     ("solid", 23),  # axisymmetric, three layers, iterative
     ("flight", 34),  # inertia
+    ("thermal_stress", 24),
     ("flow", 4),  # axisymmetric, in time
     ("finite", 24),  # hyperelastic, axisymmetric
 )

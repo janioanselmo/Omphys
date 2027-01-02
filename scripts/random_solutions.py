@@ -2066,11 +2066,14 @@ class Stretched:
         conditions: list[dict[str, Any]] = []
         area = body.length ** (body.dim - 1 + body.round)
         size = largest(model, {body.first: u}) or body.length * 0.01
-        fixed = []
+        # A body that is pushed and held by one side only may also settle bent: two solutions.
+        pushed = any(stress[a][a] < sum(abs(stress[a][b]) for b in range(3) if b != a) for a in n)
+        fixed: list[tuple[Side, list[float]]] = []
         for side in body.sides():
             normal = body.normal(side)
             where: dict[str, Any] = {"boundaries": [side.name]}
-            if not fixed or draw.chance(f"solid on {side.name}", 0.3):
+            opposite = pushed and bool(fixed) and side.axis == fixed[0][0].axis
+            if not fixed or draw.chance(f"solid on {side.name}", 0.3) or opposite:
                 fixed.append((side, normal))
                 move = {f"displacement_{letters[a]}": model.value(u[a], "m") for a in n}
                 conditions.append({"type": "prescribed_displacement", **where, **move})
@@ -2082,20 +2085,19 @@ class Stretched:
             move = {f"displacement_{letters[a]}": model.value(u[a], "m") for a in n}
             where = {"boundaries": [f"hole{body.first}"]}
             conditions.append({"type": "prescribed_displacement", **where, **move})
-        elif len(fixed) == 1:
-            side, normal = fixed[0]
-            for a in n:
-                pull_a = Poly.of(sum(stress[a][b] * normal[b] for b in n))
-                if body.round and a == 0:
-                    continue
+        else:
+            for a in n if not body.round else (1,):
 
-                def force(time: float, pull: Poly = pull_a) -> float:
-                    return body.integral(side, pull, time)
+                def force(time: float, a: int = a) -> float:
+                    pulls = [
+                        (side, Poly.of(sum(stress[a][b] * normal[b] for b in n)))
+                        for side, normal in fixed
+                    ]
+                    return math.fsum(body.integral(side, pull, time) for side, pull in pulls)
 
                 name = f"reaction_force_{letters[a]}"
-                model.flows.append(
-                    Flow("solid", name, (side.name,), force, self.young * area * 0.01)
-                )
+                names = tuple(side.name for side, _ in fixed)
+                model.flows.append(Flow("solid", name, names, force, self.young * area * 0.01))
         name = "solid_mechanics_plane_stress" if self.plane_stress else "solid_mechanics"
         entry: dict[str, Any] = {"type": name, "options": {"material_model": self.law}}
         entry["discretization"] = {"degree": self.degree}
