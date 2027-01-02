@@ -2,7 +2,7 @@
 # Run it with:  omphys run examples/electric/busbar/model.yaml
 # The other four faces are insulated, so the field is uniform (see README.md):
 # R = L / (sigma A) = 33.56 micro-ohm and a current of 298.0 A for 10 mV.
-schema_version: 1
+schema_version: 2
 name: busbar
 description: Copper busbar, 100 mm x 10 mm x 5 mm, with 10 mV between its ends.
 

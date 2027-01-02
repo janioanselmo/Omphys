@@ -177,7 +177,7 @@ def coupled_species(n: int) -> str:
       {name}: {{expression: "{i + 1}[mol/m^3]*(1 + x/1[mm])"}}"""
         )
     return f"""
-schema_version: 1
+schema_version: 2
 name: coupled
 geometry:
   space: 2d

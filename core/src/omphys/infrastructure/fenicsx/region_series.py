@@ -29,7 +29,10 @@ object.
 
 :class:`CouplingSeries` does the same for the quantities the couplings of a
 cluster report per region (the Joule power), which belong to a coupling and not
-to one physics: they go to the manifest's ``coupling`` entry. dolfinx is
+to one physics: they go to the manifest's ``coupling`` entry.
+
+The integrals over boundaries (ADR 0093) are in :mod:`.boundary_integrals`; the series of a
+physics evaluates them at the same instants. dolfinx is
 imported lazily.
 """
 
@@ -48,6 +51,7 @@ from omphys.domain.model import SimulationModel
 from omphys.domain.physics import PhysicsSetup
 from omphys.domain.results import IntegralOperation, RegionIntegral
 from omphys.domain.shared import Identifier, Quantity
+from omphys.infrastructure.fenicsx.boundary_integrals import FaceSeries
 from omphys.infrastructure.fenicsx.components import components_over
 from omphys.infrastructure.fenicsx.context import FenicsxContext
 from omphys.infrastructure.fenicsx.coupling import (
@@ -119,6 +123,14 @@ class RegionSeries:
             if integrals and model.integral_physics(item).label == setup.label
         ]
         self._units = {str(item.name): model.integral_unit(item) for item in self._integrals}
+        self.faces = FaceSeries(
+            model,
+            context,
+            model.boundary_integrals_of(setup) if integrals else (),
+            output_dir,
+            stem,
+        )
+        """The boundary integrals evaluated with this physics (ADR 0093)."""
         self.file = regions_file(output_dir, stem)
         self._stream: TextIO | None = None
         self._writer: Any = None
@@ -128,11 +140,16 @@ class RegionSeries:
 
     def __bool__(self) -> bool:
         """Whether there is anything to evaluate."""
+        return self._over_regions or bool(self.faces)
+
+    @property
+    def _over_regions(self) -> bool:
         return self._aggregate or bool(self._integrals)
 
     def __enter__(self) -> Self:
-        """Open the file on rank 0, if there is anything to write."""
-        if self and self._context.mesh.comm.rank == 0:
+        """Open the files on rank 0, if there is anything to write."""
+        self.faces.open()
+        if self._over_regions and self._context.mesh.comm.rank == 0:
             self._stream = self.file.open("w", encoding="utf-8", newline="")
             self._writer = csv.writer(self._stream)
             self._writer.writerow(["time [s]", "quantity", "region", "unit", "value"])
@@ -144,14 +161,15 @@ class RegionSeries:
         error: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        """Close the file."""
+        """Close the files."""
+        self.faces.close()
         if self._stream is not None:
             self._stream.close()
 
     @property
     def files(self) -> list[Path]:
-        """The CSV file, if one was written."""
-        return [self.file] if self else []
+        """The CSV files written."""
+        return [*([self.file] if self._over_regions else []), *self.faces.files]
 
     def write(self, at: float, u: Any, fields: Mapping[str, Any] | None = None) -> None:
         """Evaluate everything at time ``at`` (s) with the solved field ``u``.
@@ -164,13 +182,15 @@ class RegionSeries:
         entries: list[RegionEntry] = []
         if self._aggregate and getattr(u, "ufl_shape", None) == ():
             entries.extend(self._aggregates(u, at))
-        if self._integrals:
+        if self._integrals or self.faces:
             clock = self._context.time
             before = float(clock.value)
             clock.value = at
             try:
                 for item in self._integrals:
                     entries.extend(self._integral(item, u, fields or {}, at))
+                if self.faces:
+                    self.faces.write(at, u, self._read(u, fields or {}))
             finally:
                 clock.value = before
         self._last = entries

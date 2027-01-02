@@ -15,7 +15,7 @@ left edge is held at 80 °C, the right edge at 20 °C, the top and bottom are
 insulated:
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: ply_30
 description: A fibre ply whose fibres run at 30 degrees, heated on one edge.
 

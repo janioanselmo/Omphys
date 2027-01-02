@@ -36,7 +36,7 @@ stress $\sigma = 6 P L / h^2 = 1.2$ MPa in the top and bottom fibres there.
 ## 1. Read the model
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: cantilever
 description: Steel cantilever, 2 m x 100 mm, plane stress, 1 kN/m at the free end.
 ```

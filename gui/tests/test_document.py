@@ -9,7 +9,7 @@ from omphys_gui.model.document import NEW_MODEL, DocumentError, ModelDocument
 
 COMMENTED = """\
 # A slab of steel.
-schema_version: 1
+schema_version: 2
 name: slab   # the name in the results
 geometry:
   space: 1d
@@ -240,3 +240,87 @@ def test_removing_the_last_key_of_a_block_keeps_what_comes_after_it() -> None:
     document.set_value(("a", "d"), "x")
     document.remove(("a", "d"))
     assert document.text == text
+
+
+OLD = COMMENTED.replace("schema_version: 2", "schema_version: 1").replace(
+    "type: heat_transfer", "type: solid_mechanics  # elastic"
+)
+
+
+def test_a_model_of_an_earlier_version_is_brought_to_the_present(tmp_path: Path) -> None:
+    file = tmp_path / "slab.yaml"
+    file.write_text(OLD, encoding="utf-8", newline="")
+    document = ModelDocument.open(file)
+    notes = document.update()
+    assert "physics.heat: it has no element degree, and is now written with 1" in notes
+    assert document.value(("schema_version",)) == 2
+    assert document.value(("physics", "heat", "discretization", "degree")) == 1
+    assert "# the name in the results" in document.text and "# elastic" in document.text
+    assert document.modified
+    assert file.read_text(encoding="utf-8") == OLD  # until it is saved
+    document.save()
+    backup = tmp_path / "slab.yaml.bak"
+    assert backup.read_text(encoding="utf-8") == OLD
+    assert ModelDocument.open(file).update() is None
+    other = OLD.replace("slab ", "other ")
+    file.write_text(other, encoding="utf-8", newline="")
+    again = ModelDocument.open(file)
+    assert again.update()
+    assert again.backup == tmp_path / "slab.yaml.2.bak"
+    again.save()
+    assert again.backup is None
+    assert backup.read_text(encoding="utf-8") == OLD  # the first one stays
+    assert (tmp_path / "slab.yaml.2.bak").read_text(encoding="utf-8") == other
+
+
+def test_a_model_with_nothing_but_its_version_to_change_is_updated() -> None:
+    document = ModelDocument(COMMENTED.replace("schema_version: 2", "schema_version: 1"))
+    assert document.update() is not None
+    assert document.text == COMMENTED
+    assert document.backup is None  # it has no file
+
+
+@pytest.mark.parametrize("text", ["a: [", "name: x\n", "schema_version: 9\n", NEW_MODEL])
+def test_what_cannot_or_need_not_be_brought_stays(text: str) -> None:
+    document = ModelDocument(text)
+    assert document.update() is None
+    assert document.text == text
+
+
+def test_a_model_recovered_after_a_crash_has_the_copy_of_its_file(tmp_path: Path) -> None:
+    file = tmp_path / "slab.yaml"
+    file.write_text(OLD, encoding="utf-8", newline="")
+    left = ModelDocument.open(file)
+    left.update()
+    document = ModelDocument.recovered(left.text, file, left.saved_text)
+    assert document.update() is None  # it came in the present format
+    assert document.backup == tmp_path / "slab.yaml.bak"
+    document.save()
+    assert (tmp_path / "slab.yaml.bak").read_text(encoding="utf-8") == OLD
+    assert document.backup is None
+
+
+def test_the_same_file_by_another_path_has_its_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = tmp_path / "slab.yaml"
+    file.write_text(OLD, encoding="utf-8", newline="")
+    monkeypatch.chdir(tmp_path)
+    document = ModelDocument.open("slab.yaml")
+    document.update()
+    document.save(file)
+    assert (tmp_path / "slab.yaml.bak").read_text(encoding="utf-8") == OLD
+
+
+def test_a_model_of_a_module_that_is_not_installed_stays(tmp_path: Path) -> None:
+    file = tmp_path / "slab.yaml"
+    old = OLD.replace("type: solid_mechanics", "type: of_another_module")
+    file.write_text(old, encoding="utf-8", newline="")
+    document = ModelDocument.open(file)
+    assert document.update() is None
+    assert "the type of_another_module (physics.heat)" in document.held
+    assert document.text == old and not document.modified
+    document.set_value(("name",), "other")
+    document.save()
+    assert document.value(("schema_version",)) == 1
+    assert not (tmp_path / "slab.yaml.bak").exists()  # nothing was updated

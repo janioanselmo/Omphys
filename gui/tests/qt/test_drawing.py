@@ -27,7 +27,7 @@ KEY = Qt.Key
 CM = 0.01
 ELL = [(0, 0), (6, 0), (6, 1), (1, 1), (1, 4), (0, 4)]
 PLATE = """\
-schema_version: 1
+schema_version: 2
 name: plate   # mine
 geometry:
   space: 2d
@@ -41,7 +41,7 @@ geometry:
 
 
 def _empty(space: str) -> str:
-    return f"schema_version: 1\nname: part   # mine\ngeometry:\n  space: {space}\n"
+    return f"schema_version: 2\nname: part   # mine\ngeometry:\n  space: {space}\n"
 
 
 class Hand:

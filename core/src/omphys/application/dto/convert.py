@@ -6,7 +6,6 @@ sees all of them at once, each pointing to a field (RNF-11).
 
 from __future__ import annotations
 
-import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
@@ -19,6 +18,7 @@ from omphys.application.dto.quantities import quantity as quantity
 from omphys.application.dto.schema import (
     AdaptiveDoc,
     BoundaryConditionDoc,
+    BoundaryIntegralDoc,
     BucklingDoc,
     CoSimulationInterfaceDoc,
     CouplingDoc,
@@ -50,7 +50,6 @@ from omphys.application.dto.schema import (
     RayleighDoc,
     ReferenceDoc,
     RegionIntegralDoc,
-    RotationDoc,
     SolverDoc,
     SourceDoc,
     StateVariableDoc,
@@ -158,6 +157,7 @@ from omphys.domain.physics import (
     vector_components,
 )
 from omphys.domain.results import (
+    BoundaryIntegral,
     IntegralOperation,
     LineProbe,
     OutputFormat,
@@ -412,7 +412,12 @@ def to_property_model(doc: PropertyDoc) -> PropertyModel:
             _scalar_model(v if isinstance(v, PrincipalValueDoc) else PrincipalValueDoc(value=v))
             for v in doc.principal
         )
-        orientation = Identity() if doc.orientation is None else to_orientation(doc.orientation)
+        try:
+            orientation = (
+                Identity() if doc.orientation is None else to_orientation(doc.orientation)
+            )
+        except SettingsError as error:  # an angle: the path is that of the property
+            raise SettingsError(str(error), ("orientation", *error.path)) from error
         return PrincipalModel(values, orientation)
     return _scalar_model(doc)
 
@@ -453,7 +458,7 @@ def to_orientation(doc: OrientationDoc) -> Orientation:
         have three items, or constant axes are zero or not orthogonal.
     """
     if doc.angle is not None:
-        return Angle2D(_angle(doc.angle))
+        return Angle2D(_angle(doc.angle, ("angle",)))
     if doc.axes is not None:
         return Axes3D(
             tuple(_component(c) for c in doc.axes.e1),
@@ -463,43 +468,54 @@ def to_orientation(doc: OrientationDoc) -> Orientation:
     if len(angles) != 3:
         msg = f"'angles' needs three angles [alpha, beta, gamma] (Z-Y'-X''), got {len(angles)}"
         raise InvariantViolationError(msg)
-    alpha, beta, gamma = (_angle(a) for a in angles)
+    alpha, beta, gamma = (_angle(a, ("angles", i)) for i, a in enumerate(angles))
     return EulerZYX(alpha, beta, gamma)
 
 
-def _angle(value: QuantityText | ExpressionDoc) -> Quantity | Expression:
-    """Read an angle: a quantity (``"30 deg"``; a bare number is in rad) or an expression."""
+def _angle(value: QuantityText | ExpressionDoc, path: Location) -> Quantity | Expression:
+    """Read an angle, at ``path`` of its block: a quantity (``"30 deg"``) or an expression, in rad.
+
+    Raises
+    ------
+    SettingsError
+        If it is a number without a unit (ADR 0091).
+    """
     if isinstance(value, ExpressionDoc):
         text = value.expression
-    elif isinstance(value, str):
-        try:
-            return Quantity.parse(value)
-        except DomainError:
-            text = value
     else:
-        return quantity(value)
+        try:
+            angle = quantity(value)
+        except DomainError:
+            if not isinstance(value, str):
+                raise
+            text = value
+        else:
+            if angle.is_dimensionless:
+                number = f"{angle.si_value:g}"
+                msg = (
+                    f"{number} has no unit: an angle needs one, as in {number} deg or {number} "
+                    "rad; one calculated in radians is an expression, {expression: 2*pi/6}"
+                )
+                raise SettingsError(msg, path)
+            return angle
     expression = Expression.parse(text)
     folded = constant_value(expression)
     return expression if folded is None else Quantity.dimensionless(folded)
 
 
-def _bare_number(value: Any) -> float | None:
-    """Return a value written as a number alone; ``None`` for one with a unit or an expression."""
-    if isinstance(value, bool) or not isinstance(value, str | int | float):
-        return None
-    try:
-        number = float(value)
-    except ValueError:
-        return None
-    return number if math.isfinite(number) else None
+def constant_angle(value: QuantityText | ExpressionDoc) -> Quantity:
+    """Read an angle that is the same everywhere, as that of a rotation.
 
-
-def _like_degrees(number: float) -> bool:
-    """Whether an angle without a unit is more likely in degrees than in the radians it is read in.
-
-    More than a turn, or a whole number: nobody writes 5 rad, and 0.785398 is an eighth of a turn.
+    Raises
+    ------
+    SettingsError
+        If it has no unit, or is an expression of the coordinates (ADR 0091).
     """
-    return number != 0 and (abs(number) > math.tau or number == int(number))
+    angle = _angle(value, ("angle",))
+    if isinstance(angle, Expression):
+        msg = f"the angle must be a constant, such as '30 deg', got {angle}"
+        raise SettingsError(msg, ("angle",))
+    return angle
 
 
 def _component(value: float | str) -> float | Expression:
@@ -710,8 +726,17 @@ class _Converter:
         integrals = [
             self.region_integral(name, i) for name, i in doc.output.region_integrals.items()
         ]
+        faces = [
+            self.boundary_integral(name, i) for name, i in doc.output.boundary_integrals.items()
+        ]
         if output is not None:
-            output = replace(output, region_integrals=tuple(i for i in integrals if i is not None))
+            output = self.attempt(
+                ("output",),
+                _with_integrals,
+                output,
+                tuple(i for i in integrals if i is not None),
+                tuple(i for i in faces if i is not None),
+            )
         if self.problems:
             return None
         assert name is not None and geometry is not None and mesh is not None
@@ -1030,10 +1055,6 @@ class _Converter:
             if doc.orientation is None
             else self.attempt((*where, "orientation"), to_orientation, doc.orientation)
         )
-        self.bare_angles((*where, "orientation"), doc.orientation)
-        for name, value in doc.properties.items():
-            if isinstance(value, PropertyDoc):
-                self.bare_angles((*where, "properties", name, "orientation"), value.orientation)
         if any(item is None for item in [*props, *refs]) or (
             doc.orientation is not None and orientation is None
         ):
@@ -1066,22 +1087,6 @@ class _Converter:
             )
 
         return self.attempt(where, build)
-
-    def bare_angles(self, where: Location, doc: OrientationDoc | RotationDoc | None) -> None:
-        """Warn of an angle without a unit that was most likely meant in degrees."""
-        if doc is None:
-            return
-        given: list[tuple[Location, Any]] = [((*where, "angle"), doc.angle)]
-        if isinstance(doc, OrientationDoc):
-            given += [((*where, "angles", i), a) for i, a in enumerate(doc.angles or [])]
-        for place, value in given:
-            if (number := _bare_number(value)) is not None and _like_degrees(number):
-                message = (
-                    f"{number:g} has no unit and is read as {number:g} rad "
-                    f"({math.degrees(number):.6g} deg); write {number:g} deg if that is what "
-                    f"you mean, or {number:g} rad"
-                )
-                self.warnings.append(Problem(message, place))
 
     def with_parameters(
         self,
@@ -1479,6 +1484,16 @@ class _Converter:
             return None
         return self.attempt(where, _region_integral, name, doc)
 
+    def boundary_integral(self, name: str, doc: BoundaryIntegralDoc) -> BoundaryIntegral | None:
+        """Convert a boundary integral (ADR 0093), reporting a bad expression at its key."""
+        where: Location = ("output", "boundary_integrals", name)
+        try:
+            Expression.parse(doc.expression)
+        except ExpressionError as error:
+            self.problems.append(Problem.of(error, (*where, "expression")))
+            return None
+        return self.attempt(where, _boundary_integral, name, doc)
+
     def state_variable(self, name: str, doc: StateVariableDoc) -> StateVariableSpec | None:
         """Convert a state variable (ADR 0042, 0068), reporting a bad expression or value there."""
         where: Location = ("state_variables", name)
@@ -1617,11 +1632,10 @@ class _Converter:
         else:
             rotation = doc.rotation
             assert rotation is not None  # the schema asks for one of the two
-            self.bare_angles((*where, "rotation"), rotation)
             transform = self.attempt(
                 (*where, "rotation"),
                 lambda: Rotation(
-                    quantity(rotation.angle),
+                    constant_angle(rotation.angle),
                     tuple(_constraint_length(v) for v in rotation.center),
                     None if rotation.axis is None else tuple(rotation.axis),
                 ),
@@ -1691,6 +1705,27 @@ def _region_integral(name: str, doc: RegionIntegralDoc) -> RegionIntegral:
         IntegralOperation(doc.operation),
         doc.points_degree,
     )
+
+
+def _boundary_integral(name: str, doc: BoundaryIntegralDoc) -> BoundaryIntegral:
+    """Build a boundary integral (ADR 0093); the model checks its expression and references."""
+    return BoundaryIntegral(
+        Identifier(name),
+        Expression.parse(doc.expression),
+        tuple(Identifier(b) for b in doc.boundaries),
+        None if doc.side is None else Identifier(doc.side),
+        None if doc.physics is None else Identifier(doc.physics),
+        IntegralOperation(doc.operation),
+        doc.points_degree,
+    )
+
+
+def _with_integrals(
+    output: OutputSettings,
+    regions: tuple[RegionIntegral, ...],
+    boundaries: tuple[BoundaryIntegral, ...],
+) -> OutputSettings:
+    return replace(output, region_integrals=regions, boundary_integrals=boundaries)
 
 
 def _output(doc: OutputDoc) -> OutputSettings:

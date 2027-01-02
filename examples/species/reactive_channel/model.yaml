@@ -3,7 +3,7 @@
 # The flow is uniform and the walls are impermeable, so the concentration only
 # varies along the channel (see README.md): c(L) = 0.3686 mol/m^3, and the
 # species leaves through the outlet at 3.686e-5 mol/s per metre of depth.
-schema_version: 1
+schema_version: 2
 name: reactive_channel
 description: Channel 1 m x 10 cm, plug flow at 1 mm/s, dispersion 1e-6 m^2/s, decay 1e-3 1/s.
 

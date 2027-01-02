@@ -287,6 +287,10 @@ class MixedMember(_Member):
         if self.excess is not None:
             raise SimulationError(self.excess)
 
+    def rest_if_undriven(self) -> bool:
+        """Say no: :meth:`change` knows noise, and a free level need not be zero."""
+        return False
+
     def change(self) -> float:
         """Relative L2 change of the field over the last solve; none where it is noise."""
         import ufl

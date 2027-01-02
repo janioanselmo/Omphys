@@ -1,7 +1,7 @@
 # Two lengths of the same copper pipe with hot water inside: one bare, one insulated.
 # Run it with:  omphys run examples/thermal/hot_water_pipe/model.yaml
 # README.md does the sum by hand: 27.34 W per metre of bare pipe, 8.81 W per metre with insulation.
-schema_version: 1
+schema_version: 2
 name: hot_water_pipe
 description: A 22 mm copper pipe with water at 60 degC, bare and with 19 mm of mineral wool.
 

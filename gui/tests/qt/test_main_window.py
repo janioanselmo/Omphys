@@ -44,7 +44,7 @@ def test_opens_an_example_and_fills_the_tree(window: MainWindow, examples: Path)
 def test_yaml_tab_edits_reach_the_tree_after_the_debounce(
     window: MainWindow, qtbot: QtBot
 ) -> None:
-    window.yaml_editor.setPlainText("schema_version: 1\nname: renamed\nphysics: {}\n")
+    window.yaml_editor.setPlainText("schema_version: 2\nname: renamed\nphysics: {}\n")
     assert window.document.value(("name",)) == "renamed"
     # The model node may carry a marker: the model is incomplete.
     qtbot.waitUntil(lambda: window.tree_model.item(0).text().endswith("renamed"), timeout=3000)
@@ -171,7 +171,7 @@ def test_check_shows_the_problems_in_front_of_the_log(qtbot: QtBot) -> None:
     main.show()
     main.log_dock.raise_()
     main.problems_dock.hide()
-    main.yaml_editor.setPlainText("schema_version: 1\nname: bare\n")
+    main.yaml_editor.setPlainText("schema_version: 2\nname: bare\n")
     main.check_action.trigger()
     assert not main.problems_dock.isHidden()
     assert main.document.value(("name",)) == "bare"
@@ -182,7 +182,7 @@ def test_check_shows_the_problems_in_front_of_the_log(qtbot: QtBot) -> None:
 
 def test_a_second_text_of_the_tree_comes_after_the_first(window: MainWindow) -> None:
     """Also with an icon before them."""
-    window.set_document(ModelDocument("schema_version: 1\nphysics: {wall: {type: heat}}\n"))
+    window.set_document(ModelDocument("schema_version: 2\nphysics: {wall: {type: heat}}\n"))
     window.select_path(("physics", "wall"))
     index = window.tree.currentIndex()
     delegate, plain = window.tree.itemDelegate(), QStyledItemDelegate()
@@ -222,6 +222,42 @@ def test_opening_says_which_comments_an_edit_may_lose(window: MainWindow, tmp_pa
     assert "the comments of the lines 2;" in window.log.toPlainText()
 
 
+def test_a_model_of_an_earlier_version_says_that_it_was_updated(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    file = tmp_path / "beam.yaml"
+    old = "schema_version: 1\nname: beam\nphysics:\n  solid: {type: solid_mechanics}\n"
+    file.write_text(old, encoding="utf-8", newline="")
+    assert window.open_file(file)
+    assert "discretization: {degree: 1}" in window.yaml_editor.toPlainText()
+    assert window.isWindowModified()
+    said = window.log.toPlainText()
+    assert "is of an earlier version of Omphys" in said
+    assert "beam.yaml.bak" in said and "physics.solid" in said
+    bar = window.format_bar
+    assert not bar.isHidden()
+    assert "beam.yaml.bak" in bar.message.text() and "1.x does not open" in bar.message.text()
+    assert file.read_text(encoding="utf-8") == old
+    window.show_start()
+    assert bar.isHidden()
+    window.leave_start()
+    assert not bar.isHidden()
+    assert window.save()
+    assert bar.isHidden()
+    assert file.with_name("beam.yaml.bak").read_text(encoding="utf-8") == old
+    assert window.open_file(file)
+    assert not window.isWindowModified()
+    assert bar.isHidden()
+
+
+def test_the_message_of_an_updated_model_can_be_closed(window: MainWindow) -> None:
+    window.set_document(ModelDocument("schema_version: 1\nname: bare\nphysics: {}\n"))
+    assert not window.format_bar.isHidden()  # though nothing but the version changed
+    assert ".bak" not in window.format_bar.message.text()  # it has no file
+    window.format_bar.button.click()
+    assert window.format_bar.isHidden()
+
+
 def test_a_new_model_is_saved_in_the_last_folder_or_in_documents(
     window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -244,3 +280,91 @@ def test_a_new_model_is_saved_in_the_last_folder_or_in_documents(
     monkeypatch.setattr(main_window, "_recent_files", lambda: (gone, Recent(last / "b.yaml", "b")))
     window.save_as()
     assert Path(asked[-1]).parent == last
+
+
+OF_1 = """\
+schema_version: 1
+name: beam
+geometry:
+  space: 2d
+  regions: [bar]
+  boundaries: [wall, tip]
+  source: {primitive: rectangle, size: [1 m, 1 m], sides: {wall: xmin, tip: xmax}}
+mesh: {max_size: 0.5 m}
+materials:
+  steel: {regions: bar, properties: {youngs_modulus: 200 GPa, poissons_ratio: 0.3}}
+physics:
+  solid:
+    type: solid_mechanics
+    boundary_conditions:
+      - {type: fixed, boundaries: wall}
+studies:
+  load: {steps: [{type: stationary}]}
+"""
+
+
+def _check(window: MainWindow) -> None:
+    """Check the text now, as the worker does a moment after it is typed."""
+    window._flush_text()
+    window._check_now()
+
+
+def test_a_text_of_an_earlier_version_is_updated_when_it_is_put_right(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    file = tmp_path / "beam.yaml"
+    broken = OF_1.replace("materials:", "materials: [")
+    file.write_text(broken, encoding="utf-8", newline="")
+    assert window.open_file(file)
+    assert window.format_bar.isHidden()
+    window.yaml_editor.selectAll()
+    window.yaml_editor.insertPlainText(OF_1)
+    _check(window)
+    now = window.yaml_editor.toPlainText()
+    assert now.startswith("schema_version: 2") and "discretization: {degree: 1}" in now
+    assert not window.format_bar.isHidden()
+    assert "beam.yaml.bak" in window.format_bar.message.text()
+    window.undo()  # the edit and the update together
+    assert window.yaml_editor.toPlainText() == broken
+    _check(window)
+    assert window.format_bar.isHidden()
+    window.redo()
+    _check(window)
+    assert window.yaml_editor.toPlainText() == now
+    assert not window.format_bar.isHidden()
+    assert window.save()
+    assert file.with_name("beam.yaml.bak").read_text(encoding="utf-8") == broken
+
+
+def test_a_text_of_an_earlier_version_with_errors_is_left_to_who_types_it(
+    window: MainWindow,
+) -> None:
+    unfinished = OF_1.replace("regions: bar", "regions: baz")
+    window.yaml_editor.setPlainText(unfinished)
+    _check(window)
+    assert window.yaml_editor.toPlainText() == unfinished
+
+
+def test_a_recovered_model_says_that_its_file_is_of_an_earlier_version(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    file = tmp_path / "beam.yaml"
+    left = ModelDocument(OF_1, file)
+    left.update()
+    window.set_document(ModelDocument.recovered(left.text, file, OF_1))
+    assert not window.format_bar.isHidden()
+    assert "beam.yaml.bak" in window.format_bar.message.text()
+
+
+def test_a_model_of_a_module_that_is_not_installed_says_why_it_stays(
+    window: MainWindow, tmp_path: Path
+) -> None:
+    file = tmp_path / "beam.yaml"
+    old = OF_1.replace("solid_mechanics", "of_another_module")
+    file.write_text(old, encoding="utf-8", newline="")
+    assert window.open_file(file)
+    assert window.yaml_editor.toPlainText() == old
+    assert "of_another_module (physics.solid)" in window.format_bar.message.text()
+    assert not window.format_bar.isHidden()
+    assert window.save()
+    assert file.read_text(encoding="utf-8") == old

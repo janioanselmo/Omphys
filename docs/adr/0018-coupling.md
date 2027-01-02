@@ -842,3 +842,41 @@ Editorial note (2026-12-12): product names of commercial reference codes were re
   coupled loop were not verified with them.
 - A table is still in the temperature only; an expression has no ends, so only its `valid_for` gives a warning.
 
+### Note (2027-01-01): each physics of the block system on its own scale
+
+Tickets `FIELDSPLIT_SMALL_ROW` and `ITERATIVE_ZERO_FIELD_GROUP`; changes the note of 2026-12-10.
+
+- **The problem.** GMRES stopped by the residual of all the rows together. The equations of two
+  physics have different units, so those of a small field were left unsolved (the run warned,
+  [ADR 0029](0029-newton-without-default-absolute-tolerance.md)). With `iterative`, one multigrid over
+  all the rows also gave a field of zeros a part of the other one: a transient group stopped with "not
+  every physics' rows converged", although the direct solver solved it.
+- **The stop.** The residual of each physics is divided by its load: the larger of its right-hand side
+  and of what the other fields do to it. Flexible GMRES makes the weighted norm small; the matrix and the
+  preconditioner do not change. The loads are measured again with the solution, and the solve goes on,
+  three times at most, where a physics does not meet the tolerance on them. The check of every physics
+  after Newton's method stays as it was.
+- **`iterative` is now the field split** with its defaults, for a group without a flow or a mixed solid
+  (those have their own, ADR 0080). The balanced stop with a single multigrid over the whole matrix did
+  not converge in 10 000 iterations, and the table of the how-to guide had already shown it some 150
+  times slower than the field split.
+
+Rejected: scaling the matrix itself, which changes what Newton's method measures; a looser check of a
+field that is zero, which would hide one that is wrong.
+
+### Note (2027-01-02): a field that nothing drives is zero
+
+- **The problem.** The electrodes of a potential that the heat reads go back to 0 V. The segregated
+  loop compared the change of the potential with the potential, both round-off: the field fell by 1e14
+  in each sweep and its relative change stayed at 1e14. The loop ended when the squares of the norms
+  fell below the smallest number of double precision, or stopped there with "did not converge"; with
+  `relaxation: 0.5` it never ended. In a monolithic group the same field was judged by the residual it
+  started from, round-off too, and the run stopped.
+- **The decision.** Where the residual of a field at zero, the other fields as they are, is exactly zero,
+  and the load of its equations (the residual without what its own field adds, linearised) is round-off of
+  their terms, its only solution is zero. The field is then set to zero, and the tests judge it as any
+  other. A field that something drives, however small, has a residual at zero and never gets there.
+- A norm below 1e-150, whose square double precision does not hold, counts as zero in these tests.
+
+Rejected: comparing the change with the largest value the field has had, which would accept a small field
+that is wrong.

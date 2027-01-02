@@ -1,7 +1,7 @@
 # Parallel-plate capacitor with the field that spreads around its edges (electrostatics, ADR 0049).
 # Run it with:  omphys run examples/electric/capacitor_fringing/model.yaml
 # Capacitance 0.978 pF (0.696 pF without the fringing field) and 3.79 uN between the discs.
-schema_version: 1
+schema_version: 2
 name: capacitor_fringing
 description: Two metal discs, 10 mm across and 1 mm apart, in air.
 

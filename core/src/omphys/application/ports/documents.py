@@ -118,8 +118,17 @@ class DocumentParser(Protocol):
 class DocumentRewriter(Protocol):
     """Something that changes a document's text, keeping its comments and layout."""
 
-    def rewrite(self, text: str, change: Callable[[MutableMapping[str, Any]], object]) -> str:
+    def rewrite(
+        self,
+        text: str,
+        change: Callable[[MutableMapping[str, Any]], object],
+        *,
+        apart: bool = False,
+    ) -> str:
         """Apply ``change`` to the parsed mapping and return the new text.
+
+        With ``apart``, a map that takes keys from another with ``<<`` first has them written in
+        it, so that a change of one is not a change of the other.
 
         Raises
         ------

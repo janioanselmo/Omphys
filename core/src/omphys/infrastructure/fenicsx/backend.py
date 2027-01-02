@@ -896,6 +896,10 @@ class FenicsxSolverBackend:
                         RegionQuantity(str(study.name), number, summary.physics, *q)
                         for q in derived.quantities
                     )
+                    boundary.extend(
+                        BoundaryQuantity(str(study.name), number, summary.physics, *q)
+                        for q in derived.faces
+                    )
                     unknowns += dofs
                     if isinstance(step, Transient) and step.adaptive is None:
                         early = co_simulated[-1].get("stopped_at_s") if exchanging else None
@@ -1102,6 +1106,8 @@ class FenicsxSolverBackend:
         if contact_interfaces(setup):
             refuse_constraints(model, [str(setup.label)], "a field broken on contact interfaces")
             if refusal := model.broken_reads_refusal(setup.label):  # the validation too
+                raise SimulationError(refusal)
+            if refusal := model.broken_integrals_refusal(setup.label):  # the validation too
                 raise SimulationError(refusal)
             refuse_several_fields(setup, "with contact interfaces")
             _refuse_mixed(model, [str(setup.label)], "with contact interfaces")
@@ -1697,6 +1703,7 @@ class FenicsxSolverBackend:
         if accumulated is not None and series:
             accumulated.files.extend(series.files)
             accumulated.quantities.extend(series.keep(instant))
+            accumulated.faces.extend(series.faces.keep(instant))
         if accumulated is not None and history is not None:
             accumulated.files.append(history.file)
             accumulated.histories.extend((history.file, h) for h in history.histories)

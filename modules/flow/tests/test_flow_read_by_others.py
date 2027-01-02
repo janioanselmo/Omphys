@@ -26,7 +26,7 @@ from omphys.interfaces.api import validate
 from omphys_flow.domain import LAMINAR_FLOW
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: carried
 geometry:
   space: {space}
@@ -305,7 +305,7 @@ def test_an_implicit_variable_of_a_physics_that_stores_nothing(tmp_path: Path) -
 
 
 CONTACT = """\
-schema_version: 1
+schema_version: 2
 name: contact
 geometry:
   space: 2d

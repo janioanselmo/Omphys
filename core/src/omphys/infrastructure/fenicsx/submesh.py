@@ -348,7 +348,7 @@ class SubMeshView:
 def check_condition_boundaries(
     model: SimulationModel, setup: PhysicsSetup, view: SubMeshView
 ) -> None:
-    """Check that every outer boundary a condition names lies on the physics' regions (V1).
+    """Check that the outer boundaries conditions and integrals name lie on its regions (V1).
 
     Answer 3 of ADR 0025: a boundary only part of which touches the regions is
     an error, with the fraction found (the user restricts it with a selector or
@@ -362,7 +362,8 @@ def check_condition_boundaries(
     """
     regions = ", ".join(map(str, view.regions))
     problems = []
-    for name in _named(setup.boundary_conditions):
+    integrals = [i for i in model.boundary_integrals_of(setup) if i.side is None]
+    for name in _named([*setup.boundary_conditions, *integrals]):
         if model.face_role(setup, name) is not FaceRole.OUTER or str(name) not in view.outer:
             continue
         on, whole = view.outer[str(name)]
@@ -373,8 +374,8 @@ def check_condition_boundaries(
             continue
         problems.append(
             f"boundary {name} touches its regions ({regions}) on only {100 * on / whole:.4g} % "
-            "of its area; a condition applies to a whole boundary: restrict it with a "
-            "selector in geometry.source or split it"
+            "of its area; a condition or an integral applies to a whole boundary: restrict it "
+            "with a selector in geometry.source or split it"
         )
     if problems:
         msg = f"physics {setup.label}: " + "; ".join(problems)

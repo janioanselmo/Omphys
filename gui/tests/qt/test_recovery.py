@@ -20,7 +20,7 @@ from omphys_gui.qt import recovery
 from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.recovery import Recovery
 
-SAVED = "schema_version: 1\nname: plate\n"
+SAVED = "schema_version: 2\nname: plate\n"
 CHANGED = SAVED + "description: changed\n"
 
 CHILD = """

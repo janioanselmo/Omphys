@@ -199,7 +199,7 @@ def test_the_materials_to_ask_for_and_what_each_must_have(
 
 
 BEAM = """
-schema_version: 1
+schema_version: 2
 name: beam
 geometry:
   space: 2d

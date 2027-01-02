@@ -48,6 +48,9 @@ the tests check it. [Create a module](../how-to/create-a-module.md) says where t
 | fixed | engastado |
 | fixed support | engaste |
 | traction | tração de superfície |
+| total force | força total |
+| total power | potência total |
+| total current | corrente total |
 | stress | tensão mecânica |
 | strain | deformação |
 | laminar flow | escoamento laminar |

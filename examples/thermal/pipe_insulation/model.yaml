@@ -3,7 +3,7 @@
 # The ends are insulated, so the solution is the radial one (see README.md):
 # 32.50 degC on the outer surface and a heat loss of 62.83 W per metre of pipe.
 # It uses quadratic (P2) elements: see discretization below.
-schema_version: 1
+schema_version: 2
 name: pipe_insulation
 description: Insulation layer (5 cm to 8 cm radius) on a pipe at 150 degC, cooled by air at 20 degC.
 

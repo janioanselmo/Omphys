@@ -56,11 +56,12 @@ component, plane stress outside plane 2D, and 1D models.
 | Fixed support | `fixed` | $\mathbf{u} = 0$ |
 | Prescribed displacement | `prescribed_displacement` with some of `displacement_*` (m) | the components given are fixed; the others are free (`displacement_x: 0 m` alone is a roller) |
 | Traction | `traction` with some of `traction_*` (Pa) | $\boldsymbol{\sigma} \mathbf{n} = \mathbf{t}$ |
+| Total force | `total_force` with some of `force_*` (N; N/m in plane 2D) | $\mathbf{t} = \mathbf{F} / A$, with $A$ the area of the boundaries given, together, before the body deforms |
 | Pressure | `pressure` with `pressure` (Pa) | $\boldsymbol{\sigma} \mathbf{n} = -p \mathbf{n}$; positive pushes on the body |
 | Elastic interface | `elastic_interface` with `normal_stiffness` and `tangential_stiffness` (N/m³), on an interface | springs between two regions, the displacement jumps ([below](#elastic-interfaces)) |
 | none | | free surface, $\boldsymbol{\sigma} \mathbf{n} = 0$ |
 
-A `traction` or a `pressure` may share a boundary with a `prescribed_displacement`
+A `traction`, a `total_force` or a `pressure` may share a boundary with a `prescribed_displacement`
 (or a `fixed` support): a loaded roller, e.g. `displacement_y: 0 m` with
 `traction_x` on the same edge (normal component held, shear applied), or the
 inverse. The test functions vanish along the fixed components, so the load acts
@@ -113,8 +114,8 @@ $$
 - \sum_{\text{pressure}} \int_{\Gamma} p \, \mathbf{n} \cdot \mathbf{v} \, ds .
 $$
 
-Low-order triangles and tetrahedra are too stiff in bending (shear locking): use
-P2 for beams, plates and thin walls. A Poisson's ratio of 0.5 (incompressible) is
+Low-order triangles and tetrahedra are too stiff in bending (shear locking): keep
+P2, the default, for beams, plates and thin walls. A Poisson's ratio of 0.5 (incompressible) is
 refused here: it needs the mixed form (below).
 
 ### Several materials

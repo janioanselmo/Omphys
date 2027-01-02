@@ -1,4 +1,4 @@
-r"""Keep what a released version of Omphys computes, to compare a later one with it (test C2).
+r"""Keep what a released version of Omphys computes, to compare a later one with it (C1, C2).
 
     python scripts/result_baseline.py list 1.6.1                  # the models
     python scripts/result_baseline.py prepare 1.6.1 --work WORK   # needs git and PyYAML
@@ -6,6 +6,8 @@ r"""Keep what a released version of Omphys computes, to compare a later one with
     python scripts/result_baseline.py run 1.6.1 --work WORK --engine here --repeat 2
     python scripts/result_baseline.py run 2.0.0rc1 --models 1.6.1 --work WORK    # a later engine
     python scripts/result_baseline.py compare 1.6.0 1.6.1
+    python scripts/result_baseline.py prepare 1.99.99 --work WORK     # every tag of 1.x
+    python scripts/result_baseline.py open 1.99.99 --work WORK        # the code here, no engine
 
 The models are those of ``examples/`` and ``benchmarks/`` in the tags from v1.0.0 to the version.
 One that is the same in several tags, with the files it reads, counts once: comments do not count.
@@ -43,6 +45,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import textwrap
 import time
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -107,6 +110,12 @@ WRITTEN = {f"{_VALIDATION}petri_electrodes_reference/model.template.yaml": "mode
 LEFT_OUT = {
     f"{_VALIDATION}pef_flow_chamber_reference/*": "its values are not in the repository",
 }
+GUIDES_LEFT_OUT = {
+    "docs/explanation/architecture.md": "a sketch of the format, with blocks that were planned",
+    "docs/reference/model-file.md#1@1.[01].0": "no version ran it: an eigenvalue step with a "
+    "tabulated density, which `validate` refuses too since 1.3.0 (#523)",
+}
+"""Models of the guides that are not opened, with the reason."""
 
 NOT_SOLVED = {
     "cylinder_vortex_shedding@1.1.0": "the same mesh, steps and values as "
@@ -447,6 +456,96 @@ def make_packages(version: str, to: Path) -> None:
     subprocess.run([*pip, "--quiet", "--target", str(to / place), *wanted], check=True)
 
 
+# ------------------------------------------------------------------------------ the migration
+_YAML_BLOCK = re.compile(r"^( *)```yaml[^\n]*\n(.*?)^ *```", re.MULTILINE | re.DOTALL)
+
+
+def guide_models(pages: Iterable[tuple[str, str, str]]) -> dict[str, str]:
+    """Return the complete models written in the guides, each text once.
+
+    Parameters
+    ----------
+    pages : iterable of tuple
+        Tag, path and text of each page, the tags in order.
+    """
+    found: dict[str, str] = {}
+    seen = set()
+    for tag, path, page in pages:
+        blocks = (textwrap.dedent(block) for _, block in _YAML_BLOCK.findall(page))
+        models = [b for b in blocks if re.search(r"^schema_version:", b, re.MULTILINE)]
+        for count, text in enumerate(models, 1):
+            if text in seen or not re.search(r"^studies:", text, re.MULTILINE):
+                continue
+            seen.add(text)  # one that is left out is, in the later tags too
+            name = f"{path}#{count}@{tag.removeprefix('v')}"
+            if not any(fnmatchcase(n, p) for n in (name, path) for p in GUIDES_LEFT_OUT):
+                found[name] = text
+    return found
+
+
+def read_guides(names: Iterable[str]) -> Iterator[tuple[str, str, str]]:
+    """Read the guides and the pages next to the examples of some tags from git."""
+    for tag in names:
+        listed = _git("ls-tree", "-r", "-z", "--name-only", tag).decode().split("\0")
+        for path in listed:
+            if path.endswith(".md") and not path.startswith(("docs/adr/", "governance/")):
+                yield tag, path, _git("cat-file", "blob", f"{tag}:{path}").decode()
+
+
+def not_opened(text: str, folder: Path) -> list[str]:
+    """Return why a model of 1.x is not the same model here, before and after ``omphys migrate``.
+
+    It is read as it is, which migrates it in memory, and as ``omphys migrate`` writes it. Both
+    have to be valid and the same model, and the written one has to need nothing more.
+    """
+    from omphys.interfaces.api import migrate_text, validate_text
+
+    as_it_is = validate_text(text, folder)
+    if not as_it_is.ok:
+        return [f"refused: {problem}" for problem in as_it_is.problems]
+    written = migrate_text(text)
+    if not written.ok:
+        return [f"not migrated: {problem}" for problem in written.problems]
+    if not written.needed:
+        return ["it is not a file of an older version"]
+    if migrate_text(written.after).needed:
+        return ["what the migration writes needs another migration"]
+    migrated = validate_text(written.after, folder)
+    if not migrated.ok:
+        return [f"refused once migrated: {problem}" for problem in migrated.problems]
+    return [] if migrated.model == as_it_is.model else ["another model once migrated"]
+
+
+def open_all(
+    cases: Sequence[Case], guides: Mapping[str, str], work: Path, old: str, new: str
+) -> int:
+    """Open the models with the Omphys of this Python; return how many it does not open.
+
+    A refusal that an intended change covers, by its ``status``, is shown and not counted.
+    """
+    import yaml
+
+    changes = changes_between(
+        yaml.safe_load(CHANGES.read_text(encoding="utf-8"))["changes"], old, new
+    )
+    models = {}
+    for case in cases:
+        folder = work / case.folder
+        if case.path in WRITTEN:  # the model, and not the mesh, which needs Gmsh
+            subprocess.run([sys.executable, *RECIPES[case.path][-1]], cwd=folder, check=True)
+        models[case.id] = (folder / case.model).read_text(encoding="utf-8"), folder
+    models |= {name: (text, work) for name, text in guides.items()}
+    refused = 0
+    for name, (text, folder) in models.items():
+        problems = not_opened(text, folder)
+        reason = _reason(changes, name, "status") if problems else ""
+        refused += bool(problems) and not reason
+        for problem in problems[:5]:
+            print(f"{name}: {problem}" + (f" [{reason}]" if reason else ""))
+    print(f"{len(cases)} models and {len(guides)} of the guides; {refused} do not open")
+    return refused
+
+
 # ------------------------------------------------------------------------------ the numbers
 def _put(numbers: Numbers, what: str, where: Iterable[object], value: object, unit: str) -> None:
     if isinstance(value, bool) or not isinstance(value, int | float | None):
@@ -478,7 +577,7 @@ def manifest_numbers(manifest: Mapping[str, Any]) -> Numbers:
     for entry in manifest.get("boundary_quantities", ()):
         sides = [f"{entry['from']} to {entry['to']}"] if "from" in entry else []
         what = f"boundary.{_head(entry, entry['name'])}"
-        _put(numbers, what, [entry["boundary"], *sides], entry["value"], entry["unit"])
+        _put(numbers, what, [entry["boundary"] or "all", *sides], entry["value"], entry["unit"])
     for entry in manifest.get("region_quantities", ()):
         what = f"region.{_head(entry, entry['name'])}"
         _put(numbers, what, [entry.get("region") or "all"], entry["value"], entry["unit"])
@@ -945,13 +1044,14 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     listing = commands.add_parser("list", help="show the models")
     writing = commands.add_parser("prepare", help="write the files of the tags to WORK")
     running = commands.add_parser("run", help="solve the models and keep their numbers")
-    for command in (listing, writing):
+    opening = commands.add_parser("open", help="open the models with the Omphys of this Python")
+    for command in (listing, writing, opening):
         command.add_argument("version", type=_version)
     running.add_argument("version", help="that of the engine, such as 1.6.1 or 2.0.0rc1")
     running.add_argument("--models", type=_version, help="version prepared (default: the same)")
-    for command in (writing, running):
+    for command in (writing, running, opening):
         command.add_argument("--work", type=Path, required=True, help="folder for the files")
-    for command in (listing, running):
+    for command in (listing, running, opening):
         command.add_argument("--only", action="append", default=[], metavar="PATTERN")
         command.add_argument("--skip", action="append", default=[], metavar="PATTERN")
         command.add_argument("--part", type=_part, default=(1, 1), metavar="N/PARTS")
@@ -1006,11 +1106,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         work.mkdir(parents=True, exist_ok=True)
         print(f"{len(prepare(options.version, work))} models in {work}")
         return 0
-    models = options.models or options.version
+    models = getattr(options, "models", None) or options.version
     listed = work / f"cases-{models}.json"
     if not listed.exists():
         raise SystemExit(f"no {listed}: run prepare {models} first")
     cases = [Case(**entry) for entry in json.loads(listed.read_text(encoding="utf-8"))]
+    if options.command == "open":
+        from omphys import __version__
+
+        some = chosen(cases, options.only, options.skip, options.part)
+        guides = {} if options.only else guide_models(read_guides(tags(models)))
+        return 1 if open_all(some, guides, work, "1.0.0", __version__) else 0
     image = "" if options.engine == "here" else options.image or f"{IMAGE}:{options.version}"
     run_all(
         Engine(work, image),

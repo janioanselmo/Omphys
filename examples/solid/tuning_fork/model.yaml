@@ -1,5 +1,5 @@
 # A steel tuning fork held by the ball of its stem: its natural frequencies.
-schema_version: 1
+schema_version: 2
 name: tuning_fork
 parameters:
   L: 85.7 mm       # straight part of each prong: it sets the note

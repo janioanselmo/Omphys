@@ -24,7 +24,7 @@ from omphys_gui.model.names import is_name
 from omphys_gui.model.validation import validate
 
 
-@pytest.fixture(params=["en", "pt_BR"])
+@pytest.fixture(params=["en", "es", "pt_BR"])
 def spoken(request: pytest.FixtureRequest) -> Iterator[str]:
     language.use(request.param)
     yield request.param

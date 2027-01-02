@@ -26,6 +26,7 @@ MODULES = {p.parent.name: tomllib.loads(p.read_text(encoding="utf-8"))["project"
     "file",
     [
         ".github/workflows/ci.yml",
+        ".github/workflows/docs-commands.yml",
         ".github/workflows/freecad.yml",
         ".github/workflows/lock-refresh.yml",
         "scripts/setup-wsl.sh",
@@ -49,6 +50,8 @@ def test_the_physics_with_a_default_degree_other_than_1() -> None:
         "laminar_flow": 2,
         "cavity_modes": 2,
         "electromagnetic_waves": 2,
+        "solid_mechanics": 2,
+        "solid_mechanics_plane_stress": 2,
     }
 
 

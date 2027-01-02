@@ -52,7 +52,7 @@ class Catalog:
 
 def model(space: str, conductivity: Any, **entry: Any) -> dict[str, Any]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "plate",
         "geometry": {"space": space, "regions": ["plate"], "boundaries": ["hot", "cold"]},
         "materials": {

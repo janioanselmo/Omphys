@@ -1,6 +1,6 @@
 # A steel connecting rod pulled by its pin: how much it stretches, and where it works hardest.
 # Run it with:  omphys run examples/solid/connecting_rod/model.yaml
-schema_version: 1
+schema_version: 2
 name: connecting_rod
 description: Steel rod, 140 mm between the holes, held at the large one and pulled with 20 kN at the small one.
 parameters:

@@ -127,6 +127,9 @@ ANALYSIS_TYPES = ("Stationary", "Transient", "Eigenfrequency")
 TIME_SCHEMES = {"Backward Euler": "backward_euler", "Crank-Nicolson": "crank_nicolson"}
 """Values of the solver object's ``TimeScheme`` and the Omphys scheme of each."""
 
+MODEL_SCHEMA_VERSION = 2
+"""The version of the model files written: Omphys 2.0 and later read it (ADR 0091)."""
+
 DEGREES = (1, 2, 3)
 """Element degrees Omphys offers for heat transfer and electric currents (ADR 0017)."""
 
@@ -410,12 +413,13 @@ class _Translator:
             if region.material is not None
         }
         degree = self.degree()
-        if degree != 1:
-            for document in physics.values():
+        for document in physics.values():
+            # 1 is the degree of every physics here but the solid, which has 2 by itself.
+            if degree != 1 or str(document.get("type", "")).startswith("solid_mechanics"):
                 document["discretization"] = {"degree": degree}
         study: dict[str, Any] = {"steps": [self.step()]}
         model: dict[str, Any] = {
-            "schema_version": 1,
+            "schema_version": MODEL_SCHEMA_VERSION,
             "name": identifier(self.name),
             "description": self.description(),
             "geometry": self.geometry(),
@@ -430,6 +434,7 @@ class _Translator:
         model["studies"] = {STUDY_NAME: study}
         model["output"] = {"formats": list(OUTPUT_FORMATS)}
         extra = self.merge_extra(model)
+        self.check_extra_degree(model)
         self.check_solid_formulation(model)
         groups = tuple(
             PhysicalGroup(r.name, 3, tuple(sorted(r.solids)), r.remaining) for r in self.regions
@@ -1011,7 +1016,7 @@ class _Translator:
                 f"MaterialModel {INCOMPRESSIBLE_MODEL} needs the mixed formulation: set the "
                 "solver's Formulation to mixed and its ElementDegree to 2."
             )
-        elif mixed and discretization.get("degree", 1) != 2:
+        elif mixed and discretization.get("degree", 2) != 2:
             self.errors.append(
                 "Formulation mixed is solved with elements of degree 2: set the solver's "
                 "ElementDegree to 2."
@@ -1462,6 +1467,29 @@ class _Translator:
             self.errors.append(f"Solver ExtraYaml: {error}.")
             return []
         return extra_yaml.merge(model, extra)
+
+    def check_extra_degree(self, model: dict[str, Any]) -> None:
+        """Warn of a solid of ``ExtraYaml`` without an element degree (ADR 0091).
+
+        The add-on writes that of its own; one added in a document of Omphys 1.x had 1 there.
+        """
+        physics = model.get("physics")
+        if model.get("schema_version") != MODEL_SCHEMA_VERSION or not isinstance(physics, dict):
+            return  # a version of its own, which the engine reads with its own default
+        for label, document in physics.items():
+            if not isinstance(document, dict):
+                continue
+            if not str(document.get("type", "")).startswith("solid_mechanics"):
+                continue
+            discretization = document.get("discretization")
+            if discretization is None or (
+                isinstance(discretization, dict) and "degree" not in discretization
+            ):
+                self.warnings.append(
+                    f"ExtraYaml: the solid {label} gives no element degree and has 2; in Omphys "
+                    "1.x it had 1. Write discretization: {degree: 2}, or 1 for the results of "
+                    "before."
+                )
 
     # ------------------------------------------------------------------ couplings
 

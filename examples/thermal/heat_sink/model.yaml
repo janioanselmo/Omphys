@@ -1,7 +1,7 @@
 # An aluminium heat sink that takes 20 W from a chip and gives it to the air of a small fan.
 # Run it with:  omphys run examples/thermal/heat_sink/model.yaml
 # README.md does the sum by hand, with the formula of an array of fins: 58.5 degC at the chip.
-schema_version: 1
+schema_version: 2
 name: heat_sink
 description: Aluminium heat sink, 62 x 60 mm with 7 fins, under 20 W, cooled by air at 25 degC.
 

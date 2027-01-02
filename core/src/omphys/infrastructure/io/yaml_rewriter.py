@@ -21,8 +21,17 @@ _BOM = "\ufeff"
 class RuamelRewriter:
     """Change a YAML text, keeping its comments, layout, line ends and byte order mark."""
 
-    def rewrite(self, text: str, change: Callable[[MutableMapping[str, Any]], object]) -> str:
+    def rewrite(
+        self,
+        text: str,
+        change: Callable[[MutableMapping[str, Any]], object],
+        *,
+        apart: bool = False,
+    ) -> str:
         """Apply ``change`` to the parsed mapping and return the new text.
+
+        With ``apart``, a map that takes keys from another with ``<<`` first has them written in
+        it, so that a change of one is not a change of the other.
 
         Raises
         ------
@@ -31,7 +40,7 @@ class RuamelRewriter:
         """
         from ruamel.yaml.error import YAMLError
 
-        from omphys.infrastructure.io.round_trip import round_trip_yaml
+        from omphys.infrastructure.io.round_trip import round_trip_yaml, set_apart
 
         bom = _BOM if text.startswith(_BOM) else ""
         crlf = text.count("\r\n") * 2 > text.count("\n")
@@ -56,6 +65,8 @@ class RuamelRewriter:
         if not isinstance(data, MutableMapping):
             raise DocumentError("expected a mapping", "")
         before = written(data)
+        if apart:
+            set_apart(data)
         change(data)
         _clear_emptied(data, set())
         after = written(data)

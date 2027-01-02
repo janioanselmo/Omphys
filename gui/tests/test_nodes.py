@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from omphys.interfaces.api import validate_text
-from omphys_gui.model import language
+from omphys_gui.model import language, nodes
 from omphys_gui.model.document import NEW_MODEL, DocumentError, KeyPath, ModelDocument
 from omphys_gui.model.library import in_groups, library_materials, search_materials
 from omphys_gui.model.library_names import GROUPS, MATERIALS, PROPERTIES, PROPERTY_TITLES
@@ -49,7 +49,7 @@ from omphys_gui.model.validation import validate
 
 COUPLED = """\
 # A wire heated by its current.
-schema_version: 1
+schema_version: 2
 name: wire
 geometry: {space: 3d, regions: [wire], boundaries: [left, right]}
 materials:
@@ -444,7 +444,7 @@ def test_a_material_says_what_it_serves_for_and_its_tables(examples: Path) -> No
 def _with_physics(**kinds: str) -> ModelDocument:
     lines = "".join(f"  {name}: {{type: {kind}}}\n" for name, kind in kinds.items())
     return ModelDocument(
-        "schema_version: 1\nname: s\n"
+        "schema_version: 2\nname: s\n"
         "geometry: {space: 3d, regions: [a], boundaries: [c, d]}\n"
         f"physics:   # the fields\n{lines}"
         "studies: {s: {steps: [{type: stationary}, "
@@ -657,6 +657,7 @@ def test_the_output_is_added_key_by_key(catalog: Catalog) -> None:
         "acceleration",
         "region_aggregates",
         "region_integrals",
+        "boundary_integrals",
         "boundary_series",
     ]
     assert "minimum, maximum and mean" in offers["region_aggregates"].description
@@ -677,7 +678,18 @@ def test_the_output_is_added_key_by_key(catalog: Catalog) -> None:
         "acceleration",
         "region_aggregates",
         "region_integrals",
+        "boundary_integrals",
     ]
+
+
+def test_an_integral_on_a_boundary(catalog: Catalog) -> None:
+    document = _with_physics(heat="heat_transfer")
+    offer = _parts(catalog, document, OUTPUT)["boundary_integrals"]
+    path = add_part(document, catalog, OUTPUT, offer)
+    assert path == (OUTPUT, "boundary_integrals", "integral")
+    found = _found(document, OUTPUT)
+    assert "output.boundary_integrals.integral.expression" in found
+    assert can_rename(path) and can_remove(path)
 
 
 def test_an_empty_output_takes_an_integral(catalog: Catalog) -> None:
@@ -893,3 +905,47 @@ def test_the_values_of_a_material_have_the_signs_of_the_units(tmp_path: Path) ->
     lines = [line for each in library_materials(tmp_path) for line in each.details().splitlines()]
     said = "\n".join(line for line in lines if "  [" in line)  # the values, not the references
     assert "\N{DEGREE SIGN}C" in said and "degC" not in said
+
+
+MATERIALS_OF_THREE = """\
+geometry: {regions: [core, shell, air]}
+materials:
+  copper: {library: metals/copper, regions: [core, shell]}  # two of them
+  mine:
+    regions: air
+    properties: {density: 1 kg/m^3}
+"""
+
+
+def test_a_region_moves_to_another_material() -> None:
+    document = ModelDocument(MATERIALS_OF_THREE)
+    assert nodes.materials_by_region(document.data) == {
+        "core": "copper",
+        "shell": "copper",
+        "air": "mine",
+    }
+    assert nodes.move_region(document, "shell", "mine") == (("materials", "mine"), "")
+    assert document.value(("materials", "copper", "regions")) == ["core"]
+    assert document.value(("materials", "mine", "regions")) == ["air", "shell"]
+    assert "# two of them" in document.text
+    path, gone = nodes.move_region(document, "core", library="metals/aluminium")
+    assert (path, gone) == (("materials", "aluminium"), "copper")
+    assert document.value(("materials", "copper")) is None, "a material of no region is an error"
+    assert document.value((*path, "regions")) == "core"
+
+
+def test_a_region_stays_in_the_material_that_it_is_of() -> None:
+    document = ModelDocument(MATERIALS_OF_THREE)
+    for target in ({"name": "copper"}, {"library": "metals/copper"}):
+        assert nodes.move_region(document, "core", **target) == (("materials", "copper"), "")
+    assert document.text == MATERIALS_OF_THREE
+
+
+def test_a_region_without_a_material_gets_one() -> None:
+    document = ModelDocument("geometry: {regions: [core, air]}\nmaterials: {}\n")
+    path, gone = nodes.move_region(document, "core")
+    assert (path, gone) == (("materials", "material"), "")
+    assert document.value(path) == {"regions": "core", "properties": {}}
+    nodes.move_region(document, "air", library="metals/copper")
+    again, _ = nodes.move_region(document, "core", library="metals/copper")
+    assert document.value(again)["regions"] == ["air", "core"]

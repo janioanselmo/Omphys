@@ -16,7 +16,7 @@ from omphys.infrastructure.gmsh.meshfile import mesh_groups, parse_mesh_source
 from omphys.interfaces.api import validate
 
 TEMPLATE = """\
-schema_version: 1
+schema_version: 2
 name: part
 geometry: {space: 2d, regions: [wall], boundaries: [hot, cold]}
 materials:

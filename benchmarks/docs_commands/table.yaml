@@ -1,0 +1,157 @@
+# What scripts/docs_commands.py (tests D1, D2 and D4 of docs/explanation/validation-plan-2-0.md)
+# must know and the pages do not say. Pages are paths in docs/.
+
+# Blocks that do not run: the text that the block starts with, and the reason. Each matches one
+# block; scripts/tests/test_docs_commands.py fails for one that is gone, and for a block that is
+# neither here nor made only of commands that may run.
+skip:
+  how-to/co-simulate-with-precice.md:
+    micromamba install: installs preCICE
+    cd examples/cosim: two programs at once, with preCICE; cosimulation.yml runs them every week
+  how-to/create-a-module.md:
+    uv sync: installs the packages of the checkout; ci.yml does it on every pull request
+  how-to/heat-a-model-with-a-battery-cell.md:
+    pip install: installs PyBaMM; battery.yml does it every week
+  how-to/install-on-linux.md:
+    "# check the download": installs a release; installer.yml does it
+    export PATH: needs an installed release and its version in the path; installer.yml has it
+    uv run --no-project python scripts/release.py build: builds the installer; installer.yml does it
+  how-to/maintain-and-update.md:
+    micromamba run -n omphys-tools: rewrites conda-lock.yml; lock-refresh.yml does it every month
+  how-to/make-a-release.md:
+    docker build: builds the image and runs all its tests; image.yml does it
+    uv run python scripts/release.py bump: changes the version of the repository
+    git switch main: creates and sends a tag, which publishes a release
+    git fetch origin: sends a branch of the repository
+  how-to/run-a-sensitivity-study.md:
+    pip install: installs SALib; the job has it from conda-lock.yml
+  how-to/run-the-engine-from-python.md:
+    $ pip install omphys-runner: installs packages
+    $ uv run python scripts/vendor_runner.py: rewrites a copy of the package in the repository
+  how-to/run-the-performance-study.md:
+    MM=~/.local/bin/micromamba: creates an environment in the home folder
+    bash run_night.sh --out results/2026-12-XX-i7-8565U --check: >-
+      asks for a computer with nothing else running
+    cd benchmarks/performance: measures times, which a shared runner does not have steady
+    bash run_night.sh --out results/2026-12-XX-i7-8565U --list: a night of measurements
+    python run_series.py --series final: hours of measurements
+  how-to/solve-on-a-segmented-image.md:
+    "> Slicer.exe": needs 3D Slicer, on Windows
+  how-to/use-a-freecad-document.md:
+    export OMPHYS_FREECADCMD: sets a variable to where FreeCAD is; freecad.yml has FreeCAD
+  how-to/use-a-reaction-mechanism.md:
+    pip install: installs Cantera; the job has the version of uv.lock
+  how-to/use-omphys-in-freecad.md:
+    "# Linux, macOS": writes in the settings of the user, for programs that are not here
+  how-to/use-on-windows.md:
+    bash scripts/setup-wsl.sh: installs the environment in WSL
+    export MAMBA_ROOT_PREFIX: >-
+      activates the environment in a shell and runs every integration test, as ci.yml does
+  how-to/use-real-fluid-properties.md:
+    pip install: installs CoolProp; the job has the version of uv.lock
+  how-to/use-the-gui.md:
+    $ python -m venv: installs the interface and opens its window
+    $ uv tool install: installs the interface and opens its window
+  tutorials/getting-started.md:
+    bash scripts/setup-wsl.sh: installs the environment in WSL
+    git clone: clones the repository and creates an environment
+    micromamba create: creates an environment; the job makes its own from the same file
+    docker run: runs the released image; image.yml tries it
+    docker build: builds the image; image.yml does it
+    pip install omphys  : installs the released packages
+    pip install "omphys-battery: installs the released packages
+    pip install -e: installs the checkout; the job does it before it starts
+  tutorials/radiation-between-surfaces.md:
+    python benchmarks/validation/radiant_oven_reference: >-
+      compares with tables that are not in the repository, as the page says
+
+# Files that a page takes for granted, in the folder where its commands run. One of:
+#   block: a block of the same page that starts with this;
+#   copy: a file of the repository;
+#   text: the file;
+#   made: written by inputs.py.
+files:
+  how-to/choose-a-coupling-strategy.md:
+    model.yaml: {copy: examples/multiphysics/joule_wire/model.yaml}
+  how-to/compute-thermal-stress.md:
+    model.yaml: {copy: examples/multiphysics/thermal_stress_bar/model.yaml}
+  how-to/mesh-an-stl-file.md:
+    bracket.stl: {made: bracket}
+    model.yaml: # the geometry of the page, with a physics
+      text: |
+        schema_version: 2
+        name: bracket
+        geometry:
+          space: 3d
+          regions: [plate, insulation]
+          boundaries: [heated, cooled]
+          source:
+            cad: bracket.stl
+            unit: mm
+            boundaries:
+              heated: {plane: {z: 0 m}}
+              cooled: {plane: {z: 3 mm}}
+        mesh: {max_size: 1 mm}
+        materials:
+          steel: {regions: plate, properties: {thermal_conductivity: 50 W/(m*K)}}
+          foam: {regions: insulation, properties: {thermal_conductivity: 0.05 W/(m*K)}}
+        physics:
+          heat:
+            type: heat_transfer
+            boundary_conditions:
+              - {type: temperature, boundaries: heated, temperature: 350 K}
+              - {type: temperature, boundaries: cooled, temperature: 300 K}
+        studies:
+          main: {steps: [{type: stationary}]}
+  how-to/run-a-parameter-sweep.md:
+    model.yaml: {copy: examples/thermal/wall_sweep/model.yaml}
+  how-to/run-a-sensitivity-study.md:
+    model.yaml: {copy: examples/thermal/wall_sweep/model.yaml}
+    uq.yaml: {block: "uq_version: 1"}
+  how-to/solve-on-a-segmented-image.md:
+    mesh.vtu: {made: ball}
+  how-to/update-older-model-files.md:
+    model.yaml: # of version 1, with what version 2 changed: a solid without a degree
+      text: |
+        schema_version: 1
+        name: old_bar
+        geometry:
+          space: 2d
+          regions: [bar]
+          boundaries: [left, right]
+          source: {primitive: rectangle, size: [1 m, 50 mm], sides: {left: xmin, right: xmax}}
+        mesh: {max_size: 25 mm}
+        materials:
+          steel: {regions: bar, properties: {youngs_modulus: 200 GPa, poissons_ratio: 0.3}}
+        physics:
+          solid:
+            type: solid_mechanics
+            boundary_conditions:
+              - {type: fixed, boundaries: left}
+        studies:
+          main: {steps: [{type: stationary}]}
+  how-to/use-a-reaction-mechanism.md:
+    mechanism.yml: {block: "units: {length: m, quantity: mol"}
+  how-to/write-your-own-equation.md:
+    model.yaml: {copy: examples/pde/boundary_layer/model.yaml}
+  tutorials/modules-overview.md:
+    mechanism.yaml:
+      text: |
+        units: {length: m, quantity: mol, activation-energy: J/mol}
+        phases:
+        - {name: all, thermo: ideal-gas, species: [A, B], kinetics: gas, reactions: all}
+        species:
+        - {name: A, composition: {C: 1}, thermo: {model: constant-cp, h0: 0, s0: 200, cp0: 30}}
+        - {name: B, composition: {C: 1}, thermo: {model: constant-cp, h0: -1.0e+4, s0: 200, cp0: 30}}
+        reactions:
+        - {equation: A => B, rate-constant: {A: 1.0e+6, b: 0, Ea: 5.0e+4}}
+  tutorials/solid-vibrations.md:
+    bar_dynamics/model.yaml: {block: "schema_version: 2\nname: bar_dynamics"}
+
+# Where the commands of a page run, if not at the root of the repository.
+folders:
+  how-to/solve-on-a-segmented-image.md: benchmarks/validation/microstructure_conductivity
+
+# Links that answer 404 and are right, with the reason. A site that is down, or that refuses
+# robots, does not fail and needs no line here.
+links: {}

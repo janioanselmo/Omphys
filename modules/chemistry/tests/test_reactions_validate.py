@@ -15,7 +15,7 @@ from omphys_chemistry.domain import REACTIONS
 LIQUID = Path(__file__).parent / "data" / "liquid_reactions.yml"
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: pot
 geometry:
   space: 1d

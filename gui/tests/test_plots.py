@@ -213,6 +213,7 @@ def test_interfaces_regions_and_nothing() -> None:
                     "from": "left",
                     "to": "right",
                 },
+                {**place, "name": "level", "boundary": None, "unit": "K", "value": 4.0},
             ],
             "region_quantities": [
                 {**place, "name": "volume", "region": None, "unit": "m**3", "value": 3.0}
@@ -221,6 +222,7 @@ def test_interfaces_regions_and_nothing() -> None:
     )
     assert tables[0].rows[0][5:] == (None, None, 1.0, "W/m^2")
     assert tables[0].rows[1][5:] == ("left", "right", 2.0, "W/m^2")
+    assert tables[0].rows[2][4:] == ("(all)", None, None, 4.0, "K")
     assert tables[1].rows[0][4:] == ("(all)", 3.0, "m^3")
     assert quantity_tables({}) == ()
 

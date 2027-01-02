@@ -1,0 +1,13 @@
+{
+  "Another program, through the preCICE coupling library.": "Otro programa, mediante la biblioteca de acoplamiento preCICE.",
+  "Configuration": "Configuración",
+  "Density": "Densidad",
+  "Nodal": "Nodal",
+  "Participant": "Participante",
+  "Precice": "preCICE",
+  "The type, by the name its module publishes.": "El tipo, por el nombre que publica su módulo.",
+  "preCICE": "preCICE",
+  "the name of a mesh in the preCICE configuration": "El nombre de una malla en la configuración de preCICE.",
+  "the path of the preCICE configuration file": "La ruta del archivo de configuración de preCICE.",
+  "this model's name in the preCICE configuration": "El nombre de este modelo en la configuración de preCICE."
+}

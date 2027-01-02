@@ -4,7 +4,7 @@
 # field name; B's production reads A's concentration.
 # Run it with:  omphys run examples/species/consecutive_reactions/model.yaml
 # Closed form in README.md: c_A(L) = 0.5316 mol/m^3, c_B(L) = 1.5464 mol/m^3.
-schema_version: 1
+schema_version: 2
 name: consecutive_reactions
 description: Catalyst slab 1 mm deep, A -> B -> products, A fed and B removed at the surface.
 

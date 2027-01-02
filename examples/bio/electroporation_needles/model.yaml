@@ -6,7 +6,7 @@
 # A quarter of the disc is solved. y = 0 is a plane of symmetry (no condition). x = 0, half way
 # between the needles, is at 0 V, with the needle at half of the voltage U. So the current between
 # the needles is 2 times that of the model, and volumes are 4 times those of the model.
-schema_version: 1
+schema_version: 2
 name: electroporation_needles
 description: Two needles in a banana disc at 200, 350 and 500 V, then back to 200 V.
 

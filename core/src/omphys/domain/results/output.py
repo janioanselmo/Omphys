@@ -9,7 +9,8 @@ run setting (``omphys run -o``).
 fields over each region of their physics, recorded in the run manifest; those of
 the solved fields at every instant written, to a CSV file (ADR 0041).
 ``region_integrals`` (ADR 0041) asks for the integral, the mean, the largest or
-the smallest value of an expression over regions, at the same instants.
+the smallest value of an expression over regions, at the same instants;
+``boundary_integrals`` (ADR 0093) asks for the same over boundaries.
 """
 
 from __future__ import annotations
@@ -43,18 +44,19 @@ class OutputFormat(Enum):
 
 
 class IntegralOperation(Enum):
-    """What a region integral reports (ADR 0041).
+    """What a region integral (ADR 0041) or a boundary integral (ADR 0093) reports.
 
     Attributes
     ----------
     INTEGRAL
-        The integral of the expression over the region (weighted by 2 pi r on
+        The integral of the expression over the region or boundary (weighted by 2 pi r on
         axisymmetric models).
     MEAN
-        The integral divided by the measure of the region.
+        The integral divided by the measure of the region or boundary.
     MAX
         The largest value of the expression at the Lagrange points of every cell
-        of the region (:attr:`RegionIntegral.points_degree`).
+        of the region (:attr:`RegionIntegral.points_degree`), or of every cell face
+        of the boundary (:attr:`BoundaryIntegral.points_degree`).
     MIN
         The smallest value, at the same points.
     """
@@ -118,16 +120,82 @@ class RegionIntegral:
         if len(set(self.regions)) != len(self.regions):
             msg = f"region integral {self.name}: a region repeats"
             raise InvariantViolationError(msg)
-        if self.points_degree is not None:
-            if not self.operation.extreme:
-                msg = (
-                    f"region integral {self.name}: points_degree applies only to "
-                    "operation max or min"
-                )
-                raise InvariantViolationError(msg)
-            if self.points_degree < 0:
-                msg = f"region integral {self.name}: points_degree must be 0 or more"
-                raise InvariantViolationError(msg)
+        _check_points(self)
+
+    @property
+    def label(self) -> str:
+        """What the messages call it."""
+        return f"region integral {self.name}"
+
+
+@dataclass(frozen=True, slots=True)
+class BoundaryIntegral:
+    """An expression integrated over boundaries at every output instant (ADR 0093).
+
+    Parameters
+    ----------
+    name : Identifier
+        Name of the quantity in the run manifest and the CSV file.
+    expression : Expression
+        Scalar; as that of a :class:`RegionIntegral`.
+    boundaries : tuple of Identifier
+        Outer boundaries and interfaces, reported one by one and together.
+    side : Identifier or None, optional
+        Region whose cells give the values. Needed on an interface between two regions
+        of the physics, where a gradient (or a discontinuous field) has a value on each
+        side; on an outer boundary, only the part of it on that region counts.
+    physics : Identifier or None, optional
+        As in :class:`RegionIntegral`.
+    operation : IntegralOperation, optional
+        The integral (default), the mean, the largest or the smallest value.
+    points_degree : int or None, optional
+        For ``max`` and ``min`` only: the expression is evaluated, face by face, at the
+        points of a Lagrange element of this degree on the face of each cell (0: its
+        middle; 1: its vertices; 2: its vertices and the middles of its edges), with the
+        gradients of that cell. ``None`` (default): the degree of the physics' field.
+
+    Raises
+    ------
+    InvariantViolationError
+        If there is no boundary or one repeats, or ``points_degree`` is negative or given
+        with an operation other than ``max`` or ``min``.
+    """
+
+    name: Identifier
+    expression: Expression
+    boundaries: tuple[Identifier, ...]
+    side: Identifier | None = None
+    physics: Identifier | None = None
+    operation: IntegralOperation = IntegralOperation.INTEGRAL
+    points_degree: int | None = None
+
+    def __post_init__(self) -> None:
+        """Validate the invariants."""
+        object.__setattr__(self, "boundaries", tuple(self.boundaries))
+        if not self.boundaries:
+            msg = f"{self.label}: name at least one boundary"
+            raise InvariantViolationError(msg)
+        if len(set(self.boundaries)) != len(self.boundaries):
+            msg = f"{self.label}: a boundary repeats"
+            raise InvariantViolationError(msg)
+        _check_points(self)
+
+    @property
+    def label(self) -> str:
+        """What the messages call it."""
+        return f"boundary integral {self.name}"
+
+
+def _check_points(item: RegionIntegral | BoundaryIntegral) -> None:
+    """Refuse a ``points_degree`` that is negative or given for an integral or a mean."""
+    if item.points_degree is None:
+        return
+    if not item.operation.extreme:
+        msg = f"{item.label}: points_degree applies only to operation max or min"
+        raise InvariantViolationError(msg)
+    if item.points_degree < 0:
+        msg = f"{item.label}: points_degree must be 0 or more"
+        raise InvariantViolationError(msg)
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +221,9 @@ class OutputSettings:
     region_integrals : tuple of RegionIntegral, optional
         Expressions integrated over regions at every output instant (ADR 0041);
         unique names. None by default.
+    boundary_integrals : tuple of BoundaryIntegral, optional
+        Expressions integrated over boundaries at the same instants (ADR 0093); names
+        that no other integral has. None by default.
     boundary_series : bool, optional
         Also give the boundary quantities (flows, reactions, forces) of transient steps
         at every output instant, not only at the end of the step; off by default (each
@@ -162,7 +233,8 @@ class OutputSettings:
     ------
     InvariantViolationError
         If a format repeats, or a field repeats in
-        ``region_aggregates``, or a name in ``region_integrals``.
+        ``region_aggregates``, or a name in ``region_integrals`` and
+        ``boundary_integrals``.
     """
 
     formats: tuple[OutputFormat, ...] = (OutputFormat.XDMF,)
@@ -170,25 +242,32 @@ class OutputSettings:
     region_aggregates: tuple[str, ...] = ()
     region_integrals: tuple[RegionIntegral, ...] = ()
     boundary_series: bool = False
+    boundary_integrals: tuple[BoundaryIntegral, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
         object.__setattr__(self, "formats", tuple(self.formats))
         object.__setattr__(self, "region_aggregates", tuple(self.region_aggregates))
         object.__setattr__(self, "region_integrals", tuple(self.region_integrals))
+        object.__setattr__(self, "boundary_integrals", tuple(self.boundary_integrals))
         names = [item.name for item in self.region_integrals]
         if len(set(names)) != len(names):
             msg = "output.region_integrals repeats a name"
             raise InvariantViolationError(msg)
+        for item in self.boundary_integrals:
+            if item.name in names:
+                msg = f"output: two integrals have the name {item.name}; give each its own"
+                raise InvariantViolationError(msg)
+            names.append(item.name)
         if len(set(self.region_aggregates)) != len(self.region_aggregates):
             msg = "output.region_aggregates repeats a field"
             raise InvariantViolationError(msg)
         seen: list[OutputFormat] = []
-        for item in self.formats:
-            if item in seen:
-                msg = f"output repeats the format {item.value}"
+        for kind in self.formats:
+            if kind in seen:
+                msg = f"output repeats the format {kind.value}"
                 raise InvariantViolationError(msg)
-            seen.append(item)
+            seen.append(kind)
 
     def writes(self, kind: OutputFormat) -> bool:
         """Whether the fields are written in format ``kind``."""
