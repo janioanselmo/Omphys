@@ -49,10 +49,9 @@ MODELS = ("how-to", "reference", "theory")
 SECONDS = 2400
 """Time limit of one command."""
 
-OMPHYS = frozenset(
-    "--version bench cad fluid mesh migrate modules report run schema sweep uq validate "
-    "verify".split()
-)
+_LOOK = {"--version", "cad", "fluid", "modules", "schema", "validate", "verify"}
+_WRITE = {"bench", "mesh", "migrate", "report", "run", "sweep", "uq"}
+OMPHYS = _LOOK | _WRITE
 """The commands of ``omphys`` that only read and write in the folder where they run."""
 SCRIPTS = ("examples/*.py", "benchmarks/*.py", "image_to_mesh.py", "scripts/translations.py")
 GONE = frozenset({404, 410})
@@ -373,7 +372,8 @@ def judge_links(
     A site that is down, slow or refuses robots says nothing of the link, so it does not fail;
     a page that is not there does, and so does a check where most sites did not answer.
     """
-    broken, unknown = [], []
+    broken: list[str] = []
+    unknown: list[str] = []
     outside = [e for e in found if str(e["uri"]).startswith(("http:", "https:"))]
     for entry in found:
         uri, status, info = str(entry["uri"]), entry["status"], str(entry["info"])
