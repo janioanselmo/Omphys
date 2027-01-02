@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A total force, power or current on a boundary: `total_force` (N, by component), `total_power` (W) and `total_current` (A).
+  Omphys measures the area of the boundaries together on the mesh and spreads the total evenly over it; a note of the run says
+  the area. In plane 2D the total is per metre of depth. The total and the value per unit area are refused on the same
+  boundary (ADR 0092, #838).
+- `output.boundary_integrals`: mean, maximum, minimum and integral of an expression on a boundary, in the manifest, a CSV file
+  and the window. On an interface between two regions, `side` says which one is read. An integral cannot take the name of a
+  quantity that the physics reports on its boundaries, as `heat_flow` (ADR 0093, #843).
+- GUI: the window, its forms and the messages of a run in Spanish, in *Edit → Preferences...* (ADR 0073).
+- `rotation.angle` of periodic sides takes a constant expression of the parameters, as `{expression: 2*pi/n}` (#823).
+- A migrator of a module may say with which version of the core it was released (`Migrator(core=...)`, #823).
+
+### Changed
+
+- **Breaking:** model files are at `schema_version: 2`. A solid without `discretization.degree` has elements of degree 2 (it had
+  1), and an angle without a unit is refused: in `orientation` and in the `rotation` of periodic sides (it was read in
+  radians), and in the `feature_angle` of an STL file (it was read in degrees). Files of 1.x keep their results: they are read
+  with a warning, and `omphys migrate` writes `degree: 1`, `rad` and `deg` in them. Omphys 1.x does not read files of version
+  2. Material files stay at version 1 (ADR 0091, #823).
+- GUI: a model of an earlier version is brought to the present format when it is opened. A line over the model says so, and
+  where saving keeps the file as it was (`<name>.bak`). A model that uses a module that is not installed stays in its version,
+  and the line says which type is missing (#823).
+- The FreeCAD add-on writes `schema_version: 2`, always with the element degree of a solid. A new solver object has
+  `ElementDegree` 2; a saved document keeps its own. It warns of a solid in `ExtraYaml` without an element degree (#823).
+
+### Fixed
+
+- `omphys migrate` accepts a map taken with `<<` that is empty or that a migration changes (#823).
+
 ## [1.7.0] - 2027-01-02
 
 A window that is easier to start with, and results that are never wrong in silence. Model files of 1.6 open as they are.
