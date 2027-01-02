@@ -1,0 +1,21 @@
+{
+  "joule power": "potencia Joule",
+  "electromagnetic power": "potencia electromagnética",
+  "reference_temperature: {0} K is below absolute zero (0 K, -273.15 degC); check the value and its unit": "reference_temperature: {0} K está por debajo del cero absoluto (0 K, -273.15 degC); revise el valor y su unidad",
+  "no material of {0:names} has losses, so the wave heats nothing: give {1:any}, or a {2} at a wall": "ningún material de {0} tiene pérdidas, así que la onda no calienta nada: dé {1}, o {2} en una pared",
+  "physics of type {0} gives no loss_density, the heat of its field": "la física de tipo {0} no da loss_density, el calor de su campo",
+  "the heat of the contact on interface {0} needs physics {1} on both sides, and it does not apply in {2:names}": "el calor del contacto en la interfaz {0} necesita la física {1} en ambos lados, y no se aplica en {2}",
+  "the coupling accepts a constant, a table in temperature or an expression": "el acoplamiento acepta una constante, una tabla en función de la temperatura o una expresión",
+  "{0} is a tensor": "{0} es un tensor",
+  "{0} reads {1:names}": "{0} lee {1}",
+  "it may read the temperature, the coordinates and the fields of physics other than the solid only": "solo puede leer la temperatura, las coordenadas y los campos de físicas distintas de la del sólido",
+  "read a component or take the norm": "lea una componente o tome la norma",
+  "physics {0} takes no eigenstrain (its formulation does not publish {1})": "la física {0} no acepta una deformación propia (su formulación no publica {1})",
+  "thermal_expansion needs solid_mechanics": "thermal_expansion necesita solid_mechanics",
+  "no losses in {0:names} (neither dielectric_loss nor electrical_conductivity), so the wave does not heat there": "sin pérdidas en {0} (ni dielectric_loss ni electrical_conductivity), así que la onda no calienta ahí",
+  "of the {0} W that the wall {1} takes from the wave, {2} W are not given to the temperature: that part of the wall is beside no region of the coupling": "de los {0} W que la pared {1} toma de la onda, {2} W no se dan a la temperatura: esa parte de la pared no está junto a ninguna región del acoplamiento",
+  "{0} % of the wall {1} is beside no region of the coupling, and its heat is not given to the temperature": "el {0} % de la pared {1} no está junto a ninguna región del acoplamiento, y su calor no se da a la temperatura",
+  "{0} reads the time": "{0} lee el tiempo",
+  "{0} reads {1:names}, the time": "{0} lee {1}, el tiempo",
+  "{0} reads the time, {1:names}": "{0} lee el tiempo, {1}"
+}
