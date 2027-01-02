@@ -240,6 +240,16 @@ changes:
     source: "#736, ADR 0079"
     affects:
       numbers: ["*von_mises_stress*"]
+  - id: probes_read_the_cell_of_the_point
+    version: next
+    change: >-
+      A probe on straight cells reads the cell that holds its point. It could read a neighbour up to
+      1e-6 m away, whatever the size of the cells, and extrapolate. In the cavity 4 of the 202 points
+      of the pressure move, by 4.5e-7 Pa or less; the fields and the forces stay.
+    source: "#834"
+    affects:
+      models: ["flow.lid_driven_cavity@*"]
+      numbers: ["probe.main.1.flow.pressure *", "history.main_flow_pressure.pressure *"]
   - id: buckling_under_a_pressure
     version: next
     change: >-
