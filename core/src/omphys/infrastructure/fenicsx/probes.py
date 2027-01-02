@@ -4,9 +4,11 @@ The points of every probe are located once on the mesh, before solving, with
 dolfinx's bounding-box tree: a point outside the mesh is an error then, not
 after a long solve. In parallel each point is evaluated by one process only,
 the lowest rank that owns a cell containing it (a point on the boundary
-between two partitions is counted once); the values are gathered on every
-process, and only rank 0 writes the file. On second-order (curved) cells the
-point is mapped back to the reference cell instead (:func:`_curved_cells`).
+between two partitions is counted once). A point that no process finds in a
+cell may be up to :data:`NEAR` outside the mesh, and the nearest cell takes it.
+The values are gathered on every process, and only rank 0 writes the file. On
+second-order (curved) cells the point is mapped back to the reference cell
+instead (:func:`_curved_cells`), without that second search.
 
 The CSV file of a field (``<stem>_probes.csv``, next to its XDMF file) has
 one row per probe point and instant written, in a long format::
@@ -48,6 +50,14 @@ REFERENCE_TOLERANCE = 1e-8
 ROUND_OFF = 1e-15
 """Rounding of a coordinate, relative to the largest one: more than the tolerance above in a
 cell that is very thin next to the whole."""
+
+NEAR = 1e-6
+"""How far outside the mesh a point may lie, in m: one on a slanted or round side, written with
+some digits, is not exactly on it."""
+
+NEAR_FRACTION = 0.05
+"""The same, relative to the smallest height of the cell. On a round side of 1 mm of radius, the
+cells whose chords are 1e-6 m from the arc are 0.1 mm large: 0.01 of the cell."""
 
 _EDGES = {
     1: ((0, 1),),
@@ -134,15 +144,17 @@ class ProbePoints:
         self.rows = [(str(p.name), k) for p, k, _ in rows]
         """Probe name and index of each point."""
 
-        if mesh.geometry.cmaps[0].degree > 1:
-            cells = _curved_cells(mesh, coordinates)
-        else:
-            cells = _straight_cells(mesh, coordinates)
-        size = self.comm.size
-        mine = np.where(cells >= 0, self.comm.rank, size).astype(np.int32)
-        owner = np.empty_like(mine)
-        self.comm.Allreduce(mine, owner, op=MPI.MIN)
-        outside = owner == size
+        curved = mesh.geometry.cmaps[0].degree > 1
+        cells = (_curved_cells if curved else _straight_cells)(mesh, coordinates)
+        owner = self._owners(cells >= 0)
+        missing = np.flatnonzero(owner == self.comm.size)  # the same on every process
+        if len(missing) and not curved:  # only now: a cell that holds the point always wins
+            near, distance = _nearest_cells(mesh, coordinates[missing])
+            least = np.empty_like(distance)
+            self.comm.Allreduce(distance, least, op=MPI.MIN)
+            cells[missing] = near
+            owner[missing] = self._owners((near >= 0) & (distance == least))
+        outside = owner == self.comm.size
         if strict and outside.any():
             raise SimulationError(self._outside_message(outside))
         self.outside = outside
@@ -150,6 +162,16 @@ class ProbePoints:
         local = np.flatnonzero(owner == self.comm.rank).astype(np.int32)
         self._local = local
         self._cells = cells[local]
+
+    def _owners(self, mine: Any) -> Any:
+        """Lowest rank that has each point, or the number of processes (collective)."""
+        import numpy as np
+        from mpi4py import MPI
+
+        ranks = np.where(mine, self.comm.rank, self.comm.size).astype(np.int32)
+        owner = np.empty_like(ranks)
+        self.comm.Allreduce(ranks, owner, op=MPI.MIN)
+        return owner
 
     def _outside_message(self, outside: Any) -> str:
         """Name each probe with points outside the mesh and its first such point."""
@@ -213,29 +235,79 @@ def _straight_cells(mesh: Any, coordinates: Any) -> Any:
     Of the cells that share the point, the first is taken.
     """
     import numpy as np
+
+    found = np.full(len(coordinates), -1, dtype=np.int32)
+    rows, cells, nodes, inverse, weights = _candidates(mesh, coordinates, 0.0)
+    if not len(rows):
+        return found
+    largest = np.abs(nodes).max(axis=(1, 2))
+    rounding = ROUND_OFF * largest * np.abs(inverse).sum(axis=2).max(axis=1)
+    inside = np.flatnonzero(-weights.min(axis=1) <= REFERENCE_TOLERANCE + rounding)
+    first, where = np.unique(rows[inside], return_index=True)
+    found[first] = cells[inside[where]]
+    return found
+
+
+def _nearest_cells(mesh: Any, coordinates: Any) -> tuple[Any, Any]:
+    """Return the nearest owned cell of each point that no cell holds, and its distance in m.
+
+    The cell is -1, at an infinite distance, where none is within :data:`NEAR` and
+    :data:`NEAR_FRACTION`. The distance is to a point of the cell beside the nearest one (the
+    negative barycentric coordinates made zero), so never less than the true one.
+    """
+    import numpy as np
+
+    found = np.full(len(coordinates), -1, dtype=np.int32)
+    distance = np.full(len(coordinates), np.inf, dtype=np.float64)
+    rows, cells, nodes, inverse, weights = _candidates(mesh, coordinates, NEAR)
+    if not len(rows):
+        return found, distance
+    inner = np.maximum(weights, 0.0)
+    inner /= inner.sum(axis=1, keepdims=True)
+    apart = np.einsum("ni,nij->nj", inner, nodes) - coordinates[rows][:, : nodes.shape[2]]
+    gaps = np.linalg.norm(apart, axis=1)
+    # the gradients of the barycentric coordinates are the inverses of the heights
+    steepest = np.maximum(
+        np.linalg.norm(inverse, axis=2).max(axis=1), np.linalg.norm(inverse.sum(axis=1), axis=1)
+    )
+    close = np.flatnonzero(gaps <= np.minimum(NEAR, NEAR_FRACTION / steepest))
+    close = close[np.lexsort((gaps[close], rows[close]))]
+    first, where = np.unique(rows[close], return_index=True)
+    found[first] = cells[close[where]]
+    distance[first] = gaps[close[where]]
+    return found, distance
+
+
+def _candidates(mesh: Any, coordinates: Any, padding: float) -> tuple[Any, Any, Any, Any, Any]:
+    """Pair each point with the owned cells whose box, ``padding`` m larger, holds it.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        For each pair: the row of the point, the cell, the vertices of the cell, the gradients of
+        the reference coordinates (1/m) and the barycentric coordinates of the point.
+    """
+    import numpy as np
     from dolfinx import geometry
 
     tdim = mesh.topology.dim
     owned = mesh.topology.index_map(tdim).size_local
-    found = np.full(len(coordinates), -1, dtype=np.int32)
-    if not owned or not len(coordinates):
-        return found
-    tree = geometry.bb_tree(mesh, tdim, entities=np.arange(owned, dtype=np.int32))
-    candidates = geometry.compute_collisions_points(tree, coordinates)
-    cells = np.asarray(candidates.array)
-    rows = np.repeat(np.arange(len(coordinates)), np.diff(candidates.offsets))
+    if owned and len(coordinates):
+        tree = geometry.bb_tree(
+            mesh, tdim, padding=padding, entities=np.arange(owned, dtype=np.int32)
+        )
+        boxes = geometry.compute_collisions_points(tree, coordinates)
+        cells = np.asarray(boxes.array)
+        rows = np.repeat(np.arange(len(coordinates)), np.diff(boxes.offsets))
+    else:
+        cells = np.empty(0, dtype=np.int32)
+        rows = np.empty(0, dtype=np.int64)
     nodes = mesh.geometry.x[mesh.geometry.dofmaps[0][cells]][:, :, :tdim]
     # x = first vertex + edges . reference coordinates
     inverse = np.linalg.inv(np.swapaxes(nodes[:, 1:] - nodes[:, :1], 1, 2))
-    offsets = coordinates[rows][:, :tdim] - nodes[:, 0]
-    reference = np.einsum("nij,nj->ni", inverse, offsets)
-    outside = np.maximum(-reference.min(axis=1), reference.sum(axis=1) - 1.0)
-    largest = np.abs(nodes).max(axis=(1, 2))
-    rounding = ROUND_OFF * largest * np.abs(inverse).sum(axis=2).max(axis=1)
-    inside = np.flatnonzero(outside <= REFERENCE_TOLERANCE + rounding)
-    first, where = np.unique(rows[inside], return_index=True)
-    found[first] = cells[inside[where]]
-    return found
+    reference = np.einsum("nij,nj->ni", inverse, coordinates[rows][:, :tdim] - nodes[:, 0])
+    weights = np.column_stack((1.0 - reference.sum(axis=1), reference))
+    return rows, cells, nodes, inverse, weights
 
 
 def _curved_cells(mesh: Any, coordinates: Any) -> Any:

@@ -571,7 +571,7 @@ def test_heated_plate_example_matches_the_closed_form_solution(shared_dir: Path)
 
 
 def test_an_external_temperature_that_reads_the_temperature(
-    write_model: Callable[[str, str], Path], tmp_path: Path
+    write_model: Callable[[str, str], Path], shared_dir: Path
 ) -> None:
     """With T_ext = (T + 400 K)/2, h (T_ext - T) is h/2 (400 K - T): Newton's start stopped it."""
     path = write_model(
@@ -599,6 +599,6 @@ physics:
 studies: {main: {steps: [{type: stationary}]}}
 """,
     )
-    report = run(path, tmp_path / "out")
+    report = run(path, shared_dir / "out")
     assert not report.problems
     assert report.result.fields[0].maximum == pytest.approx(350)  # 2 (T - 300) = 4/2 (400 - T)
