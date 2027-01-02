@@ -1,6 +1,6 @@
 # ADR 0093: The mean, the extremes and the integral of a field on a boundary
 
-- **Status:** Proposed (asked for by the author, 2027-01-01)
+- **Status:** Accepted (Jânio, 2027-01-01)
 - **Date:** 2027-01-01
 - **Ticket:** `FACE_TOTALS`
 - **Relates to:** ADR 0020 (faces between regions), ADR 0025 (physics on part of the regions), ADR 0041 (region
