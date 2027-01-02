@@ -116,6 +116,12 @@ class ProfileShape:
         return False
 
     @property
+    def smallest(self) -> float:
+        """Its smallest length, in m: that of a segment, or the height."""
+        lengths = [segment.length for segment in self.contour.segments]
+        return min(lengths + [self.height] * (self.height > 0))
+
+    @property
     def dimension(self) -> int:
         """2 or 3."""
         return PROFILE_DIMENSION[self.kind]

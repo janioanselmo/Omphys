@@ -1714,7 +1714,7 @@ def _project(
     solver.setOperators(matrix)
     solver.setType(PETSc.KSP.Type.CG)
     solver.getPC().setType(PETSc.PC.Type.JACOBI)
-    solver.setTolerances(rtol=1e-12, atol=1e-30, max_it=2000)
+    solver.setTolerances(rtol=1e-12, atol=0.0, max_it=2000)
     solution, right = matrix.createVecs()
     owned = np.asarray(first).ravel()[: space.dofmap.index_map.size_local]
     found = []

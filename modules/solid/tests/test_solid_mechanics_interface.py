@@ -997,13 +997,13 @@ def test_a_pressure_that_follows_the_surface_has_no_warning(physics: str, tmp_pa
 def test_the_default_follows_the_surface(
     physics: str, step: str, said: str, tmp_path: Path
 ) -> None:
-    """The validation says which one it is: the results were of the other up to 1.6.2."""
+    """The validation says which one it is: the results were of the other up to 1.6.3."""
     report = _pressed(tmp_path, "", physics, step)
     assert report.ok, [str(p) for p in report.problems]
     assert not [str(w) for w in report.warnings if "direction" in str(w)]
     [note] = [str(n) for n in report.notes if "turns with the surface" in str(n)]
     assert said in note
-    assert "Versions up to 1.6.2 kept its direction" in note and "fixed" in note
+    assert "Versions up to 1.6.3 kept its direction" in note and "fixed" in note
 
 
 def test_modes_without_a_prestress_have_no_note(tmp_path: Path) -> None:

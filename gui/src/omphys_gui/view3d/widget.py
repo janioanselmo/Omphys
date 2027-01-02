@@ -328,7 +328,7 @@ class GeometryView(QWidget):
         self.status.setText(text)
 
     def show_state(self, text: str) -> None:
-        """Say why there is no preview yet: under the view and, until the first one, in it."""
+        """Say why there is no preview yet: under the view and, while there is none, in it."""
         self.show_message(text)
         self.canvas.say(text)
 
@@ -345,6 +345,7 @@ class GeometryView(QWidget):
         if self.scene is None:
             self.names_button.setChecked(True)  # nothing else picks; the choice stays as it was
         if self.scene is not None:
+            self.canvas.cover(on=False)
             hidden = preview.cells_only_of(self.hidden_shapes)
             self.scene.show(preview, self.color_by, hidden)
             self._draw_axes()
@@ -406,7 +407,7 @@ class GeometryView(QWidget):
         self._drawing.render()
 
     def clear(self) -> None:
-        """Show no preview (the model has no geometry source)."""
+        """Show no preview: the model has no geometry source, or it is another model."""
         if self.drawing is None:
             self.stop_drawing()  # what it has is not in the model any more
         self.place(None)
@@ -423,6 +424,7 @@ class GeometryView(QWidget):
             self.plotter.clear()
             self.scene.preview = None
             self.plotter.render()
+        self.canvas.cover(on=True)
 
     # ------------------------------------------------------------------ picking
     def pick_cell(self, cell: int) -> Pick:

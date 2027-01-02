@@ -8,6 +8,9 @@ of the Jacobian's terms above any residual: runs ended "ok" at -2.5e9 K.
 The opposite is an exchange so strong that its round-off is hundreds of times the residual of the
 zero field: the temperature is right, and nothing may stop it.
 
+A Jacobian of 1e62 is also singular for MUMPS, and the solves after it must go on: PETSc broke off
+the run there, with an error about its own state. What the run says is of the physics that failed.
+
 Each check holds under ``mpirun -n 2``.
 """
 
@@ -177,6 +180,8 @@ def _mean(report: RunReport) -> float:
         ("group_steeper", SEGREGATED, 5, "0.05"),  # was -4.6e3 K
         ("one", "", 5, "0.1"),  # one physics: was -2.5e9 K
         ("block", MONOLITHIC, 2.5, "0.1"),
+        ("block_singular", MONOLITHIC, 2.5, "0.05"),  # was PETSc's error 101
+        ("block_coarse", MONOLITHIC, 5, "0.05"),  # the same
     ],
 )
 def test_fields_far_from_a_solution_are_an_error(
@@ -192,6 +197,7 @@ def test_fields_far_from_a_solution_are_an_error(
     assert "at t = 6000 s" in said
     assert "physics heat" in said
     assert "Newton's method" in said
+    assert "surroundings hold the c" not in said  # it is the temperature that is not solved
     if name == "group_steeper" and MPI.COMM_WORLD.size == 1:  # the others may stop before
         assert "the field found is no solution" in said
         assert "try a smaller time step, a finer mesh" in said

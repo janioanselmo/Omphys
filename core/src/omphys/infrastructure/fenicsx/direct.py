@@ -27,9 +27,14 @@ The numbers of :math:`D` are those of the first matrix that needed them. A later
 finds singular with them is factorised as given, and so are those after it.
 
 PETSc keeps a factor that failed until the pattern of the matrix changes, so the retry also needs a
-new factor. A singular matrix, one with a NaN (which MUMPS may answer with an error of this kind)
-and a machine without memory are not retried. MUMPS gives its error
-to every process, so all of them decide the same.
+new factor. So does the next matrix of the solver, whatever the error was: after a singular one
+(``INFOG(1) = -10``) PETSc clears its own mark and leaves MUMPS as it was, without factorising, and
+the solve that follows asks MUMPS for what it does not have (-3). That raised a PETSc error in the
+place of a reason, and the run ended in it.
+
+A singular matrix, one with a NaN (which MUMPS may answer with an error of this kind) and a machine
+without memory are not retried. MUMPS gives its error to every process, so all of them decide the
+same.
 
 :func:`direct_solves` is around a whole run: it notes the retries and adds what the solver said to
 the error of a run that failed in spite of them.
@@ -338,7 +343,7 @@ class _Retry:
             _drop_factor(solver)
             _set_up(solver, 2 * (100 + margin) - 100)
             error, margin = _state(pc)
-        self._failed = error in _TOO_SMALL
+        self._failed = error != 0
         if error == 0 and margin != first:
             self._margin = margin
             if met is not None:

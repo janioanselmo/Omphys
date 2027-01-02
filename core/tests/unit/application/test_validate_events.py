@@ -135,6 +135,14 @@ def test_an_instant_on_a_step_boundary_belongs_to_one_step_only() -> None:
     assert listed.within(boundary, 0.02) == ()
 
 
+def test_an_event_in_steps_shorter_than_a_picosecond() -> None:
+    """The tolerance was at least 1e-12 s: one event was lost, the other came early."""
+    listed = EventTimes(times=(Quantity.of(3e-16, "s"), Quantity.of(1.1e-15, "s")))
+    assert listed.within(0.0, 5e-16) == pytest.approx((3e-16,))
+    assert listed.within(5e-16, 1e-15) == ()
+    assert listed.within(1e-15, 1.5e-15) == pytest.approx((1.1e-15,))
+
+
 def test_a_global_variable_checks_its_unit() -> None:
     peak = GlobalVariable(i("peak"), "V", Quantity.of(1, "V"))
     assert peak.dimension == Quantity.of(1, "V").dimension

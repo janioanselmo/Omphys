@@ -280,7 +280,13 @@ class SaddleSolver:
         if self._newton:
             rtol = max(rtol, NEWTON_RTOL * min(1.0, self.scale))
         self._outer.setTolerances(rtol=rtol, atol=0.0, max_it=MAX_ITERATIONS)
-        self._outer.solve(right, x)
+        try:
+            self._outer.solve(right, x)
+        except PETSc.Error:  # halfway through, they cannot be used again
+            self._outer.destroy()
+            self._outer = self._rows = None
+            self._parts.forget()
+            raise
         if kernel := matrix.getNullSpace():
             kernel.remove(x)
         iterations = int(self._outer.getIterationNumber())
@@ -385,6 +391,13 @@ class _Preconditioner:
             yield part
         finally:
             vector.restoreSubVector(self._sets[number], part)
+
+    def forget(self) -> None:
+        """Free the blocks and their solvers; the next matrix makes them again."""
+        for item in (*self._solvers.values(), *self._blocks.values(), *self._sets):
+            item.destroy()
+        self._sets, self._blocks, self._solvers = [], {}, {}
+        self._state, self._kernel = -1, None
 
     def update(self, matrix: Any) -> bool:
         """Take the blocks of the matrix if it changed; say whether they are finite."""

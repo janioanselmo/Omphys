@@ -9,7 +9,11 @@ from types import SimpleNamespace
 from omphys.application.ports.simulation import SimulationError
 from omphys.infrastructure.fenicsx.below_nodes import Dip, Seen, after, stopped, warning
 from omphys.infrastructure.fenicsx.nonlinear import NewtonFailedError
-from omphys.infrastructure.fenicsx.state_failure import with_state_faults
+from omphys.infrastructure.fenicsx.state_failure import (
+    PhysicsFailedError,
+    failed_physics,
+    with_state_faults,
+)
 
 pure = partial(after, pure=True)
 with_unit = partial(after, pure=False)
@@ -74,3 +78,14 @@ def test_only_a_failure_of_newton_looks_at_the_state_variables() -> None:
         raise SimulationError("at t = 1 s: no") from NewtonFailedError("no")
     except SimulationError as error:
         assert with_state_faults(error, [context]) == "at t = 1 s: no"  # type: ignore[list-item]
+
+
+def test_the_physics_that_failed() -> None:
+    """The ones of the solve itself, whatever group they are in; none if nothing says."""
+    for cause in (NewtonFailedError("no", physics=["heat"]), PhysicsFailedError("no", ["heat"])):
+        try:
+            raise PhysicsFailedError("no", ["heat", "c"]) from cause
+        except SimulationError as error:
+            assert failed_physics(error) == ("heat",)
+    assert failed_physics(NewtonFailedError("no")) == ()
+    assert failed_physics(None) == ()

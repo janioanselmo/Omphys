@@ -30,7 +30,27 @@ from omphys.infrastructure.fenicsx.user_state import (
     user_states,
 )
 
-__all__ = ["with_state_faults"]
+__all__ = ["PhysicsFailedError", "failed_physics", "newton_failed", "with_state_faults"]
+
+
+class PhysicsFailedError(SimulationError):
+    """The solve of some of the physics of a group failed.
+
+    Parameters
+    ----------
+    message : str
+        What happened, with the physics named.
+    physics : sequence of str
+        Their labels: one that is solved on its own, or all those solved in one system.
+    location : tuple, optional
+        As in :class:`SimulationError`.
+    """
+
+    def __init__(
+        self, message: str, physics: Sequence[str], location: tuple[str | int, ...] = ()
+    ) -> None:
+        super().__init__(message, location)
+        self.physics = tuple(physics)
 
 
 def with_state_faults(error: SimulationError, contexts: Sequence[FenicsxContext]) -> str:
@@ -49,6 +69,16 @@ def with_state_faults(error: SimulationError, contexts: Sequence[FenicsxContext]
     labels = {str(context.setup.label) for context in contexts}
     found = [_fault(v, labels) for context in contexts for v in user_states(context)]
     return ". ".join([said, *(text for text in found if text)])
+
+
+def failed_physics(error: BaseException | None) -> tuple[str, ...]:
+    """Return the labels of the physics whose solve caused the error; none if it does not say."""
+    found: tuple[str, ...] = ()
+    while error is not None:
+        if isinstance(error, PhysicsFailedError | NewtonFailedError) and error.physics:
+            found = error.physics
+        error = error.__cause__
+    return found
 
 
 def newton_failed(error: BaseException | None) -> bool:
