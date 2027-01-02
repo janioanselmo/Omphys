@@ -216,7 +216,7 @@ def test_what_changes_nothing_or_is_out_of_its_range_is_a_warning() -> None:
     [
         ("20", "must have the dimension of"),
         ("5 m", "must have the dimension of"),
-        ("-1 K", "must be greater than -273.15 degC"),
+        ("-1 K", "must be greater than 0 K"),
         ("{expression: '300[K]'}", "must be a constant value with a unit"),
     ],
 )

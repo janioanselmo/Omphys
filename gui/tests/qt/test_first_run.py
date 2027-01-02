@@ -127,18 +127,18 @@ def test_a_run_asks_the_material_of_each_part_and_goes_on(window: MainWindow) ->
 
 
 def test_only_the_materials_that_the_model_can_have_are_offered(window: MainWindow) -> None:
-    """A table in temperature serves no model without a temperature, nor does a missing value."""
+    """A missing value serves no model; a table in temperature is read at 20 degC (ADR 0094)."""
     beam = TWO_PARTS.replace("type: heat_transfer", "type: solid_mechanics_plane_stress")
     beam = beam.replace("type: temperature, ", "type: fixed, ").replace(", temperature: 300 K", "")
     window.set_document(ModelDocument(beam))
     window.report_error = lambda text: pytest.fail(text)  # type: ignore[method-assign]
-    steel = "metals/carbon_steel_aisi_1020"  # chosen in spite of it: why not is said
-    asked = _answers(window, steel, "metals/iron", "metals/iron")
+    water = "fluids/water"  # chosen in spite of it: why not is said
+    asked = _answers(window, water, "metals/iron", "metals/iron")
     assert window.run_model()
     offered = asked[0][1]
-    assert {"metals/iron", "metals/stainless_steel_aisi_304"} <= offered
-    assert not {steel, "construction/clay_brick", "fluids/water"} & offered
-    assert "tabulated in temperature" in asked[1][0] and "(1 of 2)" in asked[1][0]
+    assert {"metals/iron", "metals/carbon_steel_aisi_1020", "metals/inconel_718"} <= offered
+    assert not {water, "construction/clay_brick"} & offered
+    assert "youngs_modulus" in asked[1][0] and "(1 of 2)" in asked[1][0]
     assert list(window.document.value(("materials",))) == ["iron"]
 
 

@@ -117,7 +117,7 @@ def says(goal: Goal) -> str:
 def suits(material: LibraryMaterial, goal: Goal) -> bool:
     """Whether a part of a material can be calculated for a goal.
 
-    Only the model of heat has a temperature: a table in temperature serves no other.
+    Only the model of heat has a temperature: the others read a table in it at 20 degC.
     """
     has = {name for name, _, _ in material.properties}
     if goal is not Goal.HEAT:

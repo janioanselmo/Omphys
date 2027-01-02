@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from functools import cache
 from typing import TYPE_CHECKING
 
 from omphys.domain.expressions import (
@@ -66,19 +67,25 @@ if TYPE_CHECKING:  # the model imports this package
 
 ValuePath = tuple[str | int, ...]
 
-MATERIAL_TEMPERATURE = ParameterSpec(
-    Identifier("material_temperature"),
-    "degC",
-    required=False,
-    minimum=Quantity.of(0, "K"),
-    exclusive_minimum=True,
-    default=Quantity.of(20, "degC"),
-    description="Temperature at which the physics reads the material properties tabulated in the "
-    "temperature, in a model where no physics calculates it: 20 degC if left out. Where one does, "
-    "the tables follow it, and this value is refused.",
-    title="Temperature of the materials",
-)
-"""What any physics takes as its ``material_temperature`` (ADR 0094)."""
+MATERIAL_TEMPERATURE = "material_temperature"
+"""What any physics takes as the temperature of its materials (ADR 0094)."""
+
+
+@cache
+def material_temperature_spec() -> ParameterSpec:
+    """Return what :attr:`PhysicsSetup.material_temperature` takes, with its default (ADR 0094).
+
+    Made when it is asked for: a unit read on import would build the registry of pint.
+    """
+    return ParameterSpec(
+        Identifier(MATERIAL_TEMPERATURE),
+        "K",
+        required=False,
+        minimum=Quantity.of(0, "K"),
+        exclusive_minimum=True,
+        default=Quantity.of(20, "degC"),
+    )
+
 
 RESERVED_FIELD_NAMES = frozenset({*COORDINATES, TIME, TABLE_TIME, DIFF, *CONSTANTS, *FUNCTIONS})
 """Names a renamed field may not take (ADR 0035): they mean something else in expressions."""
@@ -768,7 +775,7 @@ class PhysicsSetup:
     material_temperature : Quantity or None, optional
         Temperature at which the tables of the materials are read in a model that does not
         calculate it (ADR 0094); ``None`` (the default) is that of
-        :data:`MATERIAL_TEMPERATURE`, 20 degC.
+        :func:`material_temperature_spec`, 20 degC.
 
     Raises
     ------
@@ -803,7 +810,9 @@ class PhysicsSetup:
     def __post_init__(self) -> None:
         """Validate the setup against its physics interface."""
         if self.material_temperature is not None:
-            MATERIAL_TEMPERATURE.check(self.material_temperature, context=f"physics {self.label}")
+            material_temperature_spec().check(
+                self.material_temperature, context=f"physics {self.label}"
+            )
         second = any(v.time_order == 2 for v in self.interface.variables)
         for name in ("dynamics", "damping"):
             if getattr(self, name) is not None and not second:
@@ -885,7 +894,7 @@ class PhysicsSetup:
     @property
     def temperature_of_materials(self) -> Quantity:
         """:attr:`material_temperature`, or its default (ADR 0094)."""
-        default = MATERIAL_TEMPERATURE.default
+        default = material_temperature_spec().default
         assert default is not None
         return self.material_temperature or default
 

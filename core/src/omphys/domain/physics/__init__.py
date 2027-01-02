@@ -75,6 +75,7 @@ from omphys.domain.physics.interface import (
     StepRule,
     ValuePath,
     check_initial_value,
+    material_temperature_spec,
 )
 from omphys.domain.physics.options import PhysicsOption
 from omphys.domain.physics.parameters import (
@@ -192,6 +193,7 @@ __all__ = [
     "components_read",
     "dependence_listing",
     "divergence_text",
+    "material_temperature_spec",
     "outside_the_data",
     "temperatures_above_zero",
     "vector_components",

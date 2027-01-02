@@ -1584,7 +1584,7 @@ class MainWindow(QMainWindow):
     def change_material(self, path: KeyPath, needed: str = "") -> bool:
         """Ask for another material of the library in the place of one, on the same regions.
 
-        ``needed`` is a property that it must have as one value, the same everywhere.
+        ``needed`` is a property that it must have, with a value at 20 degC.
         """
         among: tuple[LibraryMaterial, ...] = ()
         if needed:
@@ -2692,8 +2692,8 @@ class MainWindow(QMainWindow):
     ) -> tuple[LibraryMaterial, ...]:
         """Return the materials that a region can be of, by what the model reads.
 
-        A property that varies, with the temperature nearly always, serves only a model that
-        solves what it varies with: the check says it of one material, which stands for the others.
+        A property that varies, and has no value at 20 degC, serves only a model that solves what
+        it varies with: the check says it of one material, which stands for the others.
         """
         found = that_have(materials, needs)
         varies = [material for material in found if material.varying & {*needs}]

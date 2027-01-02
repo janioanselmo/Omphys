@@ -361,6 +361,7 @@ materials:
 physics:
   solid:
     type: solid_mechanics_plane_stress
+    material_temperature: 700 degC
     boundary_conditions:
       - {{type: fixed, boundaries: wall}}
       - {{type: traction, boundaries: tip, traction_y: -1 MPa}}
@@ -411,7 +412,7 @@ def test_a_value_that_does_not_serve_offers_what_can_be_done(
     assert isinstance(form, FormWidget) and form.head is not None
     head = form.head
     qtbot.waitUntil(head.notice.isVisible, timeout=30_000)
-    assert "changes with the temperature" in head.message.text()
+    assert "has a table from 20 degC to 600 degC" in head.message.text()
     qtbot.mouseClick(head.value_button, Qt.MouseButton.LeftButton)
     focus = QApplication.focusWidget()
     assert focus is not None and focus.accessibleName() in ("Young's modulus", "Poisson's ratio")

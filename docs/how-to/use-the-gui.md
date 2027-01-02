@@ -154,8 +154,10 @@ line *For* says what each one has the properties for, such as heat or flow. Ever
 The form of a material of the library says on top which one it is. Its values are in grey in the fields: type over one to
 change it in this model, and clear the field to have that of the library back. *Change...* opens the library again and puts another material in its place, on the
 same regions; a name that you gave stays, and the values that you typed over the other one go (*Undo* brings them back).
-Where the model cannot use a value, as one that changes with a temperature that no physics
-calculates, a box says so, with *Give a value* and *Change material...*, which lists only those that have one value.
+A value that changes with the temperature, in a model where no physics calculates it, is that of 20 °C, or of the
+*Temperature of the materials* in the form of the physics. Where the model cannot use a value, as one whose table does
+not reach that temperature, a box says so, with *Give a value* and *Change material...*, which lists only those that
+have a value at 20 °C.
 
 If you run a model with a region that has no material, the same list opens and asks what the region is made of, with only the
 materials that this model can have. The run goes on when you choose, if nothing else is missing.

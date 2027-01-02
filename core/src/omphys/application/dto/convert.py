@@ -155,6 +155,7 @@ from omphys.domain.physics import (
     Translation,
     check_initial_value,
     check_parameters,
+    material_temperature_spec,
     vector_components,
 )
 from omphys.domain.results import (
@@ -1308,13 +1309,13 @@ class _Converter:
         """Read the temperature of the materials of a physics (ADR 0094): one value, checked."""
         if doc.material_temperature is None:
             return None
-        name = str(MATERIAL_TEMPERATURE.name)
+        name = MATERIAL_TEMPERATURE
         value = self.attempt(
             (*where, name),
             _parameter,
             name,
             doc.material_temperature,
-            {name: MATERIAL_TEMPERATURE},
+            {name: material_temperature_spec()},
             f"physics {label}",
             self.scope_of(None, label),
         )

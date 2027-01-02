@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 TEMPERATURE = Identifier("temperature")
 """The variable of the tables, and the field that they follow when a physics solves it."""
-KEY = str(MATERIAL_TEMPERATURE.name)
+KEY = MATERIAL_TEMPERATURE
 
 Path = tuple[str | int, ...]
 

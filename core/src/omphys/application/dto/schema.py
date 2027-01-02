@@ -30,8 +30,6 @@ from pydantic import (
 from pydantic.json_schema import JsonSchemaValue, SkipJsonSchema
 from pydantic_core import CoreSchema
 
-from omphys.domain.physics import MATERIAL_TEMPERATURE
-
 QuantityText = Annotated[str | int | float, Field(union_mode="left_to_right")]
 """A value with its unit (``"401 W/(m*K)"``); a bare number is dimensionless."""
 
@@ -595,10 +593,14 @@ MaterialTemperatureDoc = Annotated[
         {
             "anyOf": [{"type": "string"}, {"type": "null"}],
             "x-omphys-kind": "quantity",
-            "x-omphys-unit": MATERIAL_TEMPERATURE.unit,
+            "x-omphys-unit": "K",
             "x-omphys-dimension": "K",
-            "x-omphys-title": MATERIAL_TEMPERATURE.title,
-            "description": MATERIAL_TEMPERATURE.description,
+            "x-omphys-title": "Temperature of the materials",
+            "description": (
+                "Temperature at which the physics reads the material properties tabulated in the "
+                "temperature, in a model where no physics calculates it: 20 degC if left out. "
+                "Where one does, the tables follow it, and this value is refused."
+            ),
         }
     ),
 ]
