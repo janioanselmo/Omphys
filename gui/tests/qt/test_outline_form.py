@@ -34,7 +34,7 @@ needs_gmsh = pytest.mark.skipif(not gmsh_loads(), reason="Gmsh does not load her
 
 PLATE: KeyPath = (*SHAPES, "plate")
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: plate   # with a round end
 parameters: {w: 4 cm}
 geometry:
@@ -210,7 +210,7 @@ def test_a_shape_is_added_from_the_panel(window: MainWindow) -> None:
 def test_a_solid_of_an_outline_is_seen_and_picked(
     window: MainWindow, qtbot: QtBot, tmp_path: Path
 ) -> None:
-    text = "schema_version: 1\nname: solid\ngeometry: {space: 3d}\n"
+    text = "schema_version: 2\nname: solid\ngeometry: {space: 3d}\n"
     window.set_document(ModelDocument(text))
     assert window.add_shape("extrude")
     form = window.form

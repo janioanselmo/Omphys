@@ -971,6 +971,14 @@ class SolidFenicsxFormulation:
             elif kind == "traction":
                 t = self._vector(context, setup, owner, p, "traction", axes)
                 rhs += ufl.dot(t, v) * context.ds(condition.boundaries)
+            elif kind == "total_force":
+                _check_axes(setup, owner, p, "force", axes)
+                along = [i for i, a in enumerate(axes) if f"force_{a}" in p]
+                totals = [p.value(f"force_{axes[i]}") for i in along]
+                degree = space.ufl_element().embedded_superdegree
+                spread = context.spread(totals, condition.boundaries, kind, degree)
+                t_i = sum((t * v[i] for i, t in zip(along, spread, strict=True)), 0 * v[0])
+                rhs += t_i * context.ds(condition.boundaries)
             elif kind == "pressure":
                 if hyperelastic:
                     continue  # a follower load: in the nonlinear terms

@@ -12,7 +12,7 @@ from omphys.interfaces.api import validate, validate_text
 from omphys.interfaces.cli.main import app
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: plate
 geometry:
   space: 2d

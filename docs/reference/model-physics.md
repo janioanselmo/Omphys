@@ -253,6 +253,12 @@ or `{"expression": "..."}` for an expression.
 See the [bioheat](../theory/bioheat.md) and [electromagnetic waves](../theory/electromagnetic-waves.md)
 theory pages.
 
+## Temperature of the materials
+
+`material_temperature` is the temperature at which a physics reads the material tables, in a model that does not
+calculate the temperature: 20 °C if it is left out. See
+[Tables in the temperature without a thermal physics](model-materials.md#tables-in-the-temperature-without-a-thermal-physics).
+
 ## Bodies
 
 A physics may report a result for a body as a whole, a named group of its regions
@@ -281,6 +287,44 @@ repeated list, and a body with the name of a region that is not that region alon
 refuses regions outside the physics' `regions`, and the block in a physics that reports nothing
 per body. For `electrostatics`, the permittivity follows the rules of `maxwell_force` in
 [Physics options](#physics-options).
+
+## Totals on a boundary
+
+Where the total is known, and not the value per unit area, give the total. Omphys divides it by the
+area of the boundaries, which it measures on the mesh (ADR 0092):
+
+| Physics | Condition | Parameters | Instead of |
+| --- | --- | --- | --- |
+| `heat_transfer`, `bioheat` | `total_power` | `power` (W), positive into the body | `heat_flux` |
+| `electric_currents` | `total_current` | `current` (A), positive into the body | `normal_current_density` |
+| `solid_mechanics`, `solid_mechanics_plane_stress` | `total_force` | `force_x`, `force_y`, `force_z`, `force_r` (N), at least one | `traction` |
+
+```yaml
+boundary_conditions:
+  - {type: total_force, boundaries: [pad_left, pad_right], force_z: -100 N}
+```
+
+- **Several boundaries share one total**, by area: above, 100 N over the two pads together, not
+  100 N on each. For a total on each, write one condition per boundary.
+- **It is spread evenly**: the same flux, current density or traction at every point. For a load that
+  varies along the face, use the condition per unit area with an expression.
+- **The area is the one modelled.** In `2d_axisymmetric` it is that of the whole circle. With a
+  symmetry plane, give the part of the total that enters the half or quarter that is modelled.
+- **In plane `2d` the total is per metre of depth**, as the totals in the results: for 100 N on a plate
+  5 mm thick, write `force_y: 20 kN`, or `$(100[N] * 1[m] / thickness)` with a model parameter. In `1d` it
+  is per square metre of section.
+- It may vary in time (`{expression: "10[W/s] * t"}`), but not in space nor with a field.
+- `total_current` is not an electrode at one potential: the current density is uniform and the
+  potential may vary over the face. Near a good conductor that is fed there the two differ. For an
+  electrode, prescribe `electric_potential` and read its `current` in the results.
+- `total_force` is over the area before the body deforms and keeps its direction, as a
+  `traction` does, also with large displacements. `force_r` is the outward push added up around the
+  axis, not a net force, as the `reaction_force_r` of the results.
+- A boundary cannot have the total and the value per unit area at once; a boundary on the axis of
+  revolution has no area, and the run refuses it.
+
+The run's notes say the area used. To read the total that crosses a boundary, no condition is needed:
+see [Boundary quantities](../how-to/run-a-model.md#boundary-quantities).
 
 ## Interfaces between regions
 
@@ -720,8 +764,8 @@ constraints:
 ```
 
 - Give exactly one of `translation` (lengths, one per coordinate) or `rotation`
-  (`angle`, with a unit, counter-clockwise about the axis; a number without one is in rad, with
-  the same warning as in `orientation`; `center`, lengths;
+  (`angle`, with a unit, counter-clockwise about the axis, or `{expression: 2*pi/n}`, of the
+  parameters, in rad; `center`, lengths;
   `axis`, three numbers, only in 3D, where it is required; a 2D rotation is about
   the out-of-plane axis). A 1D model takes only a translation; a
   `2d_axisymmetric` model only a translation along the axis (`[0 m, h]`).

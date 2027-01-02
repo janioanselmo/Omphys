@@ -2,7 +2,7 @@
 # of the board but not through it: an orthotropic conductivity (ADR 0048).
 # Run it with:  omphys run examples/thermal/circuit_board/model.yaml
 # README.md gives the closed form (a double cosine series) and what an isotropic board would do.
-schema_version: 1
+schema_version: 2
 name: circuit_board
 description: Quarter of a 100 mm board with a 2 W component, k in plane 67 times k through.
 

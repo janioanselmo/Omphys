@@ -23,7 +23,7 @@ from omphys.infrastructure.gmsh.mesher import GmshMesher
 from omphys.interfaces.api import validate
 
 TEMPLATE = """\
-schema_version: 1
+schema_version: 2
 name: part
 geometry: {{space: {space}, regions: [plate, foam], boundaries: [hot, cold]}}
 materials:

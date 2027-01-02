@@ -10,7 +10,7 @@ import pytest
 from omphys.interfaces.api import validate, validate_text
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: plate
 geometry:
   space: 2d

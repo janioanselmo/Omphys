@@ -26,7 +26,7 @@ from omphys.interfaces.cli.main import app
 runner = CliRunner()
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: joined_bar
 geometry:
   space: 1d
@@ -232,7 +232,7 @@ def test_cli_mesh_reports_problems(
 
 # ---------------------------------------------------------------- geometry only (ADR 0036)
 BROKEN_PHYSICS = """\
-schema_version: 1
+schema_version: 2
 name: joined_bar
 parameters: {L: 1 m}
 geometry:
@@ -293,7 +293,7 @@ def test_a_model_with_broken_physics_is_previewed_geometry_only(broken_physics: 
 def test_geometry_only_needs_no_name_and_ignores_the_unknown_blocks(tmp_path: Path) -> None:
     path = tmp_path / "draft.yaml"
     path.write_text(
-        "schema_version: 1\nwhatever: [1, 2]\ngeometry:\n  space: 2d\n  regions: [plate]\n"
+        "schema_version: 2\nwhatever: [1, 2]\ngeometry:\n  space: 2d\n  regions: [plate]\n"
         "  source: {primitive: rectangle, size: [1 m, 1 m]}\n",
         encoding="utf-8",
     )
@@ -319,7 +319,7 @@ def test_a_broken_geometry_is_reported_with_its_line_geometry_only(tmp_path: Pat
 
 def test_a_missing_regions_list_is_located_geometry_only(tmp_path: Path) -> None:
     path = tmp_path / "draft.yaml"
-    path.write_text("schema_version: 1\ngeometry:\n  space: 3d\n", encoding="utf-8")
+    path.write_text("schema_version: 2\ngeometry:\n  space: 3d\n", encoding="utf-8")
     report = _geometry_only(path, Previewer())
     assert not report.ok
     assert report.problems[0].location == ("geometry", "regions")

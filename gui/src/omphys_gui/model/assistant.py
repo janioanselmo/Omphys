@@ -117,7 +117,7 @@ def says(goal: Goal) -> str:
 def suits(material: LibraryMaterial, goal: Goal) -> bool:
     """Whether a part of a material can be calculated for a goal.
 
-    Only the model of heat has a temperature: a table in temperature serves no other.
+    Only the model of heat has a temperature: the others read a table in it at 20 degC.
     """
     has = {name for name, _, _ in material.properties}
     if goal is not Goal.HEAT:
@@ -163,12 +163,6 @@ _SIDES: Mapping[Body, tuple[str, str, str]] = {
 }
 """The end at x = 0, the other end and the outer surface."""
 
-_AREAS: Mapping[Body, str] = {
-    Body.BAR: "{width}*{height}",
-    Body.ROD: "pi*{diameter}^2/4",
-    Body.PIPE: "pi*{thickness}*({diameter}-{thickness})",
-}
-
 _MIDDLES: Mapping[Body, str] = {
     Body.BAR: "$({width}/2), $({height}/2)",
     Body.ROD: "0 mm, 0 mm",
@@ -202,7 +196,7 @@ _CONDITIONS: Mapping[Goal, str] = {
         external_temperature: ${air}""",
     Goal.BENDING: """\
       - {{type: fixed, boundaries: {first}}}
-      - {{type: traction, boundaries: {other}, traction_z: $(-{load}/({area}))}}""",
+      - {{type: total_force, boundaries: {other}, force_z: $(-{load})}}""",
     Goal.CURRENT: """\
       - {{type: electric_potential, boundaries: {first}, electric_potential: ${voltage}}}
       - {{type: ground, boundaries: {other}}}""",
@@ -210,7 +204,7 @@ _CONDITIONS: Mapping[Goal, str] = {
 
 # A thin wall makes small cells: at the level "normal" the pipe has 38 000, at "coarse" 6 000.
 _MODEL = """\
-schema_version: 1
+schema_version: 2
 name: {name}
 description: {description}
 
@@ -301,7 +295,6 @@ def model(goal: Goal, body: Body, material: str) -> ModelDocument:
         "sizes": _SIZES[body].format_map(words),
         "values": _VALUES[goal].format_map(words),
         "shape": _SHAPES[body].format_map(words),
-        "area": _AREAS[body].format_map(words),
         "middle": _MIDDLES[body].format_map(words),
         "boundaries": ", ".join(sides),
         "sides": "\n      ".join(f"{name}: {side}" for name, side in sides.items()),

@@ -1,6 +1,6 @@
 # Cold water through a copper coil that is kept hot outside: how warm does it leave?
 # Run it with:  omphys run examples/flow/copper_coil/model.yaml
-schema_version: 1
+schema_version: 2
 name: copper_coil
 description: Water at 20 degC in a small copper coil of four passes, 40 degC outside; half of it, by symmetry.
 parameters:

@@ -186,6 +186,10 @@ class ElectricFenicsxFormulation:
             elif kind == "normal_current_density":
                 j_n = context.value(p.value("current_density"))
                 rhs += j_n * v * context.ds(condition.boundaries)
+            elif kind == "total_current":
+                degree = self.element_degree(context)
+                [j_n] = context.spread([p.value("current")], condition.boundaries, kind, degree)
+                rhs += j_n * v * context.ds(condition.boundaries)
             elif kind in CONTACTS:
                 continue  # in :meth:`contact`
             else:

@@ -3,7 +3,7 @@
 # and read results/fin_sweep/sweep.csv; README.md compares the tip temperature with the
 # fin formula (convective tip), theta_L / theta_b = 1 / (cosh(mL) + h/(m k) sinh(mL)).
 # One point by hand:  omphys run examples/thermal/fin_sweep/model.yaml --set 'h=30 W/(m^2*K)'
-schema_version: 1
+schema_version: 2
 name: fin_sweep
 description: Aluminium fin 100 mm long and 2 mm thick, base at 100 degC, air at 20 degC, five h.
 

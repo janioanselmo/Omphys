@@ -325,6 +325,10 @@ Heat reports `heat_flow`, the heat crossing the boundary,
 ]
 ```
 
+The means, extremes and integrals that you ask for on a boundary
+([`output.boundary_integrals`](../reference/model-results.md#output)) are in the same list, with `boundary: null`
+for all the boundaries of one together.
+
 A physics may also report quantities integrated over its regions, under
 `region_quantities` (study, step, physics, name, region, unit, value, and the
 `time` in s at the end of the transient step); `region` is `null` for the total.
@@ -463,6 +467,24 @@ towards the solution in a pseudo-time) and the manifest says so
 (`newton_strategy: line_search+pseudo_transient`). If that fails too, try a
 smaller time step or a closer initial value, or, when the message names the
 line search, `solver: {line_search: basic}`.
+
+### Give a total in N, W or A
+
+When you know the total that goes through a face, and not the value per unit area, write the
+total. There is no area to work out:
+
+```yaml
+- {type: total_force, boundaries: tip, force_y: -100 N}        # solid
+- {type: total_power, boundaries: heater, power: 60 W}         # heat
+- {type: total_current, boundaries: terminal, current: 250 A}  # electric currents
+```
+
+The total is spread evenly, and several boundaries in one condition share it by area. A note of the run
+says the area: `physics solid: total_force on tip: spread evenly over 0.0008 m^2`. In plane 2D the total is per
+metre of depth. See [Totals on a boundary](../reference/model-physics.md#totals-on-a-boundary).
+
+The results give the totals back without asking: `reaction_force_*`, `heat_flow` and `current` on every named
+boundary ([Boundary quantities](#boundary-quantities)).
 
 ### Values that vary in space, time or temperature
 

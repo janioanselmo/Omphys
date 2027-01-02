@@ -154,8 +154,10 @@ line *For* says what each one has the properties for, such as heat or flow. Ever
 The form of a material of the library says on top which one it is. Its values are in grey in the fields: type over one to
 change it in this model, and clear the field to have that of the library back. *Change...* opens the library again and puts another material in its place, on the
 same regions; a name that you gave stays, and the values that you typed over the other one go (*Undo* brings them back).
-Where the model cannot use a value, as one that changes with a temperature that no physics
-calculates, a box says so, with *Give a value* and *Change material...*, which lists only those that have one value.
+A value that changes with the temperature, in a model where no physics calculates it, is that of 20 °C, or of the
+*Temperature of the materials* in the form of the physics. Where the model cannot use a value, as one whose table does
+not reach that temperature, a box says so, with *Give a value* and *Change material...*, which lists only those that
+have a value at 20 °C.
 
 If you run a model with a region that has no material, the same list opens and asks what the region is made of, with only the
 materials that this model can have. The run goes on when you choose, if nothing else is missing.
@@ -190,8 +192,8 @@ their quality. Choose another level while you see it and it is made again; *See 
 inside it. After the run, *Check mesh...* in the results runs the model on a finer mesh and says how much the
 numbers change ([Check the mesh](#guide-mesh-check)).
 
-A solid that bends also needs elements of degree 2, whatever the level. A solid added in the window has them; in
-a model that has degree 1, or says none, the line above the view says to change it: *Discretization* in its physics.
+A solid that bends also needs elements of degree 2, whatever the level. A solid has them by itself; in
+a model that asks for degree 1, the line above the view says to change it: *Discretization* in its physics.
 
 *By hand* gives the sizes to you: *Max size* is the largest cell. Typing one in the settings does the same.
 
@@ -256,7 +258,8 @@ give, to regions, materials or a physics, are shown as you wrote them.
   `10 mm, 10 mm, 0 mm`.
 - **Output (results to write):** each key that the model does not have yet. *Boundary series* and
   *Acceleration* are turned on; *Formats* and *Region aggregates* start empty, to be filled in;
-  *Region integrals* adds one named expression, as many times as you need. With several physics,
+  *Region integrals* adds one named expression, as many times as you need, and *Boundary integrals* one on
+  faces (the mean temperature of a face, its largest value). With several physics,
   an integral names the selected one.
 - **Compare with an expected value** starts the block that `omphys verify` reads, with the manufactured solution to
   write. With several physics it names the selected one, or leaves it to choose. A model has one.
@@ -343,7 +346,9 @@ from its `geometry` and `mesh` alone (`omphys mesh --geometry-only`), and the vi
 *geometry only*; when the geometry itself is wrong, the view says why there is no preview,
 with the place in the file in the *Problems* list. A preview that takes more than 300 s, on a computer
 that is busy, is given up with a warning: the model can run all the same. *Colour by*
-shows the regions, boundaries or interfaces; cells without a name are grey. *Names in the geometry*, under
+shows the regions, the materials, the boundaries or the interfaces; cells without a name are grey. With *Materials*,
+the name of each one is written on its regions, and the line above the view says which regions are of it and which have
+none yet, in grey. *Names in the geometry*, under
 the view, opens the list of names; the line says how many faces have none. The list has every region, boundary and interface, and the outer faces (2D: edges) without a
 boundary name: selecting a name shows it in the view (in 3D the whole face is coloured, with a wide line round it), and Enter with several selected (Ctrl or
 Shift) adds them all to the form, as a rectangle on the view does. The lines of the mesh are drawn only in the step *Mesh*.
@@ -375,12 +380,30 @@ keyboard focus is filled first. The names a form holds are outlined in the view.
 In a flat geometry a click near a side is enough, and a wide pale line shows, under the mouse, the side it would
 take. With a field of regions alone, the click gives the region and no side shows.
 
+**All of them, or those left.** The *…* menu beside a field of names starts with *All boundaries* (or regions,
+or interfaces) and *Boundaries left*: those that no other condition of the same physics has. For a material they are the
+regions without one, and for a source, those that no other source of the physics has. A physics that is solved in some
+regions is offered only what is of them. What goes into the field is the list of the names there are at that moment: a face without a name is not in
+it, nor is one named later.
+
 **Right-click on the geometry.** On a face, the right button offers the conditions that the physics of the
 model have for it (a temperature, a fixed support, a voltage); on a region of a flat geometry, the
 sources. In 3D the sources are under *In the region*. What is there already is offered to be
 edited, and a face without a name gets one on the way; one *Undo* takes both back. With the keyboard, choose
 the name in the list under the view and press the menu key (or Shift+F10). Held and moved, the right button
 looks closer, as before.
+
+**The material of a region.** The same menu has *Material*: on a region of a flat geometry, and in 3D under *In the
+region*. It is also in the menu of a region in the model tree and in the list of names. It ticks the material that the
+region is of, and offers the others of the model, one of the library or one with its own properties. The region leaves
+the material it had; one that is left without any region goes away, and the foot of the window says so. One *Undo* takes
+it all back.
+
+**Reach what is inside.** In 3D the menu of a region, in the view, in the list of names or in the model tree, has
+*Hide* and *See-through*. Without a region the faces of those it touches are there to see and to click; a see-through one
+still shows its shape, and a click or a rectangle goes through it to what is inside. A line above the view says what
+is hidden or see-through, and its button *Show all* brings everything back, the shapes hidden by their ticks in the tree
+too; the right-click menu has it as well. It is only of the view: the model file and a run do not change.
 
 **Where the conditions are.** In the *Physics* and *Study* steps, each face with a condition has a line round
 it and a symbol: a support, a thermometer, a bolt for a voltage... The line above the view says what each symbol is,
@@ -1018,10 +1041,10 @@ background; the log says *Forms ready.*). Until then the node's YAML is shown.
 | Field | Widget |
 | --- | --- |
 | a value with a unit | the number and a unit box; changing the unit converts the number (25 °C → 298.15 K) |
-| a value that may vary in space, time or a field | also *expression* (`20[degC] + 5[K/min]*t`) or *YAML* (a table) |
+| a value that may vary in space, time or a field | also *expression* (`20[degC] + 5[K/min]*t`) or *table* ([below](#a-table-of-values)) |
 | an axis or a normal of a shape | a list of the axes, where a vector can be typed (`1, 1, 0`) |
 | a transformation of a shape | a group with a box to turn it on and off |
-| names of regions, boundaries, interfaces, physics | typed with commas, or ticked in the *…* menu from those the geometry declares (for a FreeCAD document, from its labels) |
+| names of regions, boundaries, interfaces, physics | typed with commas, or ticked in the *…* menu from those the geometry declares (for a FreeCAD document, from its labels), or [all of them, or those left](#the-geometry-and-the-3d-view) |
 | the sides of a simple shape (`sides`), the interfaces | a table with lists: see [Name the sides and the interfaces](#name-the-sides-and-the-interfaces) |
 | a choice (`options`, degree, scheme) | a list; *default (x)* leaves the key out |
 | coordinates, instants | typed with commas: `10 mm, 0 mm, $h` |
@@ -1039,6 +1062,29 @@ A text that cannot be read, whatever it has, stays in the YAML tab as it is: *Pr
 is wrong, with the line and the column, and the forms come back when it is corrected. The forms
 cannot keep a comment written after a key whose value is on the next line (`name: # note`, then the
 value, then an empty line): move it to the line above the key. The file itself is valid.
+
+### A table of values
+
+Choose *table* in the box before the value: for a property of a material, against a field that the model solves, such
+as the temperature; for a value of the physics, against what it may vary in. Each column has one unit, in the box
+over it, and another unit converts its numbers.
+
+- **Type** the points in the rows; the empty row at the end adds one, and a row with both cells empty goes away.
+- ***Paste*** (or Ctrl+V in the table) takes two columns copied from a spreadsheet, in the place of the rows that are
+  there.
+- ***Read file...*** takes two columns of a CSV or text file, separated by commas, semicolons, tabs or spaces.
+
+A line of names over the numbers may say the units in brackets, `T (°C)` and `k (W/(m*K))`, or a second line may have
+them alone; the boxes then follow it. Where nothing says them, the numbers are taken in the units of the boxes, and a
+line under the table says so: choose others and paste again if they are not those. Decimals have a comma or a point,
+the same in all the numbers.
+
+What cannot be read for certain is not taken, and the message says in which line: a text, a missing value, a unit of
+another quantity, points that do not increase, more than two columns, thousands that are separated, or `1,500` where
+nothing tells 1.5 from 1500. The rows that were there stay. A table that is not whole yet is not written in the model.
+
+The form keeps the `interpolation`, the `extrapolation` and the `reference` of the file; to change them, choose *YAML*.
+A table with different units in one column is shown there too.
 
 ## Install and start
 
@@ -1180,8 +1226,8 @@ What the preview does not do yet (ADR 0036, milestones M2 and M3):
 - **Small screens:** at 1366 × 768 the forms fit without scrolling sideways, up to 125 %
   scaling; at 150 % the widest ones (a list of materials) still scroll, and the *Results* and
   *Sweep* tabs scroll down with the window. The panels can be closed (*View*) or made narrower.
-- **Language:** the interface follows the language of the system, English or Portuguese; *Edit → Preferences...* chooses
-  one, from the next start, and also light or dark colours. In Portuguese, the guide and a few messages of *Problems* are still in English; the tooltip of a translated one has what
+- **Language:** the interface follows the language of the system, English, Spanish or Portuguese; *Edit → Preferences...* chooses
+  one, from the next start, and also light or dark colours. In Spanish and Portuguese, the guide and a few messages of *Problems* are still in English; the tooltip of a translated one has what
   the check said in English, the same as in `omphys validate`. The YAML text, the units and the way
   of writing numbers are the same in every language. The search finds a title in both.
 - **Installer:** the Windows `.exe` comes with 1.3.0, unsigned for now

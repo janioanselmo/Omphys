@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from functools import cache
 from typing import TYPE_CHECKING
 
 from omphys.domain.expressions import (
@@ -65,6 +66,26 @@ if TYPE_CHECKING:  # the model imports this package
     from omphys.domain.physics.solved import SolvedField
 
 ValuePath = tuple[str | int, ...]
+
+MATERIAL_TEMPERATURE = "material_temperature"
+"""What any physics takes as the temperature of its materials (ADR 0094)."""
+
+
+@cache
+def material_temperature_spec() -> ParameterSpec:
+    """Return what :attr:`PhysicsSetup.material_temperature` takes, with its default (ADR 0094).
+
+    Made when it is asked for: a unit read on import would build the registry of pint.
+    """
+    return ParameterSpec(
+        Identifier(MATERIAL_TEMPERATURE),
+        "K",
+        required=False,
+        minimum=Quantity.of(0, "K"),
+        exclusive_minimum=True,
+        default=Quantity.of(20, "degC"),
+    )
+
 
 RESERVED_FIELD_NAMES = frozenset({*COORDINATES, TIME, TABLE_TIME, DIFF, *CONSTANTS, *FUNCTIONS})
 """Names a renamed field may not take (ADR 0035): they mean something else in expressions."""
@@ -300,12 +321,6 @@ class PhysicsInterface:
         Rules of a physics that some step solves without its inertia or storage, where
         nothing but its own conditions holds the field: no periodic constraint on it and
         no coupling that writes into it (e.g. a solid that no condition supports).
-    may_read : PropertyRule, optional
-        Tells the material properties that a step does not read. ``None`` (the default): it may
-        read them all, and a table in a field that no physics solves is refused.
-    result_rules : tuple of ResultRule, optional
-        Rules about the fields once they are solved, for notes of the run (ADR 0086): e.g. a
-        temperature below absolute zero, or a displacement too large for a linear solid.
     parameters : tuple of ParameterSpec, optional
         Parameters of the physics as a whole (ADR 0027 section 2), given once
         under the physics' ``parameters`` block of the model file (e.g. the
@@ -335,11 +350,6 @@ class PhysicsInterface:
         Whether the equation itself fixes the level of the field, by a term in its value
         (the ``absorption`` of a ``pde`` physics). A cell with periodic sides then needs
         no boundary condition (ADR 0052). ``False`` (the default): only a condition fixes it.
-    level_advice : str, optional
-        For a scalar field whose equation has only its derivatives: what a person may give so
-        that its value is fixed (``"a temperature, convection or radiation"``). The solver then
-        refuses a stationary step where fluxes alone act on a part of the domain, since any
-        constant may be added there (ADR 0086). Empty (the default): it does not look.
     buckling : bool, optional
         Whether a ``buckling`` step solves the physics (ADR 0051): its formulation has a
         geometric stiffness, or a tangent that changes with the load. ``False`` (the
@@ -349,14 +359,14 @@ class PhysicsInterface:
         and a co-simulation may send (ADR 0053), such as ``heat_flow``; that of a vector field
         without its component. For forms and editors: nothing is checked against it. Empty
         (the default): it declares none, and they are given as free text.
+    boundary_integrals : tuple of Identifier, optional
+        Names of what else it reports for its boundaries, such as ``enthalpy_flow``, as in
+        ``boundary_flows``. An integral that a model asks for cannot have one of these names
+        (ADR 0093). Empty by default.
     iterative_fields : bool, optional
         For a physics with several fields: whether ``linear_solver: iterative`` solves it, on
         its own (ADR 0077); its formulation says how. ``False`` (the default): only the direct
         solver does.
-    picard : bool, optional
-        For a physics with several fields: whether its formulation says how to take Picard
-        iterations before Newton's method (``solver.picard_iterations``, ADR 0033). ``False``
-        (the default): a step that asks for them is refused.
     title : str, optional
         What a person reads for ``name``; made from it when empty.
     area : str, optional
@@ -364,6 +374,21 @@ class PhysicsInterface:
         which an interface groups the physics. Nothing is checked against it.
     synonyms : tuple of str, optional
         Other words that find it in a search, in lowercase (``voltage`` for a potential).
+    result_rules : tuple of ResultRule, optional
+        Rules about the fields once they are solved, for notes of the run (ADR 0086): e.g. a
+        temperature below absolute zero, or a displacement too large for a linear solid.
+    level_advice : str, optional
+        For a scalar field whose equation has only its derivatives: what a person may give so
+        that its value is fixed (``"a temperature, convection or radiation"``). The solver then
+        refuses a stationary step where fluxes alone act on a part of the domain, since any
+        constant may be added there (ADR 0086). Empty (the default): it does not look.
+    picard : bool, optional
+        For a physics with several fields: whether its formulation says how to take Picard
+        iterations before Newton's method (``solver.picard_iterations``, ADR 0033). ``False``
+        (the default): a step that asks for them is refused.
+    may_read : PropertyRule, optional
+        Tells the material properties that a step does not read. ``None`` (the default): it may
+        read them all, and a table in a field that no physics solves is refused.
 
     Raises
     ------
@@ -389,23 +414,24 @@ class PhysicsInterface:
     step_rules: tuple[StepRule, ...] = ()
     model_rules: tuple[ModelRule, ...] = ()
     static_rules: tuple[SetupRule, ...] = ()
-    result_rules: tuple[ResultRule, ...] = ()
     parameters: tuple[ParameterSpec, ...] = ()
     residual_unit: str | None = None
     adaptive_mesh: bool = False
     adaptive_transient: bool = False
     bodies: str = ""
     holds_level: bool = False
-    level_advice: str = ""
     buckling: bool = False
     preferred_degree: int | None = None
     boundary_flows: tuple[Identifier, ...] = ()
     iterative_fields: bool = False
-    picard: bool = False
     title: str = ""
     area: str = ""
     synonyms: tuple[str, ...] = ()
+    result_rules: tuple[ResultRule, ...] = ()
+    level_advice: str = ""
+    picard: bool = False
     may_read: PropertyRule | None = None
+    boundary_integrals: tuple[Identifier, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the invariants."""
@@ -425,6 +451,7 @@ class PhysicsInterface:
         object.__setattr__(self, "static_rules", tuple(self.static_rules))
         object.__setattr__(self, "result_rules", tuple(self.result_rules))
         object.__setattr__(self, "boundary_flows", tuple(self.boundary_flows))
+        object.__setattr__(self, "boundary_integrals", tuple(self.boundary_integrals))
         if not self.degrees:
             msg = f"physics {self.name} must offer at least one element degree"
             raise InvariantViolationError(msg)
@@ -450,7 +477,7 @@ class PhysicsInterface:
             ("discretization sections", [s.name for s in self.discretization_sections]),
             ("options", [o.name for o in self.options]),
             ("parameters", [p.name for p in self.parameters]),
-            ("boundary flows", list(self.boundary_flows)),
+            ("boundary quantities", [*self.boundary_flows, *self.boundary_integrals]),
         ]
         if stored := [str(p.name) for p in self.parameters if p.needed_by_transient]:
             msg = (
@@ -467,6 +494,14 @@ class PhysicsInterface:
         for what, names in groups:
             if repeated := _repeated(names):
                 msg = f"physics {self.name} repeats {what}: {', '.join(repeated)}"
+                raise InvariantViolationError(msg)
+        offered = {b.name for b in self.boundary_condition_types}
+        for total in self.boundary_condition_types:
+            if total.total_of is not None and total.total_of not in offered - {total.name}:
+                msg = (
+                    f"physics {self.name}: {total.name} is the total of {total.total_of}, which "
+                    "is not another of its boundary condition types"
+                )
                 raise InvariantViolationError(msg)
         stored = [str(p.name) for p in self.material_properties if p.needed_by_transient]
         # A second-order field keeps its inertia properties for eigenvalue steps (ADR 0028)
@@ -737,6 +772,10 @@ class PhysicsSetup:
     bodies : tuple of Body, optional
         Groups of regions the physics reports something for (:attr:`PhysicsInterface.bodies`,
         ADR 0049), with unique names, within ``regions`` when these are given.
+    material_temperature : Quantity or None, optional
+        Temperature at which the tables of the materials are read in a model that does not
+        calculate it (ADR 0094); ``None`` (the default) is that of
+        :func:`material_temperature_spec`, 20 degC.
 
     Raises
     ------
@@ -766,9 +805,14 @@ class PhysicsSetup:
     options: tuple[tuple[Identifier, str], ...] = ()
     parameters: Parameters = field(default_factory=Parameters)
     bodies: tuple[Body, ...] = ()
+    material_temperature: Quantity | None = None
 
     def __post_init__(self) -> None:
         """Validate the setup against its physics interface."""
+        if self.material_temperature is not None:
+            material_temperature_spec().check(
+                self.material_temperature, context=f"physics {self.label}"
+            )
         second = any(v.time_order == 2 for v in self.interface.variables)
         for name in ("dynamics", "damping"):
             if getattr(self, name) is not None and not second:
@@ -846,6 +890,13 @@ class PhysicsSetup:
                     f"outside the physics regions ({_listing(self.regions)})"
                 )
                 raise InvariantViolationError(msg)
+
+    @property
+    def temperature_of_materials(self) -> Quantity:
+        """:attr:`material_temperature`, or its default (ADR 0094)."""
+        default = material_temperature_spec().default
+        assert default is not None
+        return self.material_temperature or default
 
     @property
     def quasi_static(self) -> bool:
@@ -1074,6 +1125,14 @@ class PhysicsSetup:
                     f"{', '.join(repeated)} more than once"
                 )
                 raise InvariantViolationError(msg)
+            given = {t.name for t in types}
+            for total in types:
+                if total.total_of in given:
+                    msg = (
+                        f"physics {self.label}: boundary {boundary} has {total.name} and also "
+                        f"{total.total_of}; give the total or the value per unit area, not both"
+                    )
+                    raise InvariantViolationError(msg)
             essential = [t.name for t in types if t.kind.is_essential]
             clashing = [t.name for t in types if not t.kind.is_essential and not t.with_essential]
             if essential and (len(essential) > 1 or clashing):

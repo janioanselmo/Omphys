@@ -112,7 +112,7 @@ $$
 $$
 
 with the usual right-handed rotation matrices about each axis. Angles take any pint
-angle unit (`deg`, `rad`); a bare number is in rad.
+angle unit (`deg`, `rad`); a number without one is refused, and an expression is in rad.
 
 **Varying orientation.** Angles and axis components may be expressions of the
 coordinates and parameters (a fibre field, a winding), never of a field, a variable
@@ -124,7 +124,7 @@ A small complete model with a full tensor: a square of a crystal whose axes are 
 those of the model, held at two temperatures on opposite sides.
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: crystal_square
 description: A full conductivity tensor given in the model's axes.
 
@@ -308,7 +308,7 @@ A complete axisymmetric model: a tube wall whose fibres lie in the $(r, z)$ plan
 60° from $r$.
 
 ```yaml
-schema_version: 1
+schema_version: 2
 name: wound_tube_wall
 description: An axisymmetric wall with fibres at 60 degrees from r in the (r, z) plane.
 

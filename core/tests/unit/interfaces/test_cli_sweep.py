@@ -19,7 +19,7 @@ from omphys.interfaces.cli.main import app
 runner = CliRunner()
 
 MODEL = """\
-schema_version: 1
+schema_version: 2
 name: bar
 parameters:
   k: 16 W/(m*K)

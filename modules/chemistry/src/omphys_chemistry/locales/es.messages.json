@@ -1,0 +1,9 @@
+{
+  "The mechanism gives no temperature range for its thermodynamic data.": "El mecanismo no da un rango de temperatura para sus datos termodinámicos.",
+  "Reverse rates come from the equilibrium constant of ideal gases at the standard pressure of {0:value}.": "Las tasas inversas salen de la constante de equilibrio de gases ideales a la presión estándar de {0}.",
+  "The heat of reaction goes into the density and heat capacity of the material: right for species diluted in a carrier or a solid, not for a gas whose composition changes much.": "El calor de reacción va a la densidad y al calor específico del material: es correcto para especies diluidas en un portador o en un sólido, no para un gas cuya composición cambia mucho.",
+  "reaction heat": "calor de reacción",
+  "reaction rate {0}": "tasa de reacción {0}",
+  "the rates depend on the temperature: bind a physics that solves it to the role heat (which gets the heat of reaction) or temperature (which does not), or give temperature: 350 K": "las tasas dependen de la temperatura: asigne una física que la resuelva al papel heat (que recibe el calor de reacción) o temperature (que no lo recibe), o dé temperature: 350 K",
+  "{0:file} has species bound to no physics: {1:names}; give the physics that solves the concentration of each one, species: {{{2}: physics label, ...}}": "{0} tiene especies sin ninguna física asignada: {1}; dé la física que resuelve la concentración de cada una, species: {{{2}: etiqueta de la física, ...}}"
+}

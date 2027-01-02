@@ -18,7 +18,7 @@ from omphys_gui.qt.mesh_bar import MeshBar
 from omphys_gui.qt.numbers import counted
 
 PLATE = """\
-schema_version: 1
+schema_version: 2
 name: plate
 geometry:
   space: 2d
@@ -183,7 +183,8 @@ def test_the_bar_says_to_use_degree_2_in_a_solid(window: MainWindow) -> None:
     said = window.meshing.bar.facts.text
     assert "degree" not in said()
     window.go_to_step(Step.PHYSICS)
-    window.document.set_value(("physics",), {"solid": {"type": "solid_mechanics_plane_stress"}})
+    solid = {"type": "solid_mechanics_plane_stress", "discretization": {"degree": 1}}
+    window.document.set_value(("physics",), {"solid": solid})
     window.go_to_step(Step.MESH)
     assert "set the degree to 2" in said()
     window.document.set_value(("physics", "solid", "discretization"), {"degree": 2})

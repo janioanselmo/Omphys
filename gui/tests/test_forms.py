@@ -31,7 +31,7 @@ def physics_types(index: SchemaIndex) -> tuple[str, ...]:
 
 def model_with(kind: str, lists: dict[str, list[Any]] | None = None) -> dict[str, Any]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "m",
         "geometry": {"space": "3d", "regions": ["a"], "boundaries": ["left", "right"]},
         "physics": {"p": {"type": kind, **(lists or {})}},
@@ -108,7 +108,7 @@ def test_a_form_folds_what_most_models_leave_alone(index: SchemaIndex) -> None:
         fields = form_at(index, data, ("physics", "p")).fields
         return [s.key for s in fields if not s.advanced], {s.key for s in fields if s.advanced}
 
-    rare = {"field", "discretization", "dynamics", "damping"}
+    rare = {"field", "discretization", "dynamics", "damping", "material_temperature"}
     assert split("heat_transfer", "transient") == (["type", "regions", "initial"], rare)
     assert split("heat_transfer", "stationary") == (["type", "regions"], {*rare, "initial"})
     assert "options" in split("electric_currents", "transient")[1]

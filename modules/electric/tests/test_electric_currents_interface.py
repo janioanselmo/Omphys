@@ -34,6 +34,7 @@ def test_variables_conditions_sources_and_properties() -> None:
         "electric_potential": BoundaryConditionKind.DIRICHLET,
         "ground": BoundaryConditionKind.DIRICHLET,
         "normal_current_density": BoundaryConditionKind.NEUMANN,
+        "total_current": BoundaryConditionKind.NEUMANN,
         "electrical_contact": BoundaryConditionKind.CONTACT,
         "thin_resistive_layer": BoundaryConditionKind.CONTACT,
     }
@@ -116,6 +117,7 @@ def test_varies_in_follows_adr_0015() -> None:
     assert declared == {
         ("electric_potential", "electric_potential"): {space, time},
         ("normal_current_density", "current_density"): {space, time},
+        ("total_current", "current"): {time},
         ("current_source", "current_source"): {space, time},
         # On an interface, a value may not depend on the potential (ADR 0020, rule 6).
         ("electrical_contact", "contact_resistance"): {space, time},

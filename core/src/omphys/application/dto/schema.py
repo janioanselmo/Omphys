@@ -1,4 +1,4 @@
-"""Pydantic v2 schema of the model and material files, ``schema_version: 1`` (ADR 0004).
+"""Pydantic v2 schema of the model and material files (ADR 0004).
 
 These classes only describe the shape of the files. Units, names and
 cross-references are checked when the documents are converted into domain
@@ -69,8 +69,11 @@ def _not_a_flag(value: Any) -> Any:
 WholeNumber = Annotated[int, BeforeValidator(_not_a_flag)]
 """A whole number; ``true`` is not one."""
 
-SchemaVersion = Annotated[Literal[1], BeforeValidator(_not_a_flag)]
-"""The version of the format of the file."""
+SchemaVersion = Annotated[Literal[2], BeforeValidator(_not_a_flag)]
+"""The version of the format of a model file."""
+
+MaterialSchemaVersion = Annotated[Literal[1], BeforeValidator(_not_a_flag)]
+"""The version of the format of a material file."""
 
 
 NameList = Annotated[list[str], BeforeValidator(_as_list), OneOrList]
@@ -211,8 +214,8 @@ class OrientationDoc(_Strict):
     - ``angles`` (3D): ``[alpha, beta, gamma]``, intrinsic rotations about z, then
       the new y, then the new x (Z-Y'-X'', "yaw, pitch, roll").
 
-    Angles are quantities (``"30 deg"``, ``"0.5 rad"``) or expressions of the
-    coordinates (in rad); they may not read fields, variables or ``t``.
+    Angles are quantities, always with their unit (``"30 deg"``, ``"0.5 rad"``), or
+    expressions of the coordinates (in rad); they may not read fields, variables or ``t``.
     """
 
     angle: QuantityText | ExpressionDoc | None = None
@@ -312,7 +315,7 @@ class PropertyDoc(_Strict):
 class MaterialFileDoc(_Strict):
     """A material library file (``data/materials/<field>/<name>.yaml``)."""
 
-    schema_version: SchemaVersion
+    schema_version: MaterialSchemaVersion
     id: str
     name: str
     description: str = ""
@@ -448,12 +451,12 @@ class MeshDoc(_Strict):
 class RotationDoc(_Strict):
     """Rotation of a periodic constraint (ADR 0052): ``x_target = R (x_source - center) + center``.
 
-    ``angle`` has a unit (``"30 deg"``; a bare number is in rad); ``center`` has
-    lengths, one per coordinate. ``axis`` (three numbers) only in 3D; a 2D
-    rotation is about the out-of-plane axis.
+    ``angle`` has a unit (``"30 deg"``), or is an expression of the parameters, in rad
+    (``{expression: 2*pi/n}``); ``center`` has lengths, one per coordinate. ``axis`` (three
+    numbers) only in 3D; a 2D rotation is about the out-of-plane axis.
     """
 
-    angle: QuantityText
+    angle: QuantityText | ExpressionDoc
     center: list[QuantityText] = Field(min_length=2, max_length=3)
     axis: list[float] | None = Field(default=None, min_length=3, max_length=3)
 
@@ -584,6 +587,26 @@ class DampingDoc(_Strict):
     rayleigh: RayleighDoc
 
 
+MaterialTemperatureDoc = Annotated[
+    Any,
+    WithJsonSchema(
+        {
+            "anyOf": [{"type": "string"}, {"type": "null"}],
+            "x-omphys-kind": "quantity",
+            "x-omphys-unit": "K",
+            "x-omphys-dimension": "K",
+            "x-omphys-title": "Temperature of the materials",
+            "description": (
+                "Temperature at which the physics reads the material properties tabulated in the "
+                "temperature, in a model where no physics calculates it: 20 degC if left out. "
+                "Where one does, the tables follow it, and this value is refused."
+            ),
+        }
+    ),
+]
+"""The ``material_temperature`` of a physics (ADR 0094), read and checked by the conversion."""
+
+
 class PhysicsDoc(_Strict):
     """A physics setup.
 
@@ -635,6 +658,7 @@ class PhysicsDoc(_Strict):
     bodies: dict[str, Annotated[NameList, Field(json_schema_extra=picks("regions"))]] = Field(
         default_factory=dict
     )
+    material_temperature: MaterialTemperatureDoc = Field(default=None, json_schema_extra=ADVANCED)
 
 
 # --------------------------------------------------------------------------- couplings
@@ -927,6 +951,25 @@ class RegionIntegralDoc(_Strict):
     points_degree: int | None = Field(default=None, ge=0, json_schema_extra=ADVANCED)
 
 
+class BoundaryIntegralDoc(_Strict):
+    """An expression integrated over boundaries at every output instant (ADR 0093).
+
+    ``expression`` is as in a region integral; ``operation`` is ``integral`` (default),
+    ``mean``, ``max`` or ``min``; for the last two, ``points_degree`` is the degree of the
+    Lagrange points of each face of the mesh where the expression is evaluated (default: the
+    degree of the physics' field). On an interface between two regions of the physics,
+    ``side`` is the region whose side is taken. ``physics`` may be left out when the
+    expression reads the fields of one physics only.
+    """
+
+    expression: str
+    boundaries: NameList = Field(min_length=1, json_schema_extra=picks("boundaries", "interfaces"))
+    side: str | None = Field(default=None, json_schema_extra=picks("regions"))
+    physics: str | None = Field(default=None, json_schema_extra=picks("physics"))
+    operation: Literal["integral", "mean", "max", "min"] = "integral"
+    points_degree: int | None = Field(default=None, ge=0, json_schema_extra=ADVANCED)
+
+
 class OutputDoc(_Strict):
     """Field output: the file ``formats`` the solved fields are written in.
 
@@ -940,7 +983,8 @@ class OutputDoc(_Strict):
     each region go to the run manifest, or ``all`` for every one (ADR 0040);
     those of solved fields at every instant written, to ``<stem>_regions.csv``
     (ADR 0041). ``region_integrals`` maps names to expressions integrated over
-    regions at the same instants (ADR 0041). ``boundary_series: true`` also gives the
+    regions at the same instants (ADR 0041), and ``boundary_integrals`` to those over
+    boundaries (ADR 0093). ``boundary_series: true`` also gives the
     boundary quantities (flows, forces) of transient steps at every instant written, in
     ``<stem>_boundaries.csv`` and the run manifest.
     """
@@ -951,6 +995,7 @@ class OutputDoc(_Strict):
     acceleration: bool = False
     region_aggregates: Literal["all"] | list[str] = Field(default_factory=list)
     region_integrals: dict[str, RegionIntegralDoc] = Field(default_factory=dict)
+    boundary_integrals: dict[str, BoundaryIntegralDoc] = Field(default_factory=dict)
     boundary_series: bool = False
 
 

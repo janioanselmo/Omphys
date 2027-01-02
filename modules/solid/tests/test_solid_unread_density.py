@@ -1,7 +1,9 @@
 """A density that no step reads may be one that could not be read (``PhysicsInterface.may_read``).
 
 The library has it tabulated in the temperature for some materials, and a stationary solid
-without weight has no use for it. Every step or source that does read it refuses the table.
+without weight has no use for it: it is not read at any temperature.
+Every step or source that does read it has its value at 20 degC (ADR 0094), or refuses the table
+if a physics solves the temperature.
 """
 
 from dataclasses import replace
@@ -10,7 +12,7 @@ import pytest
 
 from omphys.domain.coupling import CouplingInterface, CouplingRole, CouplingSetup
 from omphys.domain.physics import FieldVariable, ParameterSpec
-from omphys.domain.shared import Identifier, InvariantViolationError
+from omphys.domain.shared import Identifier
 from omphys.interfaces.api import ValidationReport, validate_text
 
 MODEL = """\
@@ -45,7 +47,7 @@ HEAT = (
     "  heat:\n    type: heat_transfer\n"
     "    boundary_conditions: [{type: temperature, boundaries: held, temperature: 300 K}]"
 )
-NOT_SOLVED = "density is tabulated in temperature, which the physics solid does not solve"
+READ = "ceramics/alumina_995: density = "
 VARIES = "density is tabulated in temperature; the physics solid needs it constant"
 
 
@@ -66,6 +68,7 @@ def _validate(steps: str, more: str = "", *, plate: bool = False) -> ValidationR
 def test_a_stationary_solid_without_weight_takes_any_density(more: str, plate: bool) -> None:
     report = _validate(f"{STATIC}, {STATIC}", more, plate=plate)
     assert report.ok, [str(p) for p in report.problems]
+    assert not any(READ in n.message for n in report.notes)
 
 
 @pytest.mark.parametrize("plate", [False, True])
@@ -81,10 +84,12 @@ def test_a_stationary_solid_without_weight_takes_any_density(more: str, plate: b
         (MARCH, ""),  # no inertia, but only a stationary step is certain not to read it
     ],
 )
-def test_a_density_that_may_be_read_is_still_refused(steps: str, more: str, plate: bool) -> None:
+def test_a_density_that_may_be_read_is_that_of_20_degrees(
+    steps: str, more: str, plate: bool
+) -> None:
     report = _validate(steps, more, plate=plate)
-    assert not report.ok
-    assert any(NOT_SOLVED in str(p) for p in report.problems), [str(p) for p in report.problems]
+    assert report.ok, [str(p) for p in report.problems]
+    assert any(READ in n.message and "at 20 degC" in n.message for n in report.notes)
 
 
 @pytest.mark.parametrize(
@@ -100,22 +105,9 @@ def test_with_the_temperature_solved_who_reads_it_refuses_the_table(steps: str, 
     assert any(VARIES in str(p) for p in report.problems), [str(p) for p in report.problems]
 
 
-def test_the_properties_that_are_read_are_refused_as_before() -> None:
-    text = MODEL.format(
-        space="3d",
-        primitive="box",
-        size="[1 m, 0.1 m, 0.1 m]",
-        physics="solid_mechanics",
-        steps=STATIC,
-        more="",
-    )
-    report = validate_text(text.replace("youngs_modulus: 370 GPa, ", ""))
-    assert [str(p).count("youngs_modulus is tabulated") for p in report.problems] == [1]
-
-
-def test_a_coupling_that_reads_the_density_needs_its_temperature() -> None:
+def test_a_coupling_that_reads_the_density_reads_it_at_the_same_temperature() -> None:
     model = _validate(STATIC).model
-    assert model is not None
+    assert model is not None and model.held_properties == ()
     role = CouplingRole(
         Identifier("body"),
         (FieldVariable(Identifier("displacement"), "m"),),
@@ -124,5 +116,5 @@ def test_a_coupling_that_reads_the_density_needs_its_temperature() -> None:
     )
     heavy = CouplingInterface(Identifier("heavy"), (role,), writes=(role.name,))
     coupling = CouplingSetup(Identifier("weight"), heavy, ((role.name, Identifier("solid")),))
-    with pytest.raises(InvariantViolationError, match="reads temperature, which no other physics"):
-        replace(model, couplings=(coupling,))
+    [held] = replace(model, couplings=(coupling,)).held_properties
+    assert str(held.resolved.name) == "density" and held.physics == (Identifier("solid"),)

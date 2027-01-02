@@ -1,7 +1,7 @@
 # A hot steel plate quenched in a small tank of stirred water, whose temperature rises.
 # This model is the plate; the water is another program, tank.py in this folder, and the
 # two are coupled by preCICE. Start both together (see README.md).
-schema_version: 1
+schema_version: 2
 name: stirred_tank_plate
 description: Steel plate quenched in a stirred tank that another program computes.
 

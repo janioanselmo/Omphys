@@ -16,7 +16,7 @@ from omphys_gui.qt.main_window import MainWindow
 from omphys_gui.qt.refinement_table import RefinementsEditor
 
 PLATE = """\
-schema_version: 1
+schema_version: 2
 name: plate
 geometry:
   space: 2d
@@ -98,7 +98,7 @@ def test_a_zone_with_a_distance_stays_a_text(window: MainWindow) -> None:
 
 
 def test_a_geometry_that_lacks_leads_to_create(window: MainWindow, qtbot: QtBot) -> None:
-    window.set_document(ModelDocument("schema_version: 1\nname: a\ngeometry: {space: 3d}\n"))
+    window.set_document(ModelDocument("schema_version: 2\nname: a\ngeometry: {space: 3d}\n"))
     window.show()
     window.activateWindow()
     window.select_path(("geometry",))

@@ -29,7 +29,7 @@ from omphys_heat.domain.surface_to_surface import (
 )
 
 OVEN = """\
-schema_version: 1
+schema_version: 2
 name: oven
 geometry:
   space: {space}

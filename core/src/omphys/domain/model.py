@@ -34,6 +34,11 @@ from omphys.domain.expressions import (
     vector_use,
 )
 from omphys.domain.geometry import Geometry, MeshSpec, Space
+from omphys.domain.material_temperature import (
+    HeldProperty,
+    held_findings,
+    hold_materials,
+)
 from omphys.domain.materials import (
     PLANE_ORIENTATIONS,
     SPACE_ORIENTATIONS,
@@ -75,6 +80,7 @@ from omphys.domain.physics import (
 from omphys.domain.physics.state import unknown_until_solved
 from omphys.domain.property_needs import held_ends, models_of, open_table_refusal
 from omphys.domain.results import (
+    BoundaryIntegral,
     IntegralOperation,
     OutputSettings,
     PointProbe,
@@ -116,6 +122,9 @@ TIME_ERROR_NOTE = (
     "tolerance"
 )
 """What ``mesh.adaptive`` does not control in a transient step (ADR 0071)."""
+
+AXIS_ENDINGS = ("_x", "_y", "_z", "_r")
+"""Endings of the components of a vector that a physics reports on its boundaries."""
 
 MANY_STEPS = 10_000_000
 """Instants of a transient step above which the validation warns: a step in the wrong unit."""
@@ -436,6 +445,11 @@ class SimulationModel:
     events: tuple[Event, ...] = ()
     constraints: tuple[PeriodicConstraint, ...] = ()
     co_simulation: CoSimulation | None = None
+    held_properties: tuple[HeldProperty, ...] = field(
+        init=False, default=(), compare=False, repr=False
+    )
+    """Properties tabulated in a temperature that the model does not calculate, each with its value
+    at the temperature of the materials (ADR 0094); :meth:`material_of` gives them."""
 
     def __post_init__(self) -> None:
         """Check that the parts fit together."""
@@ -454,12 +468,15 @@ class SimulationModel:
         declared = [s for s in self.state_variables if not s.origin]  # the rest is made again
         brought = [s for setup in self.physics for s in setup.source_states()]  # ADR 0061
         object.__setattr__(self, "state_variables", (*declared, *brought))
+        held, misread = hold_materials(self)  # ADR 0094
+        object.__setattr__(self, "held_properties", held)
         problems = [
             *self._check_labels(),
             *self._check_mesh(),
             *self._check_material_regions(),
             *self._check_physics_references(),
             *self._check_material_properties(),
+            *misread,
             *self._check_couplings(),
             *self._check_state_variables(),
             *self._check_events(),
@@ -469,6 +486,7 @@ class SimulationModel:
             *self._check_varying_values(),
             *self._check_probes(),
             *self._check_region_integrals(),
+            *self._check_boundary_integrals(),
             *self._check_placements(),
             *self._check_reads(),
             *self._check_zero_needs_storage(),
@@ -538,6 +556,7 @@ class SimulationModel:
             "events": (),
             "constraints": (),
             "co_simulation": None,
+            "held_properties": (),
         }
         for key, value in values.items():
             object.__setattr__(model, key, value)
@@ -558,8 +577,9 @@ class SimulationModel:
         those of the rules that look at the whole model
         (:attr:`PhysicsInterface.model_rules` and :attr:`CouplingInterface.model_rules`),
         whose paths start at the root of the file, and what the time steps do not follow in the
-        data that change in time (:func:`~omphys.domain.time_data.time_findings`), and time
-        steps too short for their interval.
+        data that change in time (:func:`~omphys.domain.time_data.time_findings`), the values
+        read at one temperature (:func:`~omphys.domain.material_temperature.held_findings`) and
+        time steps too short for their interval.
         Errors make the model invalid (they are raised on construction); warnings and notes
         are for the validation report.
         """
@@ -568,6 +588,7 @@ class SimulationModel:
             + self._model_findings()
             + self._mesh_findings()
             + time_findings(self)
+            + held_findings(self)
             + self._step_findings()
         )
 
@@ -727,11 +748,16 @@ class SimulationModel:
         return tuple(c for c in self.constraints if c.applies_to(label))
 
     def material_of(self, region: Identifier | str) -> Material | None:
-        """Return the material of a region, or ``None`` if it has none."""
+        """Return the material of a region, or ``None`` if it has none.
+
+        Its tables in a temperature that the model does not calculate are constants here
+        (:attr:`held_properties`, ADR 0094).
+        """
         wanted = Identifier(str(region))
         for assignment in self.materials:
             if wanted in assignment.regions:
-                return assignment.material
+                held = [h.resolved for h in self.held_properties if h.region == wanted]
+                return assignment.material.with_overrides(held) if held else assignment.material
         return None
 
     def physics_setup(self, label: Identifier | str) -> PhysicsSetup:
@@ -853,8 +879,8 @@ class SimulationModel:
         wanted = Identifier(str(label))
         return [e for e in self.events if e.physics == wanted]
 
-    def integral_physics(self, integral: RegionIntegral) -> PhysicsSetup:
-        """Physics at whose output instants a region integral is evaluated (ADR 0041).
+    def integral_physics(self, integral: RegionIntegral | BoundaryIntegral) -> PhysicsSetup:
+        """Physics at whose output instants an integral is evaluated (ADR 0041, ADR 0093).
 
         Its ``physics``, or else the only physics whose fields the expression reads.
 
@@ -872,25 +898,35 @@ class SimulationModel:
         if len(readers) != 1:
             read = "no field" if not readers else f"fields of {_listing(sorted(readers))}"
             msg = (
-                f"region integral {integral.name}: the expression reads {read}; name the "
+                f"{integral.label}: the expression reads {read}; name the "
                 "physics it is evaluated with (physics: <label>)"
             )
             raise InvariantViolationError(msg)
         return self.physics_setup(readers.pop())
 
-    def integral_unit(self, integral: RegionIntegral) -> str:
-        """SI unit of a region integral, by the names of the derived units (ADR 0041).
+    def boundary_integrals_of(self, setup: PhysicsSetup) -> tuple[BoundaryIntegral, ...]:
+        """Boundary integrals evaluated with a physics (ADR 0093), in model order."""
+        return tuple(
+            item
+            for item in self.output.boundary_integrals
+            if self.integral_physics(item).label == setup.label
+        )
+
+    def integral_unit(self, integral: RegionIntegral | BoundaryIntegral) -> str:
+        """SI unit of a region or boundary integral, by the names of the derived units.
 
         The unit of the expression for a mean, a largest or a smallest value;
         times the volume measure for an integral: m^3 in 3D and axisymmetric
-        models, m^2 (per metre of depth) in plane 2D, m in 1D. ``"1"`` if dimensionless.
+        models, m^2 (per metre of depth) in plane 2D, m in 1D; or times that of the
+        boundary: m^2, m and nothing. ``"1"`` if dimensionless.
         """
         dimension = check(integral.expression, self.integral_scope()).dimension
         unit = dimension.base_units()
         if integral.operation is IntegralOperation.INTEGRAL:
             space = self.geometry.space
             power = 3 if space is Space.AXISYMMETRIC else space.dimension
-            unit = f"({unit})*m^{power}"
+            power -= isinstance(integral, BoundaryIntegral)
+            unit = f"({unit})*m^{power}" if power else unit
         return si_symbol(unit) or "1"
 
     def solvers_of(self, name: Identifier | str) -> tuple[Identifier, ...]:
@@ -1817,6 +1853,8 @@ class SimulationModel:
             alone = not self.solved_coupled(labels)
             for label in labels:
                 setup = self.physics_setup(label)
+                if alone and not isinstance(step, EigenStep):
+                    refusals.append(self.broken_integrals_refusal(label))
                 if setup.solves_vector:
                     continue
                 if isinstance(step, EigenStep):
@@ -2610,18 +2648,24 @@ class SimulationModel:
         """
         if not need.via.startswith("material "):  # a coupling may name a physics that is not there
             return False
-        setup = self.physics_setup(need.physics)
+        return not self.may_read(self.physics_setup(need.physics), need.via.rpartition(": ")[2])
+
+    def may_read(self, setup: PhysicsSetup, name: Identifier | str) -> bool:
+        """Whether a step of the model may read a material property of a physics.
+
+        Only what the physics is sure not to read counts as not read
+        (:attr:`PhysicsInterface.may_read`); what the couplings read is not looked at.
+        """
         may_read = setup.interface.may_read
         if may_read is None:
-            return False
-        name = need.via.rpartition(": ")[2]
+            return True
         steps = [
             step
             for study in self.studies
             for step in study.steps
             if not step.physics or setup.label in step.physics
         ]
-        return bool(steps) and not any(may_read(setup, name, step) for step in steps)
+        return not steps or any(may_read(setup, str(name), step) for step in steps)
 
     def _check_field_needs(self) -> list[Located]:
         """Each field read from another physics is solved by exactly one (ADR 0018, rule 4)."""
@@ -2990,6 +3034,91 @@ class SimulationModel:
                     )
                     problems.append((msg, (*path, "regions")))
         return problems
+
+    def _check_boundary_integrals(self) -> list[Located]:
+        """Check each boundary integral: expression, physics, boundaries and side (ADR 0093)."""
+        problems: list[Located] = []
+        scope = self.integral_scope()
+        for integral in self.output.boundary_integrals:
+            path: ProblemPath = ("output", "boundary_integrals", str(integral.name))
+            try:
+                check(integral.expression, scope)
+            except DomainError as error:
+                problems.append((f"{integral.label}: {error}", (*path, "expression")))
+                continue
+            try:
+                setup = self.integral_physics(integral)
+            except DomainError as error:
+                problems.append((str(error), (*path, "physics")))
+                continue
+            reported = {
+                str(name)
+                for name in (
+                    *setup.interface.boundary_flows,
+                    *setup.interface.boundary_integrals,
+                )
+            }
+            own = str(integral.name)
+            if own in reported or (own.endswith(AXIS_ENDINGS) and own[:-2] in reported):
+                msg = (
+                    f"{integral.label}: physics {setup.label} already reports {own} on its "
+                    "boundaries; give the integral another name"
+                )
+                problems.append((msg, path))
+            side = integral.side
+            if side is not None and side not in self.regions_of(setup):
+                msg = (
+                    f"{integral.label}: side {side} is not a region of physics {setup.label} "
+                    f"(regions: {_listing(self.regions_of(setup))})"
+                )
+                problems.append((msg, (*path, "side")))
+                continue
+            for name in integral.boundaries:
+                if not self.geometry.has_boundary(name):
+                    msg = f"{integral.label}: unknown boundary {name}"
+                    problems.append((msg, (*path, "boundaries")))
+                    continue
+                sides = self.geometry.boundary(name).sides
+                if sides is None:
+                    continue
+                role = self.face_role(setup, name)
+                if role is FaceRole.OUTSIDE:
+                    msg = (
+                        f"{integral.label}: interface {name} is outside physics {setup.label} "
+                        f"(regions: {_listing(self.regions_of(setup))})"
+                    )
+                    problems.append((msg, (*path, "boundaries")))
+                elif side is None and role is FaceRole.INTERNAL:
+                    msg = (
+                        f"{integral.label}: on interface {name} a gradient has a value on each "
+                        f"side; say which one to take with side: {sides[0]} or side: {sides[1]}"
+                    )
+                    problems.append((msg, path))
+                elif side is not None and side not in sides:
+                    msg = (
+                        f"{integral.label}: side {side} does not touch interface {name}, which "
+                        f"lies between {sides[0]} and {sides[1]}"
+                    )
+                    problems.append((msg, (*path, "side")))
+        return problems
+
+    def broken_integrals_refusal(self, label: Identifier | str) -> str | None:
+        """Say why a field that jumps, solved on its own, has no boundary integrals (ADR 0093).
+
+        ``None`` if none is asked for with the physics, or no condition breaks its field. In
+        a coupled group (:meth:`solved_coupled`) they are evaluated. The validation and the
+        solver both use it.
+        """
+        setup = self.physics_setup(label)
+        asked = self.boundary_integrals_of(setup) if setup.breaking_conditions else ()
+        if not asked:
+            return None
+        return (
+            f"physics {setup.label}: boundary integrals ({_listing([i.name for i in asked])}) are "
+            "not evaluated on a field that jumps on an interface "
+            f"({_listing(setup.breaking_conditions)}) yet; leave them out, or mesh the layer "
+            "that the condition stands for (ADR 0093)"
+        )
 
     def _check_placements(self) -> list[Located]:
         """Check where conditions go (ADR 0020 rules 3, 5, 6, refined by ADR 0025 rule 1).
@@ -3536,7 +3665,7 @@ class SimulationModel:
 
         The conditions, sources and equation of each physics solved, the properties its steps
         read (as in :meth:`_check_held_ends`), the values of the events and of the state
-        variables in a transient step, and the region integrals (ADR 0041, ADR 0063).
+        variables in a transient step, and the integrals of the output (ADR 0041, ADR 0063).
         """
         vectors = {
             str(v.name)
@@ -3606,11 +3735,20 @@ class SimulationModel:
             if event.physics in marched:
                 path = ("events", str(event.name), "value")
                 refuse(f"event {event.name}: value", event.value, path, set())
-        for integral in self.output.region_integrals:
+        integrals: tuple[RegionIntegral | BoundaryIntegral, ...] = (
+            *self.output.region_integrals,
+            *self.output.boundary_integrals,
+        )
+        for integral in integrals:
             steps = self._steps_of(self.integral_physics(integral).label)
             if any(not isinstance(step, EigenStep) for step in steps):
-                path = ("output", "region_integrals", str(integral.name), "expression")
-                refuse(f"region integral {integral.name}", integral.expression, path, set())
+                key = (
+                    "region_integrals"
+                    if isinstance(integral, RegionIntegral)
+                    else "boundary_integrals"
+                )
+                path = ("output", key, str(integral.name), "expression")
+                refuse(integral.label, integral.expression, path, set())
         return [(message, path) for path, message in problems.items()]
 
     def _check_steady_states(self) -> list[Located]:

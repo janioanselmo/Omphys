@@ -68,11 +68,9 @@ coupling (steady, step 1): electric + heat; monolithic (tolerance 1e-10, at most
 ## Precondition the monolithic system by blocks (`fieldsplit`)
 
 The monolithic system is factorised by the direct solver (MUMPS) by default.
-`linear_solver: iterative` gives it GMRES with one algebraic multigrid over the
-whole block matrix, which does not know that the rows are different physics
-and, measured below, converges badly. `linear_solver: fieldsplit` keeps one
-preconditioner block per physics (PETSc's `PCFIELDSPLIT`) inside flexible
-GMRES:
+`linear_solver: fieldsplit` solves it by flexible GMRES with one preconditioner
+block per physics (PETSc's `PCFIELDSPLIT`), and `linear_solver: iterative` does
+the same with the default blocks:
 
 ```yaml
 studies:
@@ -103,6 +101,11 @@ expansion alone, heat then solid; Joule heating with a constant σ) has no
 block system, and `omphys validate` refuses `fieldsplit` there, as it does in
 a `segregated` step.
 
+The equations of each physics are measured on their own scale: GMRES stops when
+the residual of every one is small next to what drives it, so an electric field
+in an insulator, whose currents are 1e-12 of the heat, is solved as closely as
+the temperature.
+
 `omphys run` prints the linear iterations; the manifest records them under
 `coupling[].linear_solver`:
 
@@ -112,10 +115,12 @@ coupling (steady, step 1): electric + heat; monolithic (...): 3 iteration(s) in 
 
 Measured (10/12/2026, `mpirun -n 2` on WSL2, solve time from the manifest,
 `relative_tolerance: 1e-10`; in parentheses the linear iterations per Newton
-iteration). A copper wire in 3D (the `joule_wire` example on a Gmsh cylinder,
+iteration). The column "one multigrid" is GMRES with a single GAMG over the
+whole block matrix, which does not know that the rows are different physics;
+`iterative` was that until 1.7. A copper wire in 3D (the `joule_wire` example on a Gmsh cylinder,
 1 cm long, σ(T), P2, 3 Newton iterations):
 
-| Mesh | Unknowns | Direct | Iterative (GMRES + GAMG) | Multiplicative | Additive | Schur |
+| Mesh | Unknowns | Direct | One multigrid (until 1.7) | Multiplicative | Additive | Schur |
 |---|---|---|---|---|---|---|
 | 0.4 mm | 8 880 | 1.8 s | 222 s (1271; 46 Newton) | 1.3 s (8.3) | 1.4 s (8.3) | 3.1 s (8.3) |
 | 0.25 mm | 31 566 | 5.3 s | over 900 s | 6.2 s (8.7) | 6.4 s (8.7) | 13.5 s (8.7) |
@@ -123,7 +128,7 @@ iteration). A copper wire in 3D (the `joule_wire` example on a Gmsh cylinder,
 
 The strongly coupled Kohlrausch bar in 3D (319 K rise, 10 Newton iterations):
 
-| Mesh | Unknowns | Direct | Iterative (GMRES + GAMG) | Multiplicative | Additive | Schur |
+| Mesh | Unknowns | Direct | One multigrid (until 1.7) | Multiplicative | Additive | Schur |
 |---|---|---|---|---|---|---|
 | 5 mm | 1 996 | 1.2 s | 2.0 s (103) | 1.2 s (12.2) | 1.2 s (16.5) | 2.0 s (10.9) |
 | 2.5 mm | 13 354 | 4.0 s | over 300 s | 7.5 s (12.8) | 6.3 s (16.4) | 9.9 s (10.5) |
@@ -135,8 +140,7 @@ with the mesh. **On small models the direct solver is as fast or faster**:
 the field split pays off from some 10⁵ unknowns (2 to 2.6 times faster at
 110 232) and needs far less memory. `schur` takes the fewest iterations but is
 the slowest (it forms its approximate Schur complement); `multiplicative` is
-the safe choice when the coupling is strong. Never use plain `iterative` on a
-monolithic group.
+the safe choice when the coupling is strong.
 
 ## What to watch
 

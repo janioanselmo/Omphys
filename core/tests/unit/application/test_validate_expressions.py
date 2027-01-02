@@ -121,7 +121,7 @@ LINES = {
 
 def base(space: str = "3d") -> dict[str, Any]:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "slab",
         "geometry": {"space": space, "regions": ["slab"], "boundaries": ["hot", "cold"]},
         "materials": {"copper": {"library": "metals/copper", "regions": "slab"}},

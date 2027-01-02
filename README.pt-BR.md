@@ -18,7 +18,7 @@ Ele se apoia em ferramentas abertas consolidadas
 física específica.
 
 > **Situação: em beta, com versões estáveis desde a 1.0.0 (13 de dezembro de 2026).** Núcleo, arquivo
-> de modelo (`schema_version: 1`), adaptadores do Gmsh e do FEniCSx e todos os módulos abaixo
+> de modelo (`schema_version: 2`), adaptadores do Gmsh e do FEniCSx e todos os módulos abaixo
 > rodam de ponta a ponta, estão verificados (soluções manufaturadas e analíticas) e
 > concordam com uma solução de referência independente nos casos de validação. A partir da 1.0, o arquivo de modelo e a API
 > pública só mudam de forma compatível dentro da série 1.x (versionamento semântico). O

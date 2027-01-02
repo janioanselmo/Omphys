@@ -41,7 +41,7 @@ def gmsh_loads() -> bool:
 needs_gmsh = pytest.mark.skipif(not gmsh_loads(), reason="Gmsh does not load here")
 
 PLATE = """\
-schema_version: 1
+schema_version: 2
 name: plate   # with a hole
 geometry:
   space: 3d

@@ -1,6 +1,6 @@
 # An egg from the fridge in boiling water: how long until the middle of the yolk sets?
 # Run it with:  omphys run examples/thermal/boiled_egg/model.yaml
-schema_version: 1
+schema_version: 2
 name: boiled_egg
 description: An egg, as a ball of 45 mm at 5 degC, in water at 100 degC for 15 minutes.
 parameters:

@@ -24,6 +24,11 @@ _TYPE_GROUPS = (
 )
 
 
+def installed_types() -> frozenset[str]:
+    """Return the types of physics, couplings and co-simulation that the modules publish."""
+    return frozenset(ep.name for group in _TYPE_GROUPS for ep in entry_points(group=group))
+
+
 class EntryPointModuleSchemas:
     """Find migrators published in the ``omphys.migrations`` entry-point group.
 
@@ -56,7 +61,13 @@ class EntryPointModuleSchemas:
         found = {}
         for module in self._modules.discover():
             manifest = module.manifest
-            if manifest is None or manifest.name not in wanted:
+            if manifest is None:  # it did not load: a model that uses it must not go on without
+                name = module.origin.partition(" = ")[0]
+                if name in published:
+                    why = f"module {name} cannot be used: {'; '.join(module.problems)}"
+                    found[name] = ModuleSchema(name, 1, (), _types(published[name]), why)
+                continue
+            if manifest.name not in wanted:
                 continue
             name, version = manifest.name, manifest.schema_version
             entry = published.get(name)

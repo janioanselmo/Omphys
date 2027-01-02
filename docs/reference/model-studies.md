@@ -163,7 +163,7 @@ Each step may set `solver:`; omitted keys keep their defaults.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which gets the rigid-body motions of a solid's displacement as near-null space, or flexible GMRES where the matrix is not symmetric, ADR 0084; GMRES for the block system of a monolithic group; for a flow, [see below](#iterative-solver-of-a-flow)) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
+| `linear_solver` | `direct` | `direct` (MUMPS LU), `iterative` (CG with GAMG, which gets the rigid-body motions of a solid's displacement as near-null space, or flexible GMRES where the matrix is not symmetric, ADR 0084; for the block system of a monolithic group, the same as `fieldsplit` with its defaults; for a flow, [see below](#iterative-solver-of-a-flow)) or `fieldsplit` (the block system of a monolithic group by flexible GMRES with one preconditioner block per physics; see below) |
 | `fieldsplit` | | With `linear_solver: fieldsplit` only: `type` and `blocks`, below |
 | `relative_tolerance` | `1e-8` | Newton stops when the residual norm has fallen by this factor, relative to the smaller of its value at the start and its value for the zero field; also `ksp_rtol` of the iterative solver |
 | `absolute_tolerance` | none | Newton also stops when the residual norm is below this value, in the residual's own units (they follow the physics' data); also `ksp_atol` of the iterative solver where the matrix is symmetric, and the floor of each physics' check in a coupled group; none of them has one when it is not given (until 1.6.0 it was `1e-10`, which left small fields unsolved) |
@@ -256,7 +256,10 @@ the measured times, memory and limits.
 `linear_solver: fieldsplit` solves the linear systems of a monolithic coupled
 group (ADR 0018) by flexible GMRES (`ksp_rtol` = `relative_tolerance`)
 preconditioned by PETSc's `PCFIELDSPLIT`, one block per physics of the group,
-in solve order:
+in solve order. The residual of each physics is measured next to what drives
+it (its own right-hand side and the effect of the other fields), so equations of
+very different sizes are all solved to the tolerance. `linear_solver: iterative`
+does the same for such a group, with the defaults below:
 
 ```yaml
 studies:

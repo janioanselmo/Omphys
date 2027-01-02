@@ -2,7 +2,7 @@
 # Run it with:  omphys run examples/thermal/steel_wall/model.yaml
 # The lateral faces are insulated, so the solution is the 1D one (see README.md):
 # heat flux 6738.7 W/m^2 and 154.77 degC on the cooled face.
-schema_version: 1
+schema_version: 2
 name: steel_wall
 description: Stainless steel wall at 200 degC on one face, cooled by air at 20 degC on the other.
 

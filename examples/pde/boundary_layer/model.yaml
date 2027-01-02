@@ -5,7 +5,7 @@
 # = 1 cm thick forms at the outlet. Run it with:
 #     omphys run examples/pde/boundary_layer/model.yaml
 # and compare with the closed form in README.md.
-schema_version: 1
+schema_version: 2
 name: boundary_layer
 description: Steady 1D convection-diffusion-reaction with an outlet boundary layer, in coefficient form.
 

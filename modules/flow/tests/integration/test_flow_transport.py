@@ -45,7 +45,7 @@ PARABOLA = '{expression: "6[mm/s]*(y/1[cm])*(1 - y/1[cm])"}'
 STATIONARY = "{type: stationary}"
 
 CHANNEL = """\
-schema_version: 1
+schema_version: 2
 name: {name}
 geometry:
   space: 2d
@@ -166,7 +166,7 @@ SLOPE = 2 * FLUX / (RHO_CP * MEAN * RADIUS)  # K/m
 SCALE = FLUX * RADIUS / K  # K
 
 PIPE_MODEL = f"""\
-schema_version: 1
+schema_version: 2
 name: pipe
 geometry:
   space: 2d_axisymmetric
@@ -249,7 +249,7 @@ SOURCE = (
 )
 
 MANUFACTURED = f"""\
-schema_version: 1
+schema_version: 2
 name: manufactured
 geometry:
   space: 2d
@@ -378,7 +378,7 @@ def _on_potential_flow(space: str, degree: int, size: float) -> str:
     # Bernoulli: p + |u|^2 / 2 is a constant (1 kg/m^3), whatever the level of the pressure is.
     head = f"pressure/1[Pa] + ({' + '.join(f'({u})^2' for u in case['velocity'].values())})/2"
     return f"""\
-schema_version: 1
+schema_version: 2
 name: potential
 geometry:
   space: {space}
@@ -542,7 +542,7 @@ def test_the_degree_the_note_reads_is_that_of_the_model(cell: str) -> None:
 # ---------------------------------------------------------------------- conjugate
 
 CONJUGATE = """\
-schema_version: 1
+schema_version: 2
 name: conjugate
 geometry:
   space: 2d

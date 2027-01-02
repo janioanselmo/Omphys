@@ -43,6 +43,7 @@ from omphys.application.use_cases.mesh_levels import level_warning
 from omphys.application.use_cases.mesh_quality import quality_warning
 from omphys.application.use_cases.validate_model import ValidationReport, validate_model
 from omphys.domain.coupling import RecordedData
+from omphys.domain.material_temperature import held_record
 from omphys.domain.materials import ExpressionModel, PrincipalModel, TensorModel
 from omphys.domain.model import SimulationModel
 from omphys.domain.physics import RIGID, PhysicsSetup, RecordedSpecification
@@ -180,7 +181,8 @@ def _field_entry(summary: FieldSummary) -> dict[str, Any]:
 def _boundary_entry(quantity: BoundaryQuantity) -> dict[str, Any]:
     """Manifest entry of a boundary quantity.
 
-    ``time`` (s) only for transient steps; ``from`` and ``to`` only on interfaces.
+    ``time`` (s) only for transient steps; ``from`` and ``to`` only on interfaces;
+    ``boundary`` is ``None`` for the boundaries of a user's integral together (ADR 0093).
     """
     entry: dict[str, Any] = {
         "study": quantity.study,
@@ -817,6 +819,7 @@ def _run_model(
         **({"anisotropic_materials": aniso} if (aniso := anisotropic_entry(model)) else {}),
         **({"coupling_data": data} if (data := coupling_data_entry(model)) else {}),
         **({"property_models": laws} if (laws := property_model_entry(model)) else {}),
+        **({"held_properties": held} if (held := held_record(model)) else {}),  # ADR 0094
         **({"geometry": dict(mesh.report)} if mesh.report else {}),
         **({"names": dict(result.names)} if result.names else {}),
         "engine": dict(result.info),
@@ -949,6 +952,8 @@ def _physics_entry(setup: PhysicsSetup) -> dict[str, Any]:
             else {"expression": str(value)}
             for name, value in parameters.items()
         }
+    if setup.material_temperature is not None:  # ADR 0094
+        entry["material_temperature"] = _value_entry(setup.material_temperature)
     if setup.bodies:  # ADR 0049
         entry["bodies"] = {str(b.name): [str(r) for r in b.regions] for b in setup.bodies}
     if isinstance(setup.specification, RecordedSpecification):

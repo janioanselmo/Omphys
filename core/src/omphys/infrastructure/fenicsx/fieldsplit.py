@@ -29,7 +29,8 @@ ranges:
 modes as near-null space, :func:`rigid_body_modes`) or an LU factorisation
 (MUMPS). Each is a fixed linear operator, but flexible GMRES is used so that
 inexact sub-solves never mislead the Krylov method; it is right-preconditioned,
-so its stopping test is on the true residual.
+so its stopping test is on the true residual, each physics on its own scale
+(:class:`~omphys.infrastructure.fenicsx.balanced.BalancedSolver`).
 
 dolfinx's ``NonlinearProblem`` removes the options it was given once its SNES
 has read them, but the sub-solvers are created later (when the
@@ -148,22 +149,28 @@ class FieldSplit:
         The physics of each block, in order (the split names).
     spaces : sequence
         The space of each block, in order.
+    fixed : sequence, optional
+        For each block, its entries owned by this process that are prescribed values.
     """
 
     def __init__(
-        self, settings: FieldSplitSettings, labels: Sequence[str], spaces: Sequence[Any]
+        self,
+        settings: FieldSplitSettings,
+        labels: Sequence[str],
+        spaces: Sequence[Any],
+        fixed: Sequence[Any] = (),
     ) -> None:
         """Choose each block's solver from the settings and the field's rank."""
         self.settings = settings
         self.labels = list(labels)
         self.spaces = list(spaces)
+        self.fixed = list(fixed)
         self.solvers = [
             block_solver(settings.solver_of(label), space.dofmap.index_map_bs > 1)
             for label, space in zip(self.labels, self.spaces, strict=True)
         ]
         self._prefixes: list[str] = []
-        self._sets: list[Any] = []  # index sets
-        self._kept: list[Any] = []  # null spaces and their vectors
+        self._options: dict[str, Any] = {}  # those of options()
         self._written: list[str] | None = None  # option keys put in the database by scope()
 
     def options(self, base: dict[str, Any]) -> dict[str, Any]:
@@ -189,7 +196,8 @@ class FieldSplit:
         if kind is FieldSplitType.SCHUR:
             options["pc_fieldsplit_schur_fact_type"] = "full"
             options["pc_fieldsplit_schur_precondition"] = "selfp"
-        return options
+        self._options = options
+        return dict(options)
 
     def sub_options(self) -> dict[str, str]:
         """Options of the sub-solvers, relative to the SNES prefix."""
@@ -208,26 +216,42 @@ class FieldSplit:
         return options
 
     def configure(self, problem: Any) -> None:
-        """Give a block ``NonlinearProblem``'s preconditioner its splits and near-null spaces."""
+        """Make a block ``NonlinearProblem`` solve its linear systems with this preconditioner.
+
+        :class:`~omphys.infrastructure.fenicsx.balanced.BalancedSolver` does, which measures each
+        physics on its own scale. :meth:`options` comes before.
+        """
+        from omphys.infrastructure.fenicsx.balanced import BalancedSolver
+
         snes = problem.solver
-        pc = snes.getKSP().getPC()
-        start = problem.A.getOwnershipRange()[0]
-        if not self._sets:  # the same rows in every problem of the group
-            self._sets = split_index_sets(self.spaces, start)
-            for index_set, space, solver in zip(
-                self._sets, self.spaces, self.solvers, strict=True
-            ):
-                if solver == "gamg" and space.dofmap.index_map_bs > 1:
-                    nullspace, vectors = rigid_body_modes(space)
-                    index_set.compose("nearnullspace", nullspace)
-                    self._kept.extend([nullspace, *vectors])
-        pc.setFieldSplitIS(*zip(self.labels, self._sets, strict=True))
         prefix = snes.getOptionsPrefix() or ""
+        sizes = [
+            space.dofmap.index_map.size_local * space.dofmap.index_map_bs for space in self.spaces
+        ]
+        solver = BalancedSolver(sizes, self.fixed, self._options, prefix, self._split)
+        solver.install(snes.getKSP())
         if prefix in self._prefixes:  # a new solver in the place of one that broke
             return
         self._prefixes.append(prefix)
         if self._written is not None:  # built inside a solve (the continuation's problem)
             self._write(prefix)
+
+    def _split(self, solver: Any) -> None:
+        """Give the preconditioner of a ``KSP`` its splits and near-null spaces."""
+        from omphys.infrastructure.fenicsx.krylov import prepare_linear_solver
+
+        pc = solver.getPC()
+        sets = split_index_sets(self.spaces, pc.getOperators()[0].getOwnershipRange()[0])
+        kept = list(sets)
+        for index_set, space, chosen in zip(sets, self.spaces, self.solvers, strict=True):
+            if chosen == "gamg" and space.dofmap.index_map_bs > 1:
+                nullspace, vectors = rigid_body_modes(space)
+                index_set.compose("nearnullspace", nullspace)
+                kept.extend([nullspace, *vectors])
+        pc.setFieldSplitIS(*zip(self.labels, sets, strict=True))
+        for item in kept:  # the preconditioner keeps them
+            item.destroy()
+        prepare_linear_solver(solver, self.spaces)
 
     def _write(self, prefix: str) -> None:
         """Put the sub-solvers' options of one SNES prefix in PETSc's database."""

@@ -428,7 +428,7 @@ geometry:
   source:
     cad: [plate.stl, foam.stl]    # one file or a list; recognised by the .stl suffix
     unit: mm                      # required: STL carries no unit
-    feature_angle: 40 deg         # optional (default 40 deg; a bare number is in degrees, and a calculated one in radians is refused)
+    feature_angle: 40 deg         # optional (default 40 deg), always with its unit
     regions:                      # optional, as for CAD files: solid names or a box
       plate: Plate
       insulation: {box: [[0 m, 0 m, 1 mm], [10 mm, 10 mm, 3 mm]]}

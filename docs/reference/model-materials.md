@@ -16,6 +16,30 @@ the model file and in the current folder, and last the library that comes with O
 a file with the same id in `materials/`, beside the model. The run's `manifest.json` says under
 `library_materials` which file each one came from, with its SHA-256.
 
+## Tables in the temperature without a thermal physics
+
+Many library materials have their properties tabulated in the temperature. With a physics that solves the
+temperature, such as `heat_transfer`, the tables follow it. Without one, each property that a physics reads has its
+value at **20 °C** (ADR 0094). To use another temperature, give the physics a `material_temperature`:
+
+```yaml
+materials:
+  beam: {regions: beam, library: metals/carbon_steel_aisi_1020}
+physics:
+  solid:
+    type: solid_mechanics
+    material_temperature: 300 degC   # Young's modulus 192 GPa, and not the 212 GPa of 20 degC
+```
+
+- `omphys validate` and `omphys run` say each value in a note, and `manifest.json` lists them under `held_properties`.
+- It is one value with its unit, not an expression. In a model that calculates the temperature it is refused.
+- Physics that read tables in the same region need the same temperature.
+- Up to 10 K out of a table, the value at its end is used, and the note says so. Farther, the model is refused, and the
+  message gives the range of the table. The thermal conductivity of the steel above, for example, starts at 100 °C.
+- A value read more than 10 K out of its `valid_for` gives a warning.
+- It does not hold for tables in other fields, nor for an `expression` that reads `temperature`: those need a physics
+  that solves the field.
+
 ## Material properties as expressions
 
 A material property may be given as an `expression` (ADR 0045) instead of a
@@ -150,8 +174,8 @@ materials:
   axisymmetric models; `{axes: {e1: [...], e2: [...]}}` (recommended; normalised,
   `e3 = e1 x e2`; constant axes must be orthogonal within 1e-8 rad) or
   `{angles: [alpha, beta, gamma]}` (intrinsic rotations about z, then the new y,
-  then the new x: Z-Y'-X'') in 3D. Angles in any pint unit (a bare number is in
-  rad; one above 2π, or a whole number other than zero, gets a warning: write `45 deg`). Components and angles may be expressions of the coordinates and
+  then the new x: Z-Y'-X'') in 3D. Angles in any pint unit, always given (`45 deg`; a number
+  alone is refused). Components and angles may be expressions, in rad, of the coordinates and
   parameters only (no field, variable or `t`); varying axes are normalised by the
   solver and keeping them orthogonal is the model's responsibility (a run note
   says so). Without `orientation` the local axes are the model's axes.
@@ -278,7 +302,8 @@ of `thermal_expansion` used outside its `valid_for`. A material property used by
 solve the field (a conductivity or a Young's modulus, a table or a constant with `valid_for`, where another
 physics solves the temperature) gives it with `physics`, the one that uses the property, and `field`, the
 other's field, once per property: `extrapolated` if both ranges are left. A constant in a model that
-solves no temperature gives no warning, because the temperature is not known.
+solves no temperature gives no warning, because the temperature is not known, unless the physics gives its
+[`material_temperature`](#tables-in-the-temperature-without-a-thermal-physics).
 
 **When a property falls below its least value.** A constant or a table that is negative where the
 equations need a positive value, such as a conductivity, is an error of `omphys validate`. What an
@@ -349,7 +374,7 @@ error) and no attribute access.
 | `sqrt(a)` | halves the exponents of the dimension: `sqrt(1[m^2])` is in m |
 | `exp`, `log`, `sin`, `cos`, `tan`, `tanh` | dimensionless argument and result (`log` is the natural logarithm) |
 | `atan2(y, x)` | two values of the same dimension; dimensionless result (radians) |
-| `diff(u, x)` | partial derivative of the solved field `u` along a coordinate of the space, in [u]/m; only in the coefficients of a [`pde` physics](pde.md), of its own field or of another physics' field (ADR 0026), and in `output.region_integrals` |
+| `diff(u, x)` | partial derivative of the solved field `u` along a coordinate of the space, in [u]/m; only in the coefficients of a [`pde` physics](pde.md), of its own field or of another physics' field (ADR 0026), and in `output.region_integrals` and `output.boundary_integrals` |
 | `grad(a)`, `dot(a, b)`, `inner(a, b)` | the gradient (a vector, dimension of `a` per metre) and the products of two vectors (`inner` also of two scalars); where `diff` is allowed and in the [weak form of a `pde` physics](pde.md#the-weak-form) (ADR 0026, ADR 0041); the whole expression must be a scalar |
 | `norm(a)` | the Euclidean norm of a vector, `norm(grad(V))` = \|∇V\|, or the absolute value of a scalar; dimension of `a` (ADR 0041). Its derivative is infinite where the vector vanishes: a coefficient solved by Newton's method should use `sqrt(inner(grad(u), grad(u)) + e^2)` |
 | `test(u)` | the test function of `u` (dimension of `u`); only in the weak form of a `pde` physics, which must be linear in it (ADR 0026) |
@@ -403,7 +428,8 @@ heat_flux:
   its physics is solved: the span of each transient step, and the time of each
   stationary step (the end of the previous step, or 0 s).
 
-Reading tables from a CSV file comes later.
+The model file has the points themselves, not the name of a file. The window takes them from two columns of a
+spreadsheet or of a CSV file ([how](../how-to/use-the-gui.md#a-table-of-values)).
 
 ### What each parameter accepts
 
@@ -414,6 +440,7 @@ reported. A parameter that accepts nothing takes constants only. For heat transf
 | --- | --- | --- | --- |
 | `temperature` (Dirichlet) | yes | yes | no |
 | `heat_flux`, `power_density` | yes | yes | yes |
+| `power` (`total_power`) | no | yes | no |
 | `heat_transfer_coefficient`, `external_temperature` | yes | yes | yes |
 | `emissivity`, `ambient_temperature` (`radiation`) | yes | yes | yes |
 | `emissivity`, `ambient_temperature` (`surface_to_surface`) | no | no | no |

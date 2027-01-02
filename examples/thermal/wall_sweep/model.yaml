@@ -3,7 +3,7 @@
 #     omphys sweep examples/thermal/wall_sweep/model.yaml
 # and read results/wall_sweep/sweep.csv; README.md compares it with q = (T_hot - T_air) / (L/k + 1/h).
 # One point by hand:  omphys run examples/thermal/wall_sweep/model.yaml --set 'L=12 cm'
-schema_version: 1
+schema_version: 2
 name: wall_sweep
 description: Plane wall at 200 degC on one face, cooled by air at 20 degC, swept over k and L.
 

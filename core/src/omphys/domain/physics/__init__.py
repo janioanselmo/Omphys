@@ -60,6 +60,7 @@ from omphys.domain.physics.discretization import (
 )
 from omphys.domain.physics.events import Aggregate, Event, EventTimes, GlobalVariable
 from omphys.domain.physics.interface import (
+    MATERIAL_TEMPERATURE,
     RESERVED_FIELD_NAMES,
     Dynamics,
     Finding,
@@ -74,6 +75,7 @@ from omphys.domain.physics.interface import (
     StepRule,
     ValuePath,
     check_initial_value,
+    material_temperature_spec,
 )
 from omphys.domain.physics.options import PhysicsOption
 from omphys.domain.physics.parameters import (
@@ -117,6 +119,7 @@ from omphys.domain.physics.variables import (
 __all__ = [
     "DEFAULT_COUPLING_TOLERANCE",
     "DEFAULT_DEGREE",
+    "MATERIAL_TEMPERATURE",
     "RESERVED_FIELD_NAMES",
     "RIGID",
     "Affine",
@@ -190,6 +193,7 @@ __all__ = [
     "components_read",
     "dependence_listing",
     "divergence_text",
+    "material_temperature_spec",
     "outside_the_data",
     "temperatures_above_zero",
     "vector_components",

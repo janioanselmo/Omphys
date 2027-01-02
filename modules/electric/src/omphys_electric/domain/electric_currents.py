@@ -121,6 +121,7 @@ def electroquasistatic_rules(setup: PhysicsSetup, space: Space) -> Iterator[Find
 ELECTRIC_CURRENTS = PhysicsInterface(
     name=Identifier("electric_currents"),
     boundary_flows=(Identifier("current"),),
+    boundary_integrals=(Identifier("contact_power"),),
     adaptive_mesh=True,
     adaptive_transient=True,
     description=(
@@ -172,6 +173,28 @@ ELECTRIC_CURRENTS = PhysicsInterface(
             placement=Placement.OUTER,
             title="Current density",
             synonyms=("amperes", "electrode", "terminal"),
+        ),
+        BoundaryConditionType(
+            Identifier("total_current"),
+            BoundaryConditionKind.NEUMANN,
+            (
+                _spec(
+                    "current",
+                    "A",
+                    "Total current into the body through the boundaries given, together; negative "
+                    "leaves it. In plane 2D, per metre of depth; in 1D, per square metre.",
+                    varies_in=frozenset({Dependence.TIME}),
+                ),
+            ),
+            description=(
+                "Total current, spread evenly over the boundaries given: the current density is "
+                "the current divided by their area together, measured on the mesh. The potential "
+                "may vary over them: this is not an electrode at one potential. Instead of "
+                "normal_current_density."
+            ),
+            placement=Placement.OUTER,
+            synonyms=("amperes", "intensity"),
+            total_of=Identifier("normal_current_density"),
         ),
         BoundaryConditionType(
             Identifier("electrical_contact"),

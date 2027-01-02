@@ -27,6 +27,8 @@ def test_choice(monkeypatch: pytest.MonkeyPatch) -> None:
     assert language.choose("system", ["pt-BR"]) == "pt_BR"
     assert language.choose("system", ["pt-PT", "en-US"]) == "pt_BR"
     assert language.choose("system", ["en-GB", "pt-BR"]) == "en"
+    assert language.choose("system", ["es-MX", "en-US"]) == "es"
+    assert language.choose("es", ["pt-BR"]) == "es"
     assert language.choose("klingon", ["de-DE"]) == "en"
     monkeypatch.setattr(language, "INCOMPLETE", frozenset({"pt_BR"}))
     assert language.choose("system", ["pt-BR"]) == "en"
@@ -44,6 +46,27 @@ def test_a_text_that_is_not_translated_stays_in_english() -> None:
     assert language.current() == "pt_BR"
     assert language.tr("Value") == "Valor"
     assert language.tr("No such text") == "No such text"
+
+
+def test_spanish_and_english_where_it_lacks_a_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    language.use("es")
+    try:
+        assert language.tr("Mesh") == "Malla"
+        assert language.tr("No such text") == "No such text"
+        monkeypatch.setattr(language, "files", lambda _: Path("no_such_folder"))
+        language.use("es")  # without its file
+        assert language.current() == "es" and language.tr("Mesh") == "Mesh"
+    finally:
+        language.use(language.ENGLISH)
+
+
+def test_the_titles_of_the_modules_in_spanish() -> None:
+    from omphys.interfaces.api import model_schema
+
+    schema: Any = model_schema(modules=True, language="es")
+    found = everything(Catalog(SchemaIndex(schema)), {})
+    titles = {entry.title for entry in search(found, "heat transfer")}
+    assert "Transferencia de calor" in titles
 
 
 @pytest.fixture(scope="module")

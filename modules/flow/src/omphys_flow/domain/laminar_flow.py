@@ -668,6 +668,7 @@ INERTIA = PhysicsOption(
 LAMINAR_FLOW = PhysicsInterface(
     name=Identifier("laminar_flow"),
     boundary_flows=(Identifier("force"),),
+    boundary_integrals=(Identifier("volumetric_flow"),),
     description=(
         "Laminar incompressible flow of a Newtonian fluid: Navier-Stokes, or "
         "Stokes with inertia false; plane 2D, 3D and 2D axisymmetric without swirl."

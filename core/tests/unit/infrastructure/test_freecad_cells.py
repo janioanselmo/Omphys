@@ -135,7 +135,7 @@ def _model(cells: Any, document: Path = PART, **more: Any) -> str:
     ]
     conductivity = {"thermal_conductivity": "16 W/(m*K)"}
     model = {
-        "schema_version": 1,
+        "schema_version": 2,
         "name": "part",
         "geometry": {
             "space": "3d",

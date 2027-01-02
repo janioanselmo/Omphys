@@ -46,7 +46,7 @@ def _write(tmp_path, text):  # type: ignore[no-untyped-def]
 
 
 GOOD_MODEL = """\
-schema_version: 1
+schema_version: 2
 name: slab
 geometry: {space: 1d, regions: [bar], boundaries: [left, right]}
 materials:

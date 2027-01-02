@@ -21,7 +21,7 @@ from omphys_gui.model.language import later, tr
 from omphys_gui.model.library_names import GROUPS, PROPERTY_TITLES
 from omphys_gui.model.search import matches
 from omphys_gui.model.titles import in_words, plain_letters
-from omphys_gui.model.units import unit_sign
+from omphys_gui.model.units import convert, split_quantity, unit_sign
 
 _USES = (
     (later("Heat"), ("thermal_conductivity", "density", "heat_capacity")),
@@ -30,6 +30,9 @@ _USES = (
     (later("Electricity"), ("electrical_conductivity",)),
 )
 """What a material serves for, with the properties each use needs."""
+
+_ROOM, _NEAR = 293.15, 10.0
+"""Where the check reads a table in the temperature, in K, and how far out of it (ADR 0094)."""
 
 _ID = re.compile(r"[\w-]+(/[\w-]+)*")
 
@@ -51,7 +54,8 @@ class LibraryMaterial:
     references : tuple of (str, str)
         The key and the citation of each source.
     varying : frozenset of str
-        The properties given by a table or an expression, not by one value.
+        The properties that need something the model calculates: an expression, or a table with no
+        value at 20 degC, which is where a model without a temperature reads it (ADR 0094).
     """
 
     id: str
@@ -221,8 +225,27 @@ def _read(file: Path, name: str) -> LibraryMaterial | None:
             (str(key), " ".join(str(_map(value).get("citation", "")).split()))
             for key, value in references.items()
         ),
-        frozenset(str(k) for k, v in properties.items() if {"table", "expression"} & {*_map(v)}),
+        frozenset(str(name) for name, value in properties.items() if _varies(_map(value))),
     )
+
+
+def _varies(given: Mapping[Any, Any]) -> bool:
+    """Say whether a property has no value in a model that calculates no temperature."""
+    if "expression" in given:
+        return True
+    if "table" not in given:
+        return False
+    points = _map(given["table"]).get("temperature")
+    ends = [_kelvin(points[end]) for end in (0, -1)] if isinstance(points, list) and points else []
+    if not ends or None in ends:
+        return True
+    low, high = (float(end) for end in ends if end is not None)
+    return not low - _NEAR <= _ROOM <= high + _NEAR
+
+
+def _kelvin(point: Any) -> str | None:
+    parts = split_quantity(point)
+    return convert(parts.number, parts.unit, "K") if parts else None
 
 
 def _value(value: Any) -> tuple[str, str]:

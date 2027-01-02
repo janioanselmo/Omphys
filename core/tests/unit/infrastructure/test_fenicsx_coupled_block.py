@@ -108,9 +108,11 @@ def test_a_row_without_data_is_measured_against_its_start() -> None:
 
     The heat row has no data of its own (zero-field residual 0) and starts at
     100; Newton's method brings it to 1e-7, 1e-9 of its start. Measured
-    absolutely (scale 1) it was "not converged" and the group failed.
+    absolutely (scale 1) it was "not converged" and the group failed. The other field
+    drives it (its load is 100), so it is not set to zero.
     """
-    block = _FakeBlock(zero=[5.0, 0.0], start=[5.0, 100.0], states=[[1e-12, 1e-7]])
+    states = [[1e-12, 1e-7]]
+    block = _FakeBlock(zero=[5.0, 0.0], start=[5.0, 100.0], states=states, data=[5.0, 100.0])
     statistics = CouplingStatistics()
     block.solve(rtol=1e-8, atol=1e-10, statistics=statistics)
     assert statistics.residuals["heat"] == pytest.approx(1e-9)

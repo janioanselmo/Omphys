@@ -49,6 +49,8 @@ def test_the_physics_with_a_default_degree_other_than_1() -> None:
         "laminar_flow": 2,
         "cavity_modes": 2,
         "electromagnetic_waves": 2,
+        "solid_mechanics": 2,
+        "solid_mechanics_plane_stress": 2,
     }
 
 

@@ -79,6 +79,7 @@ from omphys_gui.model.forms import (
     REMOVE,
     SWEEP_PATH,
     DocumentEdit,
+    FieldSpec,
     apply_edit,
     form_at,
     known_names,
@@ -134,6 +135,7 @@ from omphys_gui.model.search import Entry, everything
 from omphys_gui.model.steps import Step, first_node, states, step_of
 from omphys_gui.model.sweep import FAILED
 from omphys_gui.model.titles import choice_text, field_title, in_words, plain
+from omphys_gui.model.together import Together, together
 from omphys_gui.model.transforms import axes as axes_of
 from omphys_gui.model.unit_table import System
 from omphys_gui.model.uq import UQ_FILE, create_study, open_study
@@ -145,6 +147,7 @@ from omphys_gui.model.validation import (
     node_marks,
     with_preview,
 )
+from omphys_gui.model.value_table import Variable, variables
 from omphys_gui.qt import language, old_versions
 from omphys_gui.qt.assistant import AssistantPage
 from omphys_gui.qt.builder import PATH_ROLE, GeometryRows, ModelTree, is_part, path_of
@@ -357,6 +360,10 @@ class MainWindow(QMainWindow):
         self._graphics_logged = False
         self._ready = ""
         """What to say of a model that came complete, until it runs."""
+        self._format = ""
+        """What was done to a model of an earlier version, or why it stays as it is."""
+        self._format_version: object = None
+        """The version of the text that this is true of: Undo may bring the other back."""
         self._holding = False
         self._held: list[QWidget | QAction] = []
         self._leaving = False
@@ -404,6 +411,8 @@ class MainWindow(QMainWindow):
         self.view.area_picked.connect(self._area_picked)
         self.view.takes_regions = self._picks_regions
         self.view.axis_names = lambda: axes_of(self._document.value(("geometry", "space")))
+        self.view.pairs = self._interface_pairs
+        self.view.all_wanted.connect(lambda: self.builder.hide_shapes(()))
         self.view.names_requested.connect(self.name_faces)
         self.view.interface_requested.connect(lambda place: self.name_interfaces([place]))
         self.geometry_bar = GeometryBar(self)
@@ -417,6 +426,7 @@ class MainWindow(QMainWindow):
         self.view.drawing_given_up.connect(self._show_tools)
         self.meshing = Meshing(self)
         self.conditions = Conditions(self)
+        self.model_panel.fill_region = self.conditions.fill_region
         splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.results_view = ResultsView(self, render=render_3d, graphics=graphics)
         self.results_view.open_requested.connect(self.open_results)
@@ -495,6 +505,11 @@ class MainWindow(QMainWindow):
             updating=self.updating,
             busy=lambda: self.engine_setup.working,
         )
+        self.format_bar = OfferBar(
+            self.tr("Model updated"), self.tr("Close"), self.tr("Close this message"), "", self
+        )
+        """What was done to a model of an earlier version, until it is saved or this is closed."""
+        self.format_bar.requested.connect(lambda: self._say_format(""))
         self.ready_bar = OfferBar(
             self.tr("The model is ready"),
             self.tr("Run model"),
@@ -519,6 +534,7 @@ class MainWindow(QMainWindow):
         over.setContentsMargins(0, 0, 0, 0)
         over.setSpacing(0)
         over.addWidget(self.update_bar)
+        over.addWidget(self.format_bar)
         over.addWidget(self.ready_bar)
         over.addWidget(self.model_bar)
         over.addWidget(self.run_band)
@@ -706,6 +722,8 @@ class MainWindow(QMainWindow):
             self._say_check(self.tr("Results without their model"))
         else:
             self._say_check(replace(result, findings=self._findings).summary())
+        if result.earlier and result.ok and not self._text_timer.isActive():
+            self._update_typed()
 
     def _show_findings(self, findings: tuple[Finding, ...]) -> None:
         """Show the check's findings, with what the geometry preview found besides."""
@@ -896,6 +914,8 @@ class MainWindow(QMainWindow):
             item.severity not in (Severity.ERROR, Severity.MISSING) for item in self._findings
         )
         self.ready_bar.say(self._ready if ready else "")
+        told = not self.at_start and self._document.value(VERSION) == self._format_version
+        self.format_bar.say(self._format if told else "")
         results, text = self.results_view.results, ""
         if self._its_model is not None and results is not None:
             text = self.tr("These are the results of {0}, and its model is not open.")
@@ -933,6 +953,7 @@ class MainWindow(QMainWindow):
             part.hide()
         self.footer.hide()
         self.ready_bar.hide()
+        self.format_bar.hide()
         self.model_bar.hide()
         self.statusBar().clearMessage()
         self._pages.setCurrentWidget(page)
@@ -1052,6 +1073,7 @@ class MainWindow(QMainWindow):
         except (OSError, DocumentError) as error:
             self.report_error(self.tr("Cannot save {0}: {1}").format(path, error))
             return False
+        self._say_format("")
         self.log.write(self.tr("Saved {0}").format(written))
         _remember(written)
         self._update_title()
@@ -1059,6 +1081,7 @@ class MainWindow(QMainWindow):
 
     def set_document(self, document: ModelDocument) -> None:
         """Show another model (and no longer the results of the one before)."""
+        self._update_format(document)
         self._document = document
         self._say_ready("")
         self._its_model = None
@@ -1080,6 +1103,58 @@ class MainWindow(QMainWindow):
         if self._preview_timer.isActive() and document.value(("geometry", "source")):
             self.view.show_state(self.tr("Building the geometry preview..."))
         self.leave_start()
+
+    def _update_format(self, document: ModelDocument) -> None:
+        """Bring a model of an earlier version to the present format, and say so.
+
+        One recovered after a crash came in the present format, and its file did not.
+        """
+        notes = document.update()
+        if document.held:
+            self._format_version = document.value(VERSION)
+            self._format = self.tr(
+                "This model is of an earlier version of Omphys, and stays in the format of that "
+                "version: {0}."
+            ).format(in_language(document.held))
+            self.log.write(self._format)
+        elif notes is None and document.backup is None:
+            self._format = ""
+        else:
+            self._tell_format(document, notes or ())
+
+    def _tell_format(self, document: ModelDocument, notes: Sequence[str]) -> None:
+        said = self.tr(
+            "This model is of an earlier version of Omphys. It is now in the present format, "
+            "with the same results, and is not saved yet."
+        )
+        if (backup := document.backup) is not None:
+            said += " " + self.tr("Saving keeps the file as it was in {0}.").format(backup.name)
+        said += " " + self.tr("Omphys 1.x does not open the saved file.")
+        self._format = said
+        self._format_version = document.value(VERSION)
+        self.log.write(said)
+        for note in notes:
+            self.log.write(f"  {in_language(note)}")
+
+    def _update_typed(self) -> None:
+        """Bring to the present format a text that was pasted or put right in the YAML tab.
+
+        It is one step with the edit before it: Undo takes back both, and not the update alone,
+        which would only be made again.
+        """
+        notes = self._document.update()
+        if notes is None:
+            return
+        self._sync_text(with_last=True)
+        self._tell_format(self._document, notes)
+        self.refresh()
+        self._show_ready()
+        self.validate_now()
+
+    def _say_format(self, text: str) -> None:
+        """Say over the model that it was updated, or no longer."""
+        self._format = text
+        self.format_bar.say(text)
 
     def _forget_preview(self) -> None:
         """Show no geometry: the one in the view is of another model."""
@@ -1415,6 +1490,8 @@ class MainWindow(QMainWindow):
                 spec,
                 lambda path: self._document.value(path),
                 self._names_to_pick,
+                together=self._names_together,
+                variables=self._variables_of,
             )
             if head is not None:
                 form.put_head(head)
@@ -1453,6 +1530,51 @@ class MainWindow(QMainWindow):
         head.value_requested.connect(self._give_value)
         return head
 
+    def give_material_to(self, region: str, name: str = "", *, library: bool = False) -> bool:
+        """Make a region of a material: one of the model, of the library or a new one.
+
+        Parameters
+        ----------
+        region : str
+            The region; the material that it was of no longer has it.
+        name : str, optional
+            A material of the model.
+        library : bool, optional
+            Whether to ask for one of the library, where there is no ``name``. Without either, the
+            new one has properties to fill in.
+
+        Returns
+        -------
+        bool
+            Whether the model changed.
+        """
+        chosen = ""
+        if library:
+            question = self.tr('What is the region "{0}" made of?').format(region)
+            chosen = self.ask_library_material(question) or ""
+            if not chosen:
+                return False
+        self._flush_text()
+        before, gone = self._document.text, ""
+
+        def give() -> KeyPath:
+            nonlocal gone
+            path, gone = nodes.move_region(self._document, region, name, chosen)
+            return path
+
+        said = self.tr("Material of {0}: {1}").format(
+            region, name or chosen or self.tr("own properties")
+        )
+        if not self._build(give, said):
+            return False
+        if gone:
+            said += self.tr(". {0} was of no other region and was taken out: Undo has it").format(
+                gone
+            )
+        self.statusBar().showMessage(said)
+        self.tabs.setCurrentWidget(self.settings)
+        return self._document.text != before
+
     def _give_value(self, path: KeyPath) -> None:
         """Give the keyboard to a field of the form shown."""
         widget = self.form.widget_of(path) if self.form is not None else None
@@ -1462,7 +1584,7 @@ class MainWindow(QMainWindow):
     def change_material(self, path: KeyPath, needed: str = "") -> bool:
         """Ask for another material of the library in the place of one, on the same regions.
 
-        ``needed`` is a property that it must have as one value, the same everywhere.
+        ``needed`` is a property that it must have, with a value at 20 degC.
         """
         among: tuple[LibraryMaterial, ...] = ()
         if needed:
@@ -1489,6 +1611,28 @@ class MainWindow(QMainWindow):
             return known_names(self._document.data, picks)
         preview = self._last_preview.preview if self._last_preview is not None else None
         return preview.side_choices() if preview is not None else ()
+
+    def _names_together(self, path: KeyPath, kind: str) -> Together:
+        """Return the names that a field may take at once, by the geometry shown."""
+        preview = self.view.preview
+        beside = preview.regions_beside("boundaries") if preview is not None else None
+        return together(self._document.data, path, kind, beside)
+
+    def _variables_of(self, spec: FieldSpec) -> tuple[Variable, ...]:
+        """Return what the value of a field may be tabulated against."""
+        if self._index is None:
+            return ()
+        return variables(self._index, self._document.data, spec.path, spec.varies_in)
+
+    def _interface_pairs(self) -> dict[str, tuple[str, ...]]:
+        """Return the two regions of each interface of the model."""
+        every = self._document.value(("geometry", "interfaces"))
+        found: dict[str, tuple[str, ...]] = {}
+        for name, entry in every.items() if isinstance(every, Mapping) else ():
+            between = entry.get("between") if isinstance(entry, Mapping) else None
+            if isinstance(between, list) and len(between) == 2:
+                found[str(name)] = (str(between[0]), str(between[1]))
+        return found
 
     def _hide_shapes(self, names: Sequence[str]) -> None:
         """Hide shapes in the view (nothing of it goes to the model file)."""
@@ -1639,10 +1783,11 @@ class MainWindow(QMainWindow):
         self._show_run_state()
         self.validate_now()
 
-    def _sync_text(self) -> None:
+    def _sync_text(self, *, with_last: bool = False) -> None:
         """Show the document's text in the YAML tab, as one change that can be undone.
 
-        Only the part that differs is replaced, so the scroll and the cursor stay.
+        Only the part that differs is replaced, so the scroll and the cursor stay. With
+        ``with_last`` it is one change with the last one.
         """
         if self._holding:
             return
@@ -1666,7 +1811,10 @@ class MainWindow(QMainWindow):
         position = bar.value()
         cursor = QTextCursor(self.yaml_editor.document())
         with QSignalBlocker(self.yaml_editor):
-            cursor.beginEditBlock()
+            if with_last:
+                cursor.joinPreviousEditBlock()
+            else:
+                cursor.beginEditBlock()
             cursor.setPosition(_units(old[:start]))
             cursor.setPosition(_units(old[: len(old) - end]), QTextCursor.MoveMode.KeepAnchor)
             cursor.insertText(new[start : len(new) - end])
@@ -2247,6 +2395,8 @@ class MainWindow(QMainWindow):
             hidden = self.builder.hidden
             if path[:-1] == builder.SHAPES and path[-1] in hidden:  # it stays hidden
                 self.builder.hide_shapes([name if n == path[-1] else n for n in hidden])
+            if path[:-1] == builder.REGIONS:
+                self.view.rename_region(str(path[-1]), name)
             return (*path[:-1], name)
 
         return self._build(rename, self.tr("Renamed {0} to {1}").format(path[-1], name))
@@ -2542,8 +2692,8 @@ class MainWindow(QMainWindow):
     ) -> tuple[LibraryMaterial, ...]:
         """Return the materials that a region can be of, by what the model reads.
 
-        A property that varies, with the temperature nearly always, serves only a model that
-        solves what it varies with: the check says it of one material, which stands for the others.
+        A property that varies, and has no value at 20 degC, serves only a model that solves what
+        it varies with: the check says it of one material, which stands for the others.
         """
         found = that_have(materials, needs)
         varies = [material for material in found if material.varying & {*needs}]
@@ -3816,6 +3966,9 @@ def _item(node: OutlineNode, icon_of: Callable[[KeyPath], str]) -> QStandardItem
         item.appendRow(_item(child, icon_of))
     return item
 
+
+VERSION: KeyPath = ("schema_version",)
+"""Where a model has the version of its format."""
 
 SETTINGS_KEY = "engine"
 """Key of the engine settings in the GUI's settings store (QSettings)."""

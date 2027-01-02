@@ -171,7 +171,8 @@ Consequences:
 - A result that had not reached `relative_tolerance` in the equations of one physics may
   change, by about that tolerance.
 - With `linear_solver: fieldsplit` the linear systems stop by the residual of all the rows, and the
-  smaller ones may stay unsolved. The run warns.
+  smaller ones may stay unsolved. The run warns. (Solved since: each physics is measured on its own
+  scale, [ADR 0018](0018-coupling.md), note of 2027-01-01. The warning stays for what is left.)
 
 Rejected: an error, because some of those runs are right to a few digits; a tighter tolerance for the
 whole, which only moves the limit (1e-12 did not help an electrostatic field in a transient step);

@@ -7,6 +7,7 @@ Planned: ``ResultSet``, ``DerivedQuantity``, ``FieldSnapshot``.
 """
 
 from omphys.domain.results.output import (
+    BoundaryIntegral,
     IntegralOperation,
     OutputFormat,
     OutputSettings,
@@ -16,6 +17,7 @@ from omphys.domain.results.probes import MIN_LINE_POINTS, LineProbe, Point, Poin
 
 __all__ = [
     "MIN_LINE_POINTS",
+    "BoundaryIntegral",
     "IntegralOperation",
     "LineProbe",
     "OutputFormat",

@@ -24,7 +24,7 @@ from omphys_gui.model.names import is_name
 from omphys_gui.model.validation import validate
 
 
-@pytest.fixture(params=["en", "pt_BR"])
+@pytest.fixture(params=["en", "es", "pt_BR"])
 def spoken(request: pytest.FixtureRequest) -> Iterator[str]:
     language.use(request.param)
     yield request.param
@@ -69,9 +69,9 @@ def test_every_material_offered_makes_a_valid_model(
 
 def test_what_is_not_offered(library: tuple[LibraryMaterial, ...]) -> None:
     by_id = {material.id: material for material in library}
-    steel = by_id["metals/carbon_steel_aisi_1020"]  # all of it in tables in temperature
-    assert suits(steel, Goal.HEAT)
-    assert not suits(steel, Goal.BENDING) and not suits(steel, Goal.CURRENT)
+    steel = by_id["metals/carbon_steel_aisi_1020"]  # its conductivities start at 100 degC
+    assert suits(steel, Goal.HEAT) and suits(steel, Goal.BENDING)
+    assert not suits(steel, Goal.CURRENT)
     assert not suits(by_id["fluids/water"], Goal.HEAT)
     assert not suits(by_id["construction/clay_brick"], Goal.CURRENT)
     assert NEEDS.keys() == PHYSICS.keys() == set(Goal)

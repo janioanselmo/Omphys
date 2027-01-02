@@ -1,4 +1,4 @@
-schema_version: 1
+schema_version: 2
 name: waveguide_window
 description: PTFE plug of 12 mm across a WR-90 waveguide, TE10 from 8 to 12 GHz.
 

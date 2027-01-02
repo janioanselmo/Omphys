@@ -199,7 +199,7 @@ def test_the_materials_to_ask_for_and_what_each_must_have(
 
 
 BEAM = """
-schema_version: 1
+schema_version: 2
 name: beam
 geometry:
   space: 2d
@@ -230,25 +230,33 @@ studies: {s: {steps: [{type: stationary}]}}
 def test_a_value_of_the_library_that_varies_is_not_a_blank(
     index: SchemaIndex, tmp_path: Path, library: str
 ) -> None:
+    """With no physics that calculates the temperature, it is that of 20 degC (ADR 0094)."""
     data = YAML(typ="safe").load(BEAM.replace("LIBRARY", library))
     _, found = _check(index, data, tmp_path)
-    about = {item.path[-1]: item for item in found if item.path[:1] == ("materials",)}
-    young = about["youngs_modulus"]
-    assert young.severity is Severity.ERROR and young.message == (
-        'The value of "Young\'s modulus" in "m" changes with the temperature, which no physics '
-        "of the model calculates. Give it one value in this material, or choose another material."
-    )
-    assert "is tabulated in temperature" in young.detail
+    assert {item.severity for item in found} <= {Severity.NOTE, Severity.WARNING}
+    assert any("youngs_modulus = " in item.message for item in found)
+
+    # Far from its table it is told at the property, and is not one to fill in either.
+    data["physics"]["s"]["material_temperature"] = "2000 degC"
+    _, found = _check(index, data, tmp_path)
+    [young] = [item for item in found if item.path[-1:] == ("youngs_modulus",)]
+    assert young.severity is Severity.ERROR and "has a table from" in young.message
     assert not [item for item in found if item.message.startswith("Fill in")]
 
-    # What it says to do works: one value here, or another material.
-    one = {"youngs_modulus": "200 GPa", "poissons_ratio": 0.3, "density": "4 g/cm^3"}
-    data["materials"]["m"]["properties"] = {name: one[str(name)] for name in about}
-    raw, found = _check(index, data, tmp_path)
-    assert not [i for i in raw if i.severity is Severity.ERROR], found
-    data["materials"]["m"] = {"library": "metals/copper", "regions": "beam"}
-    raw, _ = _check(index, data, tmp_path)
-    assert not [i for i in raw if i.severity is Severity.ERROR]
+
+def test_a_value_that_follows_what_nothing_calculates_is_told_in_plain_words(
+    index: SchemaIndex, tmp_path: Path
+) -> None:
+    data = YAML(typ="safe").load(BEAM.replace("LIBRARY", "metals/copper"))
+    table = {"pressure": ["1 bar", "2 bar"], "value": ["100 GPa", "110 GPa"]}
+    data["materials"]["m"]["properties"] = {"youngs_modulus": {"table": table}}
+    _, found = _check(index, data, tmp_path)
+    [young] = [item for item in found if item.path[-1:] == ("youngs_modulus",)]
+    assert young.severity is Severity.ERROR and young.message == (
+        'The value of "Young\'s modulus" in "m" changes with the pressure, which no physics '
+        "of the model calculates. Give it one value in this material, or choose another material."
+    )
+    assert "is tabulated in pressure" in young.detail
 
 
 def test_a_property_that_the_library_lacks_is_still_to_fill_in(

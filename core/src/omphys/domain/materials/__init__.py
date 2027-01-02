@@ -8,6 +8,7 @@ values and local axes (RF-08, ADR 0048).
 
 from omphys.domain.materials.material import Material, MaterialId, MaterialLibrary
 from omphys.domain.materials.property import (
+    SINGLE_TEMPERATURE_SLACK,
     ConstantModel,
     ExpressionModel,
     Extrapolation,
@@ -36,6 +37,7 @@ from omphys.domain.materials.tensor import (
 
 __all__ = [
     "PLANE_ORIENTATIONS",
+    "SINGLE_TEMPERATURE_SLACK",
     "SPACE_ORIENTATIONS",
     "TENSOR_MODELS",
     "Angle2D",

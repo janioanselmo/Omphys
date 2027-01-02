@@ -27,6 +27,7 @@ from omphys.application.ports.simulation import (
 from omphys.domain.cosimulation import IMPLICIT_EVENTS
 from omphys.domain.expressions import Expression
 from omphys.domain.geometry import Space
+from omphys.domain.material_temperature import held_notes
 from omphys.domain.model import SimulationModel, SolvePlan
 from omphys.domain.physics import FieldRank, PhysicsSetup
 from omphys.domain.results import OutputFormat
@@ -437,6 +438,7 @@ class FenicsxSolverBackend:
         output_dir.mkdir(parents=True, exist_ok=True)
         files: list[Path] = []
         notes: list[str] = [finding.message for finding in time_findings(model)]
+        notes.extend(finding.message for finding in held_notes(model))  # ADR 0094
         subdomains = _Subdomains(model, mesh, points, notes)
         elements = ElementRecord()
         fields: list[FieldSummary] = []
@@ -896,6 +898,10 @@ class FenicsxSolverBackend:
                         RegionQuantity(str(study.name), number, summary.physics, *q)
                         for q in derived.quantities
                     )
+                    boundary.extend(
+                        BoundaryQuantity(str(study.name), number, summary.physics, *q)
+                        for q in derived.faces
+                    )
                     unknowns += dofs
                     if isinstance(step, Transient) and step.adaptive is None:
                         early = co_simulated[-1].get("stopped_at_s") if exchanging else None
@@ -1102,6 +1108,8 @@ class FenicsxSolverBackend:
         if contact_interfaces(setup):
             refuse_constraints(model, [str(setup.label)], "a field broken on contact interfaces")
             if refusal := model.broken_reads_refusal(setup.label):  # the validation too
+                raise SimulationError(refusal)
+            if refusal := model.broken_integrals_refusal(setup.label):  # the validation too
                 raise SimulationError(refusal)
             refuse_several_fields(setup, "with contact interfaces")
             _refuse_mixed(model, [str(setup.label)], "with contact interfaces")
@@ -1697,6 +1705,7 @@ class FenicsxSolverBackend:
         if accumulated is not None and series:
             accumulated.files.extend(series.files)
             accumulated.quantities.extend(series.keep(instant))
+            accumulated.faces.extend(series.faces.keep(instant))
         if accumulated is not None and history is not None:
             accumulated.files.append(history.file)
             accumulated.histories.extend((history.file, h) for h in history.histories)
